@@ -2509,24 +2509,52 @@ function markdownSection(text, heading) {
 
 const ALLOWED_EVIDENCE_PREFIX = "<repo>/.oak/evidence/";
 
+// Start of a token: string start or a delimiter. Used so a path fragment inside
+// a word (`.oak/`, `<run>/`) is not mistaken for an ordered location.
+const EVIDENCE_BOUNDARY = String.raw`(?:^|[\s\`"'()[\]{}=:,])`;
+
 /**
- * Every absolute or temporary path token in a section, found generically rather
- * than from a list: POSIX absolute paths (`/opt`, `/srv`, `/tmp`, ...),
- * home-relative paths, shell temp helpers and Windows drive paths. The canonical
- * `<repo>/.oak/evidence/` prefix is masked out first because it is the only
- * location the skill is allowed to order.
+ * Out-of-workspace path families in a section, rejected without enumerating any
+ * concrete location:
+ *
+ * - any backslash, which covers `\opt\`, UNC `\\server\share`, `C:\` and `..\`;
+ * - `file:` URIs, which carry an absolute path by construction;
+ * - protocol-relative `//path`;
+ * - environment variables (`$HOME`, `${HOME}`, `$XDG_*`, `%TEMP%`, `%TMP%`),
+ *   which expand to a path the agent never sees;
+ * - `~` as the start of a token;
+ * - a `..` parent traversal (`../../opt`), which leaves the workspace without
+ *   ever looking absolute;
+ * - a token that starts with `/`.
+ *
+ * The canonical `<repo>/.oak/evidence/` prefix is masked out first because it is
+ * the only location the skill is allowed to order.
  */
-function absolutePathTokens(section) {
+function evidencePathViolations(section) {
   const masked = section.split(ALLOWED_EVIDENCE_PREFIX).join(" ");
-  const tokens = new Set();
-  const boundary = String.raw`(?:^|[\s\`"'(\[=:,])`;
-  const tail = String.raw`[^\s\`"'),;:]*`;
-  for (const match of masked.matchAll(new RegExp(`${boundary}(/[A-Za-z0-9._~-]${tail})`, "g"))) tokens.add(match[1]);
-  for (const match of masked.matchAll(new RegExp(`${boundary}(~/${tail})`, "g"))) tokens.add(match[1]);
-  for (const match of masked.matchAll(new RegExp(`${boundary}(\\$(?:TMPDIR|TMP|TEMP)\\b)`, "g"))) tokens.add(match[1]);
-  for (const match of masked.matchAll(new RegExp(`${boundary}([A-Za-z]:\\\\${tail})`, "g"))) tokens.add(match[1]);
-  if (/\bmktemp\b/.test(masked)) tokens.add("mktemp");
-  return [...tokens];
+  const violations = [];
+  const report = (rule, pattern) => {
+    const match = new RegExp(`${EVIDENCE_BOUNDARY}(${pattern})`).exec(masked);
+    if (match) violations.push({ rule, sample: match[1] });
+  };
+
+  const backslash = /(\\[^\s`"')]*)/.exec(masked);
+  if (backslash) violations.push({ rule: "backslash path", sample: backslash[1] });
+
+  const fileUri = /\b(file:\S*)/.exec(masked);
+  if (fileUri) violations.push({ rule: "file URI", sample: fileUri[1] });
+
+  report("protocol-relative path", String.raw`//[^\s\`"')]*`);
+  report("environment variable path", String.raw`\$[A-Za-z_{][^\s\`"')]*`);
+
+  const percentVariable = /(%[A-Za-z_][A-Za-z0-9_]*%)/.exec(masked);
+  if (percentVariable) violations.push({ rule: "environment variable path", sample: percentVariable[1] });
+
+  report("home-relative path", String.raw`~[^\s\`"')]*`);
+  report("relative parent path", String.raw`\.\.[\\/][^\s\`"')]*`);
+  report("absolute path", String.raw`/[^\s\`"'),;:]*`);
+
+  return violations;
 }
 
 function stripYamlScalar(value) {
@@ -2634,15 +2662,15 @@ function checkRuntimeEvidenceLocation() {
     }
   }
 
-  // Generic scan, not a list of known-bad literals: any absolute or temporary
-  // path token in the section that orders evidence is a refusal, except the
+  // Generic scan, not a list of known-bad literals: every out-of-workspace path
+  // family in the section that orders evidence is a refusal, except the
   // canonical `<repo>/.oak/evidence/` prefix masked out before matching.
   const evidenceSection = markdownSection(skill, "Evidence");
   if (!evidenceSection) {
     fail(`${skillRel}: missing Evidence section`);
   } else {
-    for (const token of absolutePathTokens(evidenceSection)) {
-      fail(`${skillRel}: Evidence orders an absolute or temporary path (${token})`);
+    for (const violation of evidencePathViolations(evidenceSection)) {
+      fail(`${skillRel}: Evidence orders an out-of-workspace ${violation.rule} (${violation.sample})`);
     }
   }
 

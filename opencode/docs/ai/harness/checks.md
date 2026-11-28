@@ -140,15 +140,18 @@ The harness check validates:
   the workspace by design, under `<repo>/.oak/evidence/<run>/`, which is
   writable while `external_directory: deny` holds. The checker requires the
   literal `<repo>/.oak/evidence/` path, and inside its Evidence section it
-  rejects any absolute or temporary path token generically, not from a list:
-  POSIX absolute paths (`/opt`, `/root`, `/srv`, `/tmp`, ...), home-relative
-  paths, `$TMPDIR`/`mktemp`, and Windows drive paths such as `C:\`. The
-  canonical prefix is the only allowed location, so an unknown root fails the
-  same way a known one does. The generic scan is scoped to the Evidence section
-  because other sections legitimately name things like `/autonomous`; the
-  document-wide literal list still rejects known temp and home roots everywhere.
-  The checker also fails when a versioned
-  workspace does not ignore `.oak/`. Both permission forms are parsed: the
+  rejects every out-of-workspace path family without enumerating locations. With
+  the canonical prefix masked out, the section may not contain: any backslash
+  (which covers `\opt\`, UNC `\\server\share`, `C:\` and `..\..\opt`),
+  `file:` URIs, a protocol-relative `//path`, environment variables
+  (`$HOME`, `${HOME}`, `$XDG_*`, `%TEMP%`, `%TMP%`), `~` at the start of a
+  token, a `..` parent traversal (`../../opt`) or a token that starts with `/`. A path fragment inside a word
+  (`.oak/`, `<run>/`) is not a token and stays allowed, so the skill's own
+  sentence keeps passing. The scan is scoped to the Evidence section because
+  other sections legitimately name things like `/autonomous`; outside Evidence
+  only the document-wide literal list of known temp, home and volume roots
+  applies. The checker also fails when a versioned workspace does not ignore
+  `.oak/`. Both permission forms are parsed: the
   `external_directory` decision must resolve to `deny` as a string or as an
   object rule set, in `opencode.json` and in the `agents/developer.md`
   frontmatter, where every occurrence counts and prose cannot mask it. An
