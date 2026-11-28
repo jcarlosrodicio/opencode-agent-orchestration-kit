@@ -2,10 +2,12 @@
 
 // Authentication gateway for the opt-in `lan` Docker profile.
 //
-// The Open Design daemon itself stays on a loopback address inside the
-// container. This process is the only listener that the host port publishes,
-// and it refuses every request that does not carry the configured bearer
-// token. It has no dependencies beyond Node's standard library.
+// The Open Design daemon binds the container interfaces, so the Docker host
+// and any container joined to this Docker network can reach it directly. This
+// process is the only listener the compose file publishes, and it refuses
+// every request that does not carry the configured bearer token. The token
+// protects against untrusted LAN clients, not against the host. No
+// dependencies beyond Node's standard library.
 
 import { createServer, request as httpRequest } from "node:http";
 import { timingSafeEqual } from "node:crypto";

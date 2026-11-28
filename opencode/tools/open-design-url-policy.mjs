@@ -103,6 +103,8 @@ function isDeniedIpv6(address) {
   if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return true; // ::1
   if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+  if ((first & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  if (first === 0x2002) return true; // 2002::/16 6to4, embeds an IPv4 address
   const mapped = groups.slice(0, 5).every((group) => group === 0);
   if (mapped && groups[5] === 0xffff) {
     return isDeniedIpv4(groupsToIpv4(groups[6], groups[7])); // ::ffff:a.b.c.d

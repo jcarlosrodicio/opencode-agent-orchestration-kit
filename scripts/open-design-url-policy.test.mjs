@@ -242,3 +242,23 @@ test("rejects special-purpose IPv4 ranges", async () => {
   assert.equal(isDeniedAddress("198.20.0.1"), false);
   assert.equal(isDeniedAddress("192.0.2.10"), false);
 });
+
+test("rejects IPv6 multicast and 6to4 ranges at the boundary", async () => {
+  for (const url of [
+    "http://[ff00::1]",
+    "http://[ff02::1]",
+    "http://[2002:7f00:1::]",
+    "http://[2002:a9fe:a9fe::]",
+  ]) {
+    await assert.rejects(
+      assertSafeBaseUrl(url, { lookup: publicLookup }),
+      /disallowed/,
+      url,
+    );
+  }
+  for (const address of ["ff00::1", "ff02::1", "2002:7f00:1::", "[2002:a9fe:a9fe::]"]) {
+    assert.equal(isDeniedAddress(address), true, address);
+  }
+  assert.equal(isDeniedAddress("2001:db8::1"), false);
+  assert.equal(isDeniedAddress("2606:4700:4700::1111"), false);
+});

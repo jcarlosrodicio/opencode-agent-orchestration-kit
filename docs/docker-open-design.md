@@ -7,7 +7,9 @@ docker compose up -d --build
 ```
 
 The default service publishes the daemon on `127.0.0.1:${OD_PORT:-7456}`
-only. It is reachable from the host that runs Docker and from nowhere else.
+only, on the Docker host loopback interface. The daemon itself binds the
+container interfaces, so the Docker host and containers on that Docker network
+are trusted; nothing outside the host is published.
 
 The Docker image pins upstream build inputs by default:
 
