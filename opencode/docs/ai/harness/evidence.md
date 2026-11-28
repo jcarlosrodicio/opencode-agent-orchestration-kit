@@ -88,8 +88,9 @@ Optional raw sources are opt-in only:
 
 `--iteration` writes to the private state directory, outside any working tree
 and scoped to the workspace by a stable key derived from the real repository
-path (`sha256(realpath(repo root)).slice(0, 16)`), so two repositories that use
-the same iteration name never share raw artifacts or an incremental cursor:
+path (`sha256("oak-workspace:" + realpath(repo root))`, first 16 hex chars; the
+working directory is resolved through symlinks first), so two repositories that
+use the same iteration name never share raw artifacts or an incremental cursor:
 
 - `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/`
 - `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/public/`

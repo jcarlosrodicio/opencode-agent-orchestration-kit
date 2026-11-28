@@ -318,23 +318,25 @@ test("assertOutputLocation treats a symlink into a repository as a repository de
   }
 });
 
-test("writeFileAtomicSecure removes an orphan temporary left by a killed writer", () => {
+test("writeFileAtomicSecure reclaims a stale orphan temporary but keeps a live one", () => {
   const tmp = makeTempDir();
   try {
     const dir = path.join(tmp, "raw");
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const target = path.join(dir, "cursor.json");
-    const orphan = path.join(dir, ".cursor.json.999-1-deadbeef.tmp");
-    fs.writeFileSync(orphan, "half written");
+    const stale = path.join(dir, ".cursor.json.999-1-deadbeef.tmp");
+    const live = path.join(dir, ".cursor.json.1000-2-cafebabe.tmp");
+    fs.writeFileSync(stale, "half written by a killed writer");
+    fs.writeFileSync(live, "in flight in another writer");
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    fs.utimesSync(stale, twoHoursAgo, twoHoursAgo);
 
     writeFileAtomicSecure(target, "{}\n");
 
     assert.equal(fs.readFileSync(target, "utf8"), "{}\n");
-    assert.deepEqual(
-      fs.readdirSync(dir).filter((entry) => entry.endsWith(".tmp")),
-      [],
-    );
-    assert.deepEqual(fs.readdirSync(dir).sort(), ["cursor.json"]);
+    // The stale orphan is gone; a recent temporary may belong to a live writer.
+    assert.equal(fs.existsSync(stale), false);
+    assert.equal(fs.existsSync(live), true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -376,6 +378,15 @@ test("resolveWorkspaceKey distinguishes repositories and is stable inside one", 
     const link = path.join(tmp, "link-to-one");
     fs.symlinkSync(first, link, "dir");
     assert.equal(resolveWorkspaceKey({ cwd: link }), resolveWorkspaceKey({ cwd: first }));
+
+    // A symlink into a subdirectory of the repository must also resolve to the
+    // repository key, not to a key derived from the link path.
+    const nested = path.join(first, "opencode", "scripts");
+    fs.mkdirSync(nested, { recursive: true });
+    const nestedLink = path.join(tmp, "link-to-nested");
+    fs.symlinkSync(nested, nestedLink, "dir");
+    assert.equal(resolveWorkspaceKey({ cwd: nestedLink }), resolveWorkspaceKey({ cwd: first }));
+    assert.equal(resolveWorkspaceKey({ cwd: nested }), resolveWorkspaceKey({ cwd: first }));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

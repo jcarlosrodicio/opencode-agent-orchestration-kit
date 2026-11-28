@@ -65,8 +65,10 @@ or use `--full-rescan` for audits and recovery.
 - `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/execution-trees.jsonl`
 - `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/cursor.json`
 
-`<workspace-key>` is `sha256(realpath(repository root)).slice(0, 16)`, falling
-back to the real working directory when there is no repository. Two workspaces
+`<workspace-key>` is `sha256("oak-workspace:" + realpath(repository root)).slice(0, 16)`,
+falling back to the resolved working directory when there is no repository. The
+working directory is resolved through symlinks before the repository walk-up, so
+a symlinked path into a subdirectory maps to the repository key. Two workspaces
 that both use `iteration-001` therefore never share raw or public artifacts, and
 one workspace's incremental cursor cannot filter another workspace's trees down
 to zero. Worktrees of the same repository get distinct keys because their real
@@ -74,8 +76,9 @@ paths differ.
 
 Directories are created `0700` and files `0600`, and each file is written with a
 temporary file, `fsync` and a rename, so an interrupted run never leaves a
-half-written artifact. An orphan temporary left by a killed writer is removed by
-the next write of the same target.
+half-written artifact. One iteration has a single writer: the next write of the
+same target reclaims only temporaries older than an hour, so a concurrent run of
+the same iteration is unsupported but cannot lose a live writer's temporary.
 
 `--output-dir <dir>` redirects the evidence root, and the repository walk-up
 resolves symlinks first, so a linked path into a repository still counts as a

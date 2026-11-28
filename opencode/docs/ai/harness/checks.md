@@ -139,9 +139,15 @@ The harness check validates:
   sandboxes the workspace. Runtime verification evidence therefore stays inside
   the workspace by design, under `<repo>/.oak/evidence/<run>/`, which is
   writable while `external_directory: deny` holds. The checker requires the
-  literal `<repo>/.oak/evidence/` path and rejects absolute, home or temporary
-  locations (for example `/tmp`, `/private/`, `/var/folders/`, a user home
-  directory, a mounted volume, `~`, `$TMPDIR` or `mktemp`); it also fails when a versioned
+  literal `<repo>/.oak/evidence/` path, and inside its Evidence section it
+  rejects any absolute or temporary path token generically, not from a list:
+  POSIX absolute paths (`/opt`, `/root`, `/srv`, `/tmp`, ...), home-relative
+  paths, `$TMPDIR`/`mktemp`, and Windows drive paths such as `C:\`. The
+  canonical prefix is the only allowed location, so an unknown root fails the
+  same way a known one does. The generic scan is scoped to the Evidence section
+  because other sections legitimately name things like `/autonomous`; the
+  document-wide literal list still rejects known temp and home roots everywhere.
+  The checker also fails when a versioned
   workspace does not ignore `.oak/`. Both permission forms are parsed: the
   `external_directory` decision must resolve to `deny` as a string or as an
   object rule set, in `opencode.json` and in the `agents/developer.md`

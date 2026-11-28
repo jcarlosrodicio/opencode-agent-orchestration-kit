@@ -2609,16 +2609,33 @@ test("runtime evidence path must be ignored and external_directory must stay den
     }
   });
 
+  await t.test("skill sends evidence to an arbitrary absolute path", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      // The scan is generic, so unknown absolute roots fail exactly like /tmp.
+      for (const replacement of ["/opt/oak-evidence/", "/root/evidence/", "/srv/evidence/", "C:\\evidence\\"]) {
+        write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
+        assert.match(result.stderr, /absolute or temporary path|out-of-workspace evidence location/);
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   await t.test("skill sends evidence to a home or temp path", () => {
     const cwd = makeFixture();
     try {
       const rel = "skills/oak-runtime-verification/SKILL.md";
       const source = fs.readFileSync(path.join(cwd, rel), "utf8");
-      for (const replacement of ["$TMPDIR/.oak/evidence/", "~/.oak/evidence/"]) {
+      for (const replacement of ["$TMPDIR/.oak/evidence/", "~/.oak/evidence/", "./mktemp -d .oak/evidence/"]) {
         write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
         const result = runHarness(cwd);
         assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
-        assert.match(result.stderr, /out-of-workspace evidence location/);
+        assert.match(result.stderr, /out-of-workspace evidence location|absolute or temporary path/);
       }
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });

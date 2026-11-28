@@ -25,6 +25,11 @@ export const EVIDENCE_LIMITS = Object.freeze({
   max_output_bytes: 1024 * 1024 * 1024,
 });
 
+// A killed writer can leave a temporary behind. Only temporaries older than this
+// are reclaimed, so a concurrent writer's in-flight file is never deleted under
+// it: one iteration has a single writer, and cleanup stays defensive.
+export const ORPHAN_TEMP_MAX_AGE_MS = 60 * 60 * 1000;
+
 const LIMIT_ENV = {
   max_stdout_bytes: "OAK_EVIDENCE_MAX_STDOUT_BYTES",
   max_input_bytes: "OAK_EVIDENCE_MAX_INPUT_BYTES",
@@ -96,8 +101,12 @@ function findRepositoryRoot(startDir) {
  * repository get distinct keys because their paths differ.
  */
 export function resolveWorkspaceKey({ cwd = process.cwd() } = {}) {
-  const repoRoot = findRepositoryRoot(cwd);
-  const base = fs.realpathSync(repoRoot || path.resolve(cwd));
+  // Resolve the working directory before the walk-up: a symlinked checkout, or
+  // a symlink into a subdirectory of a repository, must yield the repository's
+  // key, not one derived from the link path.
+  const real = resolveRealLocation(cwd);
+  const repoRoot = findRepositoryRoot(real);
+  const base = fs.realpathSync(repoRoot || real);
   return createHash("sha256").update(`oak-workspace:${base}`).digest("hex").slice(0, 16);
 }
 
@@ -188,22 +197,24 @@ export function ensurePrivateDir(dir) {
 /**
  * Write `data` atomically: a temporary file in the same directory, fsync, then
  * rename over the destination. A failure leaves no temporary file behind, and a
- * killed writer's orphan is removed on the next write of the same target.
+ * stale temporary left by a killed writer is reclaimed on the next write of the
+ * same target. A concurrent writer of the same iteration is unsupported, and
+ * the age guard means cleanup never deletes a live writer's temporary.
  */
 export function writeFileAtomicSecure(file, data, mode = 0o600) {
   const resolved = path.resolve(file);
   const dir = path.dirname(resolved);
   ensurePrivateDir(dir);
   const prefix = `.${path.basename(resolved)}.`;
+  const now = Date.now();
   for (const entry of fs.readdirSync(dir)) {
-    // A process killed between fsync and rename leaves its temporary behind. It
-    // is never a valid artifact, and this target has a single writer.
-    if (entry.startsWith(prefix) && entry.endsWith(".tmp")) {
-      try {
-        fs.unlinkSync(path.join(dir, entry));
-      } catch {
-        // Another writer may be cleaning it at the same time.
-      }
+    if (!entry.startsWith(prefix) || !entry.endsWith(".tmp")) continue;
+    const stale = path.join(dir, entry);
+    try {
+      if (now - fs.statSync(stale).mtimeMs <= ORPHAN_TEMP_MAX_AGE_MS) continue;
+      fs.unlinkSync(stale);
+    } catch {
+      // The writer finished, or another process cleaned it first.
     }
   }
   const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;

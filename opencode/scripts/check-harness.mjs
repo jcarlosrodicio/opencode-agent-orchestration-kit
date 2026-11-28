@@ -2496,6 +2496,39 @@ const FORBIDDEN_EVIDENCE_LOCATIONS = [
   "mktemp",
 ];
 
+// Markdown level-2 section body, used to scope the absolute-path scan to the
+// place that orders where evidence goes. Other sections legitimately mention
+// things like `/autonomous`, which is a command name, not a path.
+function markdownSection(text, heading) {
+  const start = text.indexOf(`## ${heading}`);
+  if (start === -1) return "";
+  const rest = text.slice(start + heading.length + 3);
+  const next = rest.search(/^## /m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+const ALLOWED_EVIDENCE_PREFIX = "<repo>/.oak/evidence/";
+
+/**
+ * Every absolute or temporary path token in a section, found generically rather
+ * than from a list: POSIX absolute paths (`/opt`, `/srv`, `/tmp`, ...),
+ * home-relative paths, shell temp helpers and Windows drive paths. The canonical
+ * `<repo>/.oak/evidence/` prefix is masked out first because it is the only
+ * location the skill is allowed to order.
+ */
+function absolutePathTokens(section) {
+  const masked = section.split(ALLOWED_EVIDENCE_PREFIX).join(" ");
+  const tokens = new Set();
+  const boundary = String.raw`(?:^|[\s\`"'(\[=:,])`;
+  const tail = String.raw`[^\s\`"'),;:]*`;
+  for (const match of masked.matchAll(new RegExp(`${boundary}(/[A-Za-z0-9._~-]${tail})`, "g"))) tokens.add(match[1]);
+  for (const match of masked.matchAll(new RegExp(`${boundary}(~/${tail})`, "g"))) tokens.add(match[1]);
+  for (const match of masked.matchAll(new RegExp(`${boundary}(\\$(?:TMPDIR|TMP|TEMP)\\b)`, "g"))) tokens.add(match[1]);
+  for (const match of masked.matchAll(new RegExp(`${boundary}([A-Za-z]:\\\\${tail})`, "g"))) tokens.add(match[1]);
+  if (/\bmktemp\b/.test(masked)) tokens.add("mktemp");
+  return [...tokens];
+}
+
 function stripYamlScalar(value) {
   return value.trim().replace(/^["']|["']$/g, "");
 }
@@ -2598,6 +2631,18 @@ function checkRuntimeEvidenceLocation() {
   for (const location of FORBIDDEN_EVIDENCE_LOCATIONS) {
     if (normalized.includes(location)) {
       fail(`${skillRel}: orders an out-of-workspace evidence location (${location})`);
+    }
+  }
+
+  // Generic scan, not a list of known-bad literals: any absolute or temporary
+  // path token in the section that orders evidence is a refusal, except the
+  // canonical `<repo>/.oak/evidence/` prefix masked out before matching.
+  const evidenceSection = markdownSection(skill, "Evidence");
+  if (!evidenceSection) {
+    fail(`${skillRel}: missing Evidence section`);
+  } else {
+    for (const token of absolutePathTokens(evidenceSection)) {
+      fail(`${skillRel}: Evidence orders an absolute or temporary path (${token})`);
     }
   }
 
