@@ -85,7 +85,7 @@ artifacts before `evaluator`. AHE sidecars consume those staged artifacts rather
 than reading external directories directly.
 
 Staged output is private by default: with `--iteration` the collector writes to
-`${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/`, with
+`${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/`, with
 `raw/` for the working artifacts and `public/execution-evidence.json` for the
 sanitized view. Directories are `0700` and files are `0600`. `--output-dir`
 points somewhere else, and a destination inside a git working tree needs the

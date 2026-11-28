@@ -233,7 +233,17 @@ grep -q 'mode: all' opencode/agents/developer.md
 grep -q 'Direct mode without slash commands' opencode/agents/developer.md
 grep -q 'Default behavior without slash commands' opencode/agents/lead.md
 grep -q 'fast router' opencode/agents/lead.md
-grep -q 'Ask the user' opencode/agents/lead.md
+# W3 replaced "Ask the user" prose with the blocked closeout contract: a root
+# agent that cannot proceed closes with `status: blocked` plus `blocking_questions`.
+grep -q 'status: blocked' opencode/agents/lead.md
+grep -q 'blocking_questions' opencode/agents/lead.md
+node -e "
+const text = require('fs').readFileSync('opencode/agents/lead.md','utf8').replace(/\s+/g,' ')
+if (!/status: blocked\`[\s\S]{0,120}blocking_questions/.test(text)) {
+  console.error('agents/lead.md must close blocked with status: blocked + blocking_questions')
+  process.exit(1)
+}
+"
 grep -q 'edit: deny' opencode/agents/lead.md
 grep -Fq '"cd *": allow' opencode/agents/lead.md
 grep -Fq '"which *": allow' opencode/agents/lead.md

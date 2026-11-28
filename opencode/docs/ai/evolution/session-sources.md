@@ -60,24 +60,36 @@ or use `--full-rescan` for audits and recovery.
 
 `--iteration` is private by default: it writes outside any working tree, under
 
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/session-sources.summary.json`
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/normalized-sessions.jsonl`
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/execution-trees.jsonl`
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/cursor.json`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/session-sources.summary.json`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/normalized-sessions.jsonl`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/execution-trees.jsonl`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/cursor.json`
+
+`<workspace-key>` is `sha256(realpath(repository root)).slice(0, 16)`, falling
+back to the real working directory when there is no repository. Two workspaces
+that both use `iteration-001` therefore never share raw or public artifacts, and
+one workspace's incremental cursor cannot filter another workspace's trees down
+to zero. Worktrees of the same repository get distinct keys because their real
+paths differ.
 
 Directories are created `0700` and files `0600`, and each file is written with a
 temporary file, `fsync` and a rename, so an interrupted run never leaves a
-half-written artifact.
+half-written artifact. An orphan temporary left by a killed writer is removed by
+the next write of the same target.
 
-`--output-dir <dir>` redirects the evidence root. If the destination is inside a
-git working tree the collector refuses to run unless `--allow-repo-output` is
-passed; the repository `runs/*/raw/` ignore rule remains as defense in depth.
-Raw artifacts are private working data: they keep models, prompts and absolute
-paths and are never committed.
+`--output-dir <dir>` redirects the evidence root, and the repository walk-up
+resolves symlinks first, so a linked path into a repository still counts as a
+repository destination. If the destination is inside a git working tree the
+collector refuses to run unless `--allow-repo-output` is passed. That flag only
+lifts the refusal: the kit `.gitignore` covers the canonical
+`docs/ai/evolution/runs/<iteration>/raw/` layout only, so any other in-repo
+destination must be ignored by the caller, and the collector warns when it is
+not. Raw artifacts are private working data: they keep models, prompts and
+absolute paths and are never committed.
 
 The sanitized view lives beside them:
 
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/public/execution-evidence.json`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/public/execution-evidence.json`
 
 It keeps agents, tokens, durations, `run_id` and `review_skipped_reason`, drops
 models, absolute paths, prompts, session titles and `raw_path`, and replaces
@@ -93,11 +105,14 @@ before writing anything:
 
 - `max_stdout_bytes`: no unbounded `sqlite3` buffer, and no unbounded
   `JSON.parse` of it;
+- `max_input_bytes`: raw exports and `--run` summaries are `stat`-checked before
+  they are read;
 - `max_trees` and `max_sessions`: bounded corpus per run;
 - `max_output_bytes`: bounded serialized output.
 
-Overrides use `OAK_EVIDENCE_MAX_STDOUT_BYTES`, `OAK_EVIDENCE_MAX_TREES`,
-`OAK_EVIDENCE_MAX_SESSIONS` and `OAK_EVIDENCE_MAX_OUTPUT_BYTES`.
+Overrides use `OAK_EVIDENCE_MAX_STDOUT_BYTES`, `OAK_EVIDENCE_MAX_INPUT_BYTES`,
+`OAK_EVIDENCE_MAX_TREES`, `OAK_EVIDENCE_MAX_SESSIONS` and
+`OAK_EVIDENCE_MAX_OUTPUT_BYTES`.
 
 ## Incremental cursor
 

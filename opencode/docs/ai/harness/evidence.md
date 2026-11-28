@@ -86,15 +86,20 @@ Optional raw sources are opt-in only:
 
 - `RAW_SESSIONS_DIR`
 
-`--iteration` writes to the private state directory, outside any working tree:
+`--iteration` writes to the private state directory, outside any working tree
+and scoped to the workspace by a stable key derived from the real repository
+path (`sha256(realpath(repo root)).slice(0, 16)`), so two repositories that use
+the same iteration name never share raw artifacts or an incremental cursor:
 
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/`
-- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/public/`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/raw/`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/public/`
 
 Directories are `0700` and files are `0600`. `--output-dir` is available for
 throwaway runs, but a destination inside a git working tree requires the
 explicit `--allow-repo-output` flag, and even then it is never committed. The
-repository keeps a `runs/*/raw/` ignore rule as defense in depth.
+repository keeps a `runs/*/raw/` ignore rule as defense in depth; that rule only
+covers the canonical layout, so any other in-repo destination must be ignored by
+the caller.
 
 The collector records, per source:
 
@@ -123,9 +128,10 @@ Rules:
 - a full-rescan mode should remain available for audits and recovery
 - the raw artifacts are private working data and are not committed by default;
   the sanitized artifact is the only one safe to publish
-- deterministic caps (`max_stdout_bytes`, `max_trees`, `max_sessions`,
-  `max_output_bytes`) fail the run with `EVIDENCE_LIMIT` before anything is
-  written, so a failed collection leaves no partial iteration
+- deterministic caps (`max_stdout_bytes`, `max_input_bytes`, `max_trees`,
+  `max_sessions`, `max_output_bytes`) fail the run with `EVIDENCE_LIMIT` before
+  anything is written or read, so a failed collection leaves no partial
+  iteration
 - `debugger` and `evolver` should consume these staged artifacts first rather
   than recalculating mechanical metrics with ad hoc scripting, unless a
   limitation is made explicit

@@ -57,10 +57,12 @@ Before invoking `evaluator`, stage normalized evidence with:
 - `node scripts/collect-session-evidence.mjs --iteration iteration-XXX`
 
 The collector writes to the private state directory
-(`${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/`) with
-`raw/` and `public/` subdirectories. Raw artifacts are `0700`/`0600` and never
-committed; `public/execution-evidence.json` is the sanitized view. `--output-dir`
-redirects the root, and a destination inside a git working tree requires
+(`${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/`)
+with `raw/` and `public/` subdirectories. `<workspace-key>` is derived from the
+real repository path, so two workspaces never share an iteration's artifacts or
+cursor. Raw artifacts are `0700`/`0600` and never committed;
+`public/execution-evidence.json` is the sanitized view. `--output-dir` redirects
+the root, and a destination inside a git working tree requires
 `--allow-repo-output`.
 
 The collector should emit:

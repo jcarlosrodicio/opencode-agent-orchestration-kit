@@ -7,10 +7,12 @@ import {
   EVIDENCE_LIMITS,
   EvidenceLimitError,
   EvidenceLocationError,
+  assertFileSizeWithin,
   assertOutputLocation,
   hashSessionId,
   resolveEvidenceLimits,
   resolveEvidenceRoot,
+  resolveWorkspaceKey,
   sanitizeForPublic,
   writeFileAtomicSecure,
 } from "./session-evidence-storage.mjs";
@@ -19,25 +21,62 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "session-evidence-storage-"));
 }
 
-test("resolveEvidenceRoot uses XDG_STATE_HOME and keeps the iteration name", () => {
+test("resolveEvidenceRoot uses XDG_STATE_HOME and scopes the iteration by workspace", () => {
   const stateHome = path.join(os.tmpdir(), "oak-state");
   assert.equal(
-    resolveEvidenceRoot({ iteration: "iteration-042", env: { XDG_STATE_HOME: stateHome }, home: "/srv/example/home" }),
-    path.join(stateHome, "oak", "session-evidence", "iteration-042"),
+    resolveEvidenceRoot({
+      iteration: "iteration-042",
+      env: { XDG_STATE_HOME: stateHome },
+      home: "/srv/example/home",
+      workspaceKey: "workspace1",
+    }),
+    path.join(stateHome, "oak", "session-evidence", "workspace1", "iteration-042"),
   );
 });
 
 test("resolveEvidenceRoot falls back to the home state directory", () => {
   assert.equal(
-    resolveEvidenceRoot({ iteration: "iteration-001", env: {}, home: "/srv/example/home" }),
-    path.join("/srv/example/home", ".local", "state", "oak", "session-evidence", "iteration-001"),
+    resolveEvidenceRoot({ iteration: "iteration-001", env: {}, home: "/srv/example/home", workspaceKey: "workspace1" }),
+    path.join("/srv/example/home", ".local", "state", "oak", "session-evidence", "workspace1", "iteration-001"),
   );
+});
+
+test("resolveEvidenceRoot derives one stable key per workspace", () => {
+  const tmp = makeTempDir();
+  try {
+    const first = path.join(tmp, "repo-one");
+    const second = path.join(tmp, "repo-two");
+    for (const repo of [first, second]) {
+      fs.mkdirSync(repo, { recursive: true });
+      fs.mkdirSync(path.join(repo, ".git"));
+    }
+    const stateHome = path.join(tmp, "state");
+    const rootFor = (cwd) =>
+      resolveEvidenceRoot({ iteration: "iteration-001", env: { XDG_STATE_HOME: stateHome }, home: tmp, cwd });
+
+    assert.equal(rootFor(first), rootFor(first), "the same workspace must keep one key");
+    assert.notEqual(rootFor(first), rootFor(second), "two workspaces must not share evidence");
+    assert.match(rootFor(first), new RegExp(`session-evidence[\\/][a-f0-9]{16}[\\/]iteration-001$`));
+    // A nested directory resolves to the same repository key.
+    const nested = path.join(first, "opencode");
+    fs.mkdirSync(nested);
+    assert.equal(rootFor(nested), rootFor(first));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("resolveEvidenceRoot refuses iteration names that escape the root", () => {
   for (const iteration of ["../escape", "a/b", "", ".hidden", 42]) {
-    assert.throws(() => resolveEvidenceRoot({ iteration, env: {}, home: "/srv/example/home" }), /iteration must be/);
+    assert.throws(
+      () => resolveEvidenceRoot({ iteration, env: {}, home: "/srv/example/home", workspaceKey: "workspace1" }),
+      /iteration must be/,
+    );
   }
+  assert.throws(
+    () => resolveEvidenceRoot({ iteration: "iteration-001", env: {}, home: "/srv/example/home", workspaceKey: "../x" }),
+    /workspaceKey must be/,
+  );
 });
 
 test("assertOutputLocation refuses a repository destination without the flag", () => {
@@ -250,4 +289,94 @@ test("sanitizeForPublic removes a source path and keeps its counters", () => {
   assert.equal(sanitized.path, undefined);
   assert.equal(sanitized.label, "local-opencode-db");
   assert.equal(sanitized.accepted, 4);
+});
+
+test("assertOutputLocation treats a symlink into a repository as a repository destination", () => {
+  const tmp = makeTempDir();
+  try {
+    const repo = path.join(tmp, "repo");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    const outside = path.join(tmp, "outside");
+    fs.mkdirSync(outside);
+    const link = path.join(outside, "evidence");
+    fs.symlinkSync(repo, link, "dir");
+
+    assert.throws(
+      () => assertOutputLocation({ outputDir: path.join(link, "raw"), cwd: outside }),
+      (error) => {
+        assert.ok(error instanceof EvidenceLocationError);
+        assert.equal(error.code, "EVIDENCE_REPO_OUTPUT");
+        return true;
+      },
+    );
+    assert.equal(
+      assertOutputLocation({ outputDir: path.join(link, "raw"), allowRepoOutput: true, cwd: outside }),
+      path.join(link, "raw"),
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("writeFileAtomicSecure removes an orphan temporary left by a killed writer", () => {
+  const tmp = makeTempDir();
+  try {
+    const dir = path.join(tmp, "raw");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const target = path.join(dir, "cursor.json");
+    const orphan = path.join(dir, ".cursor.json.999-1-deadbeef.tmp");
+    fs.writeFileSync(orphan, "half written");
+
+    writeFileAtomicSecure(target, "{}\n");
+
+    assert.equal(fs.readFileSync(target, "utf8"), "{}\n");
+    assert.deepEqual(
+      fs.readdirSync(dir).filter((entry) => entry.endsWith(".tmp")),
+      [],
+    );
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["cursor.json"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("assertFileSizeWithin refuses an oversized input before it is read", () => {
+  const tmp = makeTempDir();
+  try {
+    const file = path.join(tmp, "ses_large.json");
+    fs.writeFileSync(file, "x".repeat(2048));
+    assert.equal(assertFileSizeWithin(file, 4096, "raw export"), 2048);
+    assert.throws(
+      () => assertFileSizeWithin(file, 1024, "raw export"),
+      (error) => {
+        assert.equal(error.code, "EVIDENCE_LIMIT");
+        assert.equal(error.limit, 1024);
+        assert.match(error.message, /raw export size/);
+        return true;
+      },
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("resolveWorkspaceKey distinguishes repositories and is stable inside one", () => {
+  const tmp = makeTempDir();
+  try {
+    const first = path.join(tmp, "repo-one");
+    const second = path.join(tmp, "repo-two");
+    for (const repo of [first, second]) {
+      fs.mkdirSync(repo, { recursive: true });
+      fs.mkdirSync(path.join(repo, ".git"));
+    }
+    assert.match(resolveWorkspaceKey({ cwd: first }), /^[a-f0-9]{16}$/);
+    assert.equal(resolveWorkspaceKey({ cwd: first }), resolveWorkspaceKey({ cwd: first }));
+    assert.notEqual(resolveWorkspaceKey({ cwd: first }), resolveWorkspaceKey({ cwd: second }));
+    // The key comes from the real path, so a symlinked checkout shares it.
+    const link = path.join(tmp, "link-to-one");
+    fs.symlinkSync(first, link, "dir");
+    assert.equal(resolveWorkspaceKey({ cwd: link }), resolveWorkspaceKey({ cwd: first }));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

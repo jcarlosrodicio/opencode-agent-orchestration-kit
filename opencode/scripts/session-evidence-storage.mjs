@@ -19,6 +19,7 @@ import path from "node:path";
 // raise them explicitly through `resolveEvidenceLimits`.
 export const EVIDENCE_LIMITS = Object.freeze({
   max_stdout_bytes: 512 * 1024 * 1024,
+  max_input_bytes: 256 * 1024 * 1024,
   max_trees: 200_000,
   max_sessions: 1_000_000,
   max_output_bytes: 1024 * 1024 * 1024,
@@ -26,6 +27,7 @@ export const EVIDENCE_LIMITS = Object.freeze({
 
 const LIMIT_ENV = {
   max_stdout_bytes: "OAK_EVIDENCE_MAX_STDOUT_BYTES",
+  max_input_bytes: "OAK_EVIDENCE_MAX_INPUT_BYTES",
   max_trees: "OAK_EVIDENCE_MAX_TREES",
   max_sessions: "OAK_EVIDENCE_MAX_SESSIONS",
   max_output_bytes: "OAK_EVIDENCE_MAX_OUTPUT_BYTES",
@@ -76,20 +78,6 @@ export function resolveEvidenceLimits(env = process.env) {
   return limits;
 }
 
-/**
- * Private evidence root for an iteration:
- * `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<iteration>`.
- * It is outside the working tree on purpose, so a normal run cannot commit it.
- */
-export function resolveEvidenceRoot({ iteration, env = process.env, home = os.homedir() } = {}) {
-  if (typeof iteration !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(iteration)) {
-    throw new Error("iteration must be a non-empty name without path separators");
-  }
-  const configured = typeof env?.XDG_STATE_HOME === "string" ? env.XDG_STATE_HOME.trim() : "";
-  const stateHome = configured || path.join(home, ".local", "state");
-  return path.join(stateHome, "oak", "session-evidence", iteration);
-}
-
 function findRepositoryRoot(startDir) {
   let current = path.resolve(startDir);
   for (;;) {
@@ -101,16 +89,93 @@ function findRepositoryRoot(startDir) {
 }
 
 /**
+ * Workspace identity for evidence storage. Two checkouts (or two unrelated
+ * repositories) that happen to use the same iteration name must never share a
+ * raw/public directory or an incremental cursor, so the evidence root carries a
+ * stable key derived from the real repository path. Worktrees of the same
+ * repository get distinct keys because their paths differ.
+ */
+export function resolveWorkspaceKey({ cwd = process.cwd() } = {}) {
+  const repoRoot = findRepositoryRoot(cwd);
+  const base = fs.realpathSync(repoRoot || path.resolve(cwd));
+  return createHash("sha256").update(`oak-workspace:${base}`).digest("hex").slice(0, 16);
+}
+
+/**
+ * Private evidence root for an iteration:
+ * `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/<iteration>`.
+ * It is outside the working tree on purpose, so a normal run cannot commit it,
+ * and it is workspace-scoped so `iteration-001` in one repository cannot read
+ * or overwrite another repository's evidence.
+ */
+export function resolveEvidenceRoot({
+  iteration,
+  env = process.env,
+  home = os.homedir(),
+  workspaceKey,
+  cwd = process.cwd(),
+} = {}) {
+  if (typeof iteration !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(iteration)) {
+    throw new Error("iteration must be a non-empty name without path separators");
+  }
+  if (workspaceKey !== undefined && (typeof workspaceKey !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(workspaceKey))) {
+    throw new Error("workspaceKey must be a non-empty name without path separators");
+  }
+  const configured = typeof env?.XDG_STATE_HOME === "string" ? env.XDG_STATE_HOME.trim() : "";
+  const stateHome = configured || path.join(home, ".local", "state");
+  const key = workspaceKey ?? resolveWorkspaceKey({ cwd });
+  return path.join(stateHome, "oak", "session-evidence", key, iteration);
+}
+
+/**
+ * Resolve symlinks on the part of `target` that already exists, keeping the
+ * still-missing trailing segments. The walk-up for `.git` must run on the real
+ * location: a symlink that points into a repository would otherwise look like a
+ * harmless destination outside it.
+ */
+function resolveRealLocation(target) {
+  let current = path.resolve(target);
+  const suffix = [];
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    suffix.unshift(path.basename(current));
+    current = parent;
+  }
+  let real;
+  try {
+    real = fs.realpathSync(current);
+  } catch {
+    real = current;
+  }
+  return path.join(real, ...suffix);
+}
+
+/** The repository that really contains `dir`, or null. */
+export function repositoryRootFor(dir) {
+  if (typeof dir !== "string" || dir.length === 0) return null;
+  return findRepositoryRoot(resolveRealLocation(dir));
+}
+
+/**
  * Refuse to write private session data inside a git working tree unless the
- * caller opted in. The destination may not exist yet: the walk-up starts at the
- * resolved path and inspects existing ancestors.
+ * caller opted in. The destination may not exist yet, and it may be reached
+ * through a symlink: both cases are resolved to their real location before the
+ * repository walk-up.
  */
 export function assertOutputLocation({ outputDir, allowRepoOutput = false, cwd = process.cwd() }) {
   const resolved = path.resolve(cwd, outputDir);
   if (allowRepoOutput === true) return resolved;
-  const repoRoot = findRepositoryRoot(resolved);
+  const repoRoot = findRepositoryRoot(resolveRealLocation(resolved));
   if (repoRoot) throw new EvidenceLocationError(resolved, repoRoot);
   return resolved;
+}
+
+/** Fail with EVIDENCE_LIMIT before reading a file larger than `limit` bytes. */
+export function assertFileSizeWithin(file, limit, scope) {
+  const stat = fs.statSync(file);
+  if (stat.size > limit) throw new EvidenceLimitError(limit, `${scope} size`, stat.size);
+  return stat.size;
 }
 
 /** Create a private directory (0700), ignoring the process umask. */
@@ -122,14 +187,27 @@ export function ensurePrivateDir(dir) {
 
 /**
  * Write `data` atomically: a temporary file in the same directory, fsync, then
- * rename over the destination. A failure leaves no temporary file behind.
+ * rename over the destination. A failure leaves no temporary file behind, and a
+ * killed writer's orphan is removed on the next write of the same target.
  */
 export function writeFileAtomicSecure(file, data, mode = 0o600) {
   const resolved = path.resolve(file);
   const dir = path.dirname(resolved);
   ensurePrivateDir(dir);
+  const prefix = `.${path.basename(resolved)}.`;
+  for (const entry of fs.readdirSync(dir)) {
+    // A process killed between fsync and rename leaves its temporary behind. It
+    // is never a valid artifact, and this target has a single writer.
+    if (entry.startsWith(prefix) && entry.endsWith(".tmp")) {
+      try {
+        fs.unlinkSync(path.join(dir, entry));
+      } catch {
+        // Another writer may be cleaning it at the same time.
+      }
+    }
+  }
   const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const temporary = path.join(dir, `.${path.basename(resolved)}.${suffix}.tmp`);
+  const temporary = path.join(dir, `${prefix}${suffix}.tmp`);
   let descriptor = null;
   try {
     descriptor = fs.openSync(temporary, "wx", mode);

@@ -2589,7 +2589,77 @@ test("runtime evidence path must be ignored and external_directory must stay den
       write(rel, source.replace(".oak/evidence/", ".evidence/"), cwd);
       const result = runHarness(cwd);
       assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /missing \.oak\/evidence\//);
+      assert.match(result.stderr, /missing <repo>\/\.oak\/evidence\//);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill sends evidence to /tmp", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      write(rel, source.replaceAll("<repo>/.oak/evidence/", "/tmp/.oak/evidence/"), cwd);
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /out-of-workspace evidence location \(\/tmp\)|missing <repo>\/\.oak\/evidence\//);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill sends evidence to a home or temp path", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      for (const replacement of ["$TMPDIR/.oak/evidence/", "~/.oak/evidence/"]) {
+        write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
+        assert.match(result.stderr, /out-of-workspace evidence location/);
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("external_directory as an object rule set", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, "opencode.json"), "utf8");
+      write(
+        "opencode.json",
+        source.replace('"external_directory": "deny"', '"external_directory": { "*": "allow" }'),
+        cwd,
+      );
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /opencode\.json: external_directory must stay deny/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("developer frontmatter allows while the body claims deny", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "agents/developer.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      const allows = source.replace("  external_directory: deny\n", "  external_directory: allow\n");
+      assert.notEqual(allows, source, "fixture must actually change");
+      // The deny lives in the prose, after the frontmatter closes.
+      const bodyDeny = `${allows}\nexternal_directory: deny\n`;
+      for (const [label, mutated] of [
+        ["body deny", bodyDeny],
+        ["duplicate frontmatter deny", allows.replace(/^mode: all$/m, "mode: all\nexternal_directory: deny")],
+      ]) {
+        write(rel, mutated, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted a frontmatter allow hidden by a ${label}`);
+        assert.match(result.stderr, /agents\/developer\.md: external_directory must stay deny/);
+      }
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }

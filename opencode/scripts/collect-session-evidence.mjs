@@ -9,8 +9,10 @@ import { SESSION_TABLES_SQL, pickSessionSchemas, sessionQueries } from "./sessio
 import {
   EVIDENCE_LIMITS,
   EvidenceLimitError,
+  assertFileSizeWithin,
   assertOutputLocation,
   ensurePrivateDir,
+  repositoryRootFor,
   resolveEvidenceLimits,
   resolveEvidenceRoot,
   sanitizeForPublic,
@@ -110,7 +112,8 @@ function parseArgs(argv) {
 
 // A run summary lists the sessions the mission-runtime plugin recorded while
 // the run was open; trees containing any of them belong to that run.
-function loadRunSessions(summaryPath) {
+function loadRunSessions(summaryPath, limits = EVIDENCE_LIMITS) {
+  assertFileSizeWithin(summaryPath, limits.max_input_bytes, "run summary");
   const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
   if (summary?.schema !== "oak.run.summary/1" || typeof summary.run?.run_id !== "string") {
     fail(`--run must reference an oak.run.summary/1 file: ${summaryPath}`);
@@ -514,7 +517,7 @@ async function summarizeSqlite(dbPath, previousCursor, fullRescan, limits = EVID
   };
 }
 
-function summarizeRawDir(dirPath) {
+function summarizeRawDir(dirPath, limits = EVIDENCE_LIMITS) {
   const files = fs
     .readdirSync(dirPath)
     .filter((file) => file.startsWith("ses_") && file.endsWith(".json"))
@@ -526,6 +529,8 @@ function summarizeRawDir(dirPath) {
 
   for (const file of files) {
     const fullPath = path.join(dirPath, file);
+    // Bound the read before it happens: a raw export is an external input.
+    assertFileSizeWithin(fullPath, limits.max_input_bytes, `raw export ${file}`);
     const text = fs.readFileSync(fullPath, "utf8");
     const parsed = parseJson(text);
     if (!parsed.ok) {
@@ -796,6 +801,15 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   const limits = resolveEvidenceLimits();
   const { root, rawDir, publicDir } = resolveEvidenceOutput(args);
+  if (args.allowRepoOutput && repositoryRootFor(root)) {
+    const canonical = /(?:^|[\\/])docs[\\/]ai[\\/]evolution[\\/]runs[\\/][^\\/]+[\\/]?$/.test(root);
+    if (!canonical) {
+      console.warn(
+        "warning: --allow-repo-output writes inside a git working tree; only the canonical " +
+          "docs/ai/evolution/runs/<iteration> layout is covered by the kit .gitignore, so make sure this destination is ignored",
+      );
+    }
+  }
 
   const sourcePaths = args.sources.length > 0 ? args.sources.map((item) => path.resolve(item)) : defaultSources();
   const summaries = [];
@@ -813,7 +827,7 @@ export async function main(argv = process.argv.slice(2)) {
       result = await summarizeSqlite(sourcePath, previousCursor, args.fullRescan, limits);
     } else {
       result = { source: null, normalized: [] };
-      const rawResult = summarizeRawDir(sourcePath);
+      const rawResult = summarizeRawDir(sourcePath, limits);
       result.source = rawResult.source;
       result.normalized = rawResult.normalized;
       result.userTurnTimesBySession = new Map();
@@ -838,7 +852,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (totalSessions > limits.max_sessions) {
     throw new EvidenceLimitError(limits.max_sessions, "sessions", totalSessions);
   }
-  const runSessions = args.run ? loadRunSessions(path.resolve(args.run)) : null;
+  const runSessions = args.run ? loadRunSessions(path.resolve(args.run), limits) : null;
   for (const tree of built.trees) {
     tree.telemetry.diff_size = measureDiffSize(tree.root_directory);
     if (runSessions) {
@@ -872,6 +886,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   // Everything is serialized and bounded before the first byte is written, so a
   // limit failure cannot leave a half-written iteration behind.
+  ensurePrivateDir(root);
   ensurePrivateDir(rawDir);
   ensurePrivateDir(publicDir);
   for (const [name, text] of Object.entries(artifacts)) {

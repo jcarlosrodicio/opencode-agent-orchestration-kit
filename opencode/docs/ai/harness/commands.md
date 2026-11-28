@@ -334,7 +334,7 @@ Session sources:
 - Required staging step: `node scripts/collect-session-evidence.mjs --iteration iteration-XXX`
 - Without external raw exports, `/evolve` still runs from `opencode.db`
 - Staged output goes to the private state directory,
-  `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/`
+  `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/`
   (`raw/` plus `public/`), with `0700` directories and `0600` files
 - `--output-dir` writes elsewhere; a destination inside a git working tree
   requires `--allow-repo-output` and is still never committed

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { collectExecutionTreeByRoot } from "./collect-session-evidence.mjs";
-import { hashSessionId } from "./session-evidence-storage.mjs";
+import { hashSessionId, resolveWorkspaceKey } from "./session-evidence-storage.mjs";
 
 // collect-session-evidence.mjs exposes only async streamSqliteJson; sync runSqliteJson was removed.
 
@@ -423,8 +423,7 @@ test("collector uses prior iteration cursor to ingest only updated execution tre
   const tmp = makeTempDir();
   const dbPath = path.join(tmp, "opencode.db");
   const stateHome = path.join(tmp, "state");
-  const evidenceRoot = path.join(stateHome, "oak", "session-evidence");
-  const iterationOne = path.join(evidenceRoot, "iteration-001", "raw");
+  const evidenceRoot = path.join(stateHome, "oak", "session-evidence", resolveWorkspaceKey({ cwd: tmp }));
   const iterationTwo = path.join(evidenceRoot, "iteration-002", "raw");
   const runEnv = { ...process.env, XDG_STATE_HOME: stateHome };
 
@@ -921,7 +920,13 @@ test("--iteration writes private evidence under XDG_STATE_HOME with 0700/0600 pe
     );
     assert.equal(result.status, 0, result.stderr);
 
-    const evidenceRoot = path.join(stateHome, "oak", "session-evidence", "iteration-007");
+    const evidenceRoot = path.join(
+      stateHome,
+      "oak",
+      "session-evidence",
+      resolveWorkspaceKey({ cwd: repoDir }),
+      "iteration-007",
+    );
     for (const dir of [evidenceRoot, path.join(evidenceRoot, "raw"), path.join(evidenceRoot, "public")]) {
       assert.equal(fs.statSync(dir).mode & 0o777, 0o700, `${dir} must be private`);
     }
@@ -1069,5 +1074,132 @@ test("exceeding max_stdout_bytes fails with EVIDENCE_LIMIT and leaves no partial
     assert.deepEqual(fs.readdirSync(tmp).filter((entry) => entry.endsWith(".tmp")), []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("two workspaces with the same iteration keep separate evidence and cursors", () => {
+  const tmp = makeTempDir();
+  try {
+    const dbPath = path.join(tmp, "opencode.db");
+    const stateHome = path.join(tmp, "state");
+    const runEnv = { ...process.env, XDG_STATE_HOME: stateHome };
+    createFixtureDb(dbPath);
+
+    const workspaces = ["workspace-one", "workspace-two"];
+    for (const name of workspaces) {
+      const repo = path.join(tmp, name);
+      fs.mkdirSync(repo, { recursive: true });
+      run("git", ["init", "-q", repo]);
+      const result = spawnSync(
+        process.execPath,
+        [path.join(root, "scripts", "collect-session-evidence.mjs"), "--iteration", "iteration-001", "--source", dbPath],
+        { cwd: repo, env: runEnv, encoding: "utf8" },
+      );
+      assert.equal(result.status, 0, result.stderr);
+    }
+
+    const roots = fs
+      .readdirSync(path.join(stateHome, "oak", "session-evidence"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(stateHome, "oak", "session-evidence", entry.name, "iteration-001", "raw"));
+    assert.equal(roots.length, 2, "each workspace must get its own evidence root");
+
+    for (const rawDir of roots) {
+      const trees = readJsonl(path.join(rawDir, "execution-trees.jsonl"));
+      // The second workspace must not inherit the first workspace's cursor,
+      // which would otherwise drop every tree and still exit 0.
+      assert.equal(trees.length, 2, `${rawDir} must not be filtered by another workspace's cursor`);
+      const cursor = readJson(path.join(rawDir, "cursor.json"));
+      assert.equal(cursor.trees_accepted, 2);
+    }
+    assert.notEqual(fs.readFileSync(path.join(roots[0], "cursor.json"), "utf8"), "");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("oversized raw input fails with EVIDENCE_LIMIT before it is read", () => {
+  const tmp = makeTempDir();
+  try {
+    const rawDir = path.join(tmp, "raw");
+    const outDir = path.join(tmp, "out");
+    fs.mkdirSync(rawDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(rawDir, "ses_big.json"),
+      JSON.stringify({ info: { id: "ses_big", title: "x".repeat(4096) } }),
+      "utf8",
+    );
+
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/collect-session-evidence.mjs", "--output-dir", outDir, "--source", rawDir],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, OAK_EVIDENCE_MAX_INPUT_BYTES: "1024" },
+      },
+    );
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /EVIDENCE_LIMIT/);
+    assert.equal(fs.existsSync(outDir), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("an oversized run summary fails with EVIDENCE_LIMIT before it is read", () => {
+  const tmp = makeTempDir();
+  try {
+    const dbPath = path.join(tmp, "opencode.db");
+    const outDir = path.join(tmp, "out");
+    const summaryPath = path.join(tmp, "run-summary.json");
+    createFixtureDb(dbPath);
+    fs.writeFileSync(summaryPath, `{"schema":"oak.run.summary/1","pad":"${"x".repeat(4096)}"`, "utf8");
+
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/collect-session-evidence.mjs", "--output-dir", outDir, "--source", dbPath, "--run", summaryPath],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, OAK_EVIDENCE_MAX_INPUT_BYTES: "1024" },
+      },
+    );
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /EVIDENCE_LIMIT/);
+    assert.equal(fs.existsSync(outDir), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("the corpus and output caps fail with EVIDENCE_LIMIT and write nothing", async (t) => {
+  for (const [label, env, pattern] of [
+    ["max_trees", { OAK_EVIDENCE_MAX_TREES: "1" }, /execution trees/],
+    ["max_sessions", { OAK_EVIDENCE_MAX_SESSIONS: "3" }, /sessions/],
+    ["max_output_bytes", { OAK_EVIDENCE_MAX_OUTPUT_BYTES: "128" }, /output bytes/],
+  ]) {
+    await t.test(label, () => {
+      const tmp = makeTempDir();
+      try {
+        const dbPath = path.join(tmp, "opencode.db");
+        const outDir = path.join(tmp, "out");
+        createFixtureDb(dbPath);
+        const result = spawnSync(
+          process.execPath,
+          ["scripts/collect-session-evidence.mjs", "--output-dir", outDir, "--source", dbPath],
+          { cwd: root, encoding: "utf8", env: { ...process.env, ...env } },
+        );
+        assert.notEqual(result.status, 0, `${label} did not fail`);
+        assert.match(result.stderr, /EVIDENCE_LIMIT/);
+        assert.match(result.stderr, pattern);
+        assert.equal(fs.existsSync(outDir), false, `${label} left output behind`);
+        assert.deepEqual(fs.readdirSync(tmp).filter((entry) => entry.endsWith(".tmp")), []);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    });
   }
 });

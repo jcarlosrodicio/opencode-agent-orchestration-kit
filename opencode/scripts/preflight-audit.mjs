@@ -38,6 +38,13 @@ function parseArgs(argv) {
     console.error("Usage: node scripts/preflight-audit.mjs --iteration iteration-XXX");
     process.exit(1);
   }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(args.iteration)) {
+    console.error(
+      `Invalid iteration name: ${args.iteration}. Use letters, digits, dot, dash or underscore, with no path separators.`,
+    );
+    console.error("Usage: node scripts/preflight-audit.mjs --iteration iteration-XXX");
+    process.exit(1);
+  }
   return args;
 }
 

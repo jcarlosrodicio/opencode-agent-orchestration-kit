@@ -2414,7 +2414,7 @@ function checkSessionSourceDocs() {
   }
   // Private by default: the collector must not steer operators back to the
   // working tree, and the machine-specific fallback path is gone for good.
-  for (const token of ["XDG_STATE_HOME", "oak/session-evidence", "--allow-repo-output", "public/execution-evidence.json", "EVIDENCE_LIMIT"]) {
+  for (const token of ["XDG_STATE_HOME", "oak/session-evidence", "workspace-key", "max_input_bytes", "--allow-repo-output", "public/execution-evidence.json", "EVIDENCE_LIMIT"]) {
     if (!docs.includes(token)) fail(`docs/ai/evolution/session-sources.md: missing ${token}`);
   }
   if (docs.includes("/raw-sessions")) {
@@ -2441,6 +2441,13 @@ function checkSessionSourceDocs() {
   }
   if (!exists("scripts/session-evidence-storage.mjs")) {
     fail("scripts/session-evidence-storage.mjs: missing evidence storage module");
+  } else {
+    // Workspace-scoped storage and bounded input reads are the two properties a
+    // future refactor is most likely to drop silently.
+    const storage = read("scripts/session-evidence-storage.mjs");
+    for (const token of ["resolveWorkspaceKey", "assertFileSizeWithin", "max_input_bytes"]) {
+      if (!storage.includes(token)) fail(`scripts/session-evidence-storage.mjs: missing ${token}`);
+    }
   }
   // npm does not pack `.gitignore` files, so an installed target has none: the
   // collector writes to the state directory there and the `runs/*/raw/` rule is
@@ -2473,13 +2480,105 @@ function gitignoreCovers(rel, directory) {
   return false;
 }
 
+// A runtime-verification evidence path that leaves the workspace, or a
+// temporary one, cannot be written with `external_directory: deny`. The macOS
+// home prefix is assembled from fragments so this scanner does not trip over
+// its own public-boundary rule, exactly like `scripts/check-public-boundary.mjs`.
+const FORBIDDEN_EVIDENCE_LOCATIONS = [
+  "/tmp",
+  "/private/",
+  "/var/folders/",
+  ["/", "Users", "/"].join(""),
+  "/home/",
+  "/Volumes/",
+  "~",
+  "$TMPDIR",
+  "mktemp",
+];
+
+function stripYamlScalar(value) {
+  return value.trim().replace(/^["']|["']$/g, "");
+}
+
+// `PermissionRuleConfig` accepts a bare decision or a map of tool patterns to
+// decisions. Both forms have to be read, or a `{"*": "allow"}` slips through.
+function permissionDecisions(value) {
+  if (typeof value === "string") return [value];
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return Object.values(value).flatMap((item) => permissionDecisions(item));
+  }
+  return [];
+}
+
+// The agent prompt carries its permission block in frontmatter. A stray
+// `external_directory: deny` in the prose must not mask a frontmatter `allow`,
+// and a duplicated key inside the frontmatter must not hide one either, so every
+// occurrence in the frontmatter contributes its decisions.
+function frontmatterPermission(rel, key) {
+  const text = read(rel).replace(/\r\n/g, "\n");
+  const frontmatter = /^---\n([\s\S]*?)\n---/.exec(text);
+  if (!frontmatter) return { present: false, decisions: [] };
+  const lines = frontmatter[1].split("\n");
+  const decisions = [];
+  let present = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const header = new RegExp(`^(\\s*)${key}:\\s*(.*)$`).exec(lines[index]);
+    if (!header) continue;
+    present = true;
+    const indent = header[1].length;
+    const inline = header[2].trim();
+    if (inline) {
+      decisions.push(...permissionDecisions(stripYamlScalar(inline)));
+      continue;
+    }
+    for (let child = index + 1; child < lines.length; child += 1) {
+      const line = lines[child];
+      if (!line.trim()) continue;
+      const childIndent = /^\s*/.exec(line)[0].length;
+      if (childIndent <= indent) break;
+      const entry = /^\s*(?:"[^"]*"|[^:\s]+)\s*:\s*(.+?)\s*$/.exec(line);
+      if (entry) decisions.push(...permissionDecisions(stripYamlScalar(entry[1])));
+    }
+  }
+  return { present, decisions };
+}
+
+function jsonPermission(rel, key) {
+  let config;
+  try {
+    config = JSON.parse(read(rel));
+  } catch {
+    return { present: false, decisions: [] };
+  }
+  const value = config?.permission?.[key];
+  if (value === undefined) return { present: false, decisions: [] };
+  return { present: true, decisions: permissionDecisions(value) };
+}
+
+function assertExternalDirectoryDenied(label, permission) {
+  if (!permission.present) {
+    fail(`${label}: external_directory must stay deny for in-workspace evidence`);
+    return;
+  }
+  if (permission.decisions.length === 0) {
+    fail(`${label}: external_directory must resolve to deny, not an empty rule set`);
+    return;
+  }
+  for (const decision of permission.decisions) {
+    if (decision !== "deny") {
+      fail(`${label}: external_directory must stay deny for in-workspace evidence (found ${decision})`);
+      return;
+    }
+  }
+}
+
 /**
  * Runtime verification evidence has to be writable under the permission profile
  * the agents actually have. `external_directory: deny` in `opencode.json` and
- * `agents/developer.md` makes any "write it outside the repository" order
+ * the `developer` frontmatter makes any "write it outside the repository" order
  * impossible to follow, and an in-repository path is only acceptable when the
- * repository ignores it. Both halves are static and machine-checkable, so a
- * future edit that moves the evidence back outside cannot land unnoticed.
+ * repository ignores it. Every half is static and machine-checkable, so a future
+ * edit that moves the evidence back outside cannot land unnoticed.
  */
 function checkRuntimeEvidenceLocation() {
   const skillRel = "skills/oak-runtime-verification/SKILL.md";
@@ -2490,9 +2589,15 @@ function checkRuntimeEvidenceLocation() {
   const skill = read(skillRel);
   const normalized = skill.replace(/\s+/g, " ");
 
-  for (const token of [".oak/evidence/", ".gitignore", "never commit"]) {
+  for (const token of ["<repo>/.oak/evidence/", ".gitignore", "never commit"]) {
     if (!normalized.includes(token)) {
       fail(`${skillRel}: runtime evidence must stay in-workspace (missing ${token})`);
+    }
+  }
+
+  for (const location of FORBIDDEN_EVIDENCE_LOCATIONS) {
+    if (normalized.includes(location)) {
+      fail(`${skillRel}: orders an out-of-workspace evidence location (${location})`);
     }
   }
 
@@ -2509,15 +2614,19 @@ function checkRuntimeEvidenceLocation() {
   }
 
   // The kit ships `external_directory: deny`, but an installed target keeps the
-  // user's own `opencode.json`. Only an explicit non-deny value contradicts the
-  // in-workspace evidence rule; an absent key is the user's configuration.
-  const configured = /"external_directory"\s*:\s*"([a-z]+)"/.exec(read("opencode.json"));
-  if (configured && configured[1] !== "deny") {
-    fail("opencode.json: external_directory must stay deny for in-workspace evidence");
+  // user's own `opencode.json`. There, only an explicit non-deny value
+  // contradicts the in-workspace evidence rule; an absent key is the user's
+  // configuration. The developer prompt is always shipped, so it must deny.
+  const configured = jsonPermission("opencode.json", "external_directory");
+  if (configured.present) {
+    for (const decision of configured.decisions) {
+      if (decision !== "deny") {
+        fail(`opencode.json: external_directory must stay deny for in-workspace evidence (found ${decision})`);
+        break;
+      }
+    }
   }
-  if (!read("agents/developer.md").includes("external_directory: deny")) {
-    fail("agents/developer.md: external_directory must stay deny for in-workspace evidence");
-  }
+  assertExternalDirectoryDenied("agents/developer.md", frontmatterPermission("agents/developer.md", "external_directory"));
 
   // An installed target has no `.gitignore` of its own: the skill tells the
   // developer to add `.oak/` to the host repository instead. Where the
