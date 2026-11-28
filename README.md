@@ -613,13 +613,14 @@ and an older source is blocked to prevent downgrade. `doctor` reports
 `same-version-different-payload`, or `invalid-version-state` without consulting
 the network.
 
-Doctor prints twelve ordered findings for OpenCode and Node compatibility,
+Doctor prints thirteen ordered findings for OpenCode and Node compatibility,
 installed dependencies, managed files and drift, required configuration,
-optional plugins, permissions, executable scripts, the generated skill
-registry, aggregate compatibility, and legacy residue. Each finding is
-classified as `pass`, `info`, `action-required`, or `not-applicable`, followed
-by a deterministic summary. It does not print configuration contents,
-subprocess stderr, environment values, credentials, or rollback bytes.
+optional plugins, plugin entries, permissions, executable scripts, the
+generated skill registry, aggregate compatibility, and legacy residue. Each
+finding is classified as `pass`, `info`, `action-required`, or
+`not-applicable`, followed by a deterministic summary. It does not print
+configuration contents, subprocess stderr, environment values, credentials, or
+rollback bytes.
 
 Doctor returns `0` when no finding requires action, `1` for safely actionable
 state, and `2` for invalid invocation, corrupt/unsafe state, or an unrecoverable

@@ -27,8 +27,21 @@ export const CATALOG_PROVIDER = Object.freeze({
   models: { probe: { name: "OAK Probe" } },
 });
 
-export function shouldVerifyCatalog(mode) {
-  return mode === "default";
+export function shouldVerifyCatalog(mode, request, stableTested) {
+  return mode === "default" && request === stableTested;
+}
+
+// The catalog step is pinned to the tested stable boundary: older OpenCode 2
+// releases list no models through `opencode models`.
+function stableTestedBoundary() {
+  const compatibility = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "compatibility.json"), "utf8"),
+  );
+  const stable = compatibility?.opencode_v2?.stable_tested;
+  if (typeof stable !== "string" || !CANONICAL.test(stable)) {
+    throw new Error("compatibility.json opencode_v2.stable_tested is invalid");
+  }
+  return stable;
 }
 
 export function catalogWrapper(request) {
@@ -120,6 +133,7 @@ async function stop(child) {
 
 async function main() {
   const { mode, request } = parseSmokeArgs(process.argv.slice(2));
+  const verifyCatalog = shouldVerifyCatalog(mode, request, stableTestedBoundary());
   const smokeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "oak-opencode-v2."));
   const privatePaths = [smokeRoot, fs.realpathSync(smokeRoot), ROOT, os.homedir()].filter(Boolean);
   const safe = (text) => privatePaths.reduce((value, hidden) => value.split(hidden).join("<redacted>"), String(text));
@@ -147,8 +161,10 @@ async function main() {
       if (Object.hasOwn(parsed, "plugin")) {
         throw new Error("the default config must not declare external plugins");
       }
-      parsed.provider = { ...(parsed.provider ?? {}), "oak-catalog": CATALOG_PROVIDER };
-      fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+      if (verifyCatalog) {
+        parsed.provider = { ...(parsed.provider ?? {}), "oak-catalog": CATALOG_PROVIDER };
+        fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+      }
     }
     for (const dir of ["home", "data", "cache", "state", "npm"]) fs.mkdirSync(path.join(smokeRoot, dir), { recursive: true });
     const env = {
@@ -182,9 +198,9 @@ async function main() {
       throw new Error(`resolved OpenCode ${safe(version)} does not match ${request}`);
     }
 
-    // The default smoke also proves `oc-switch` can read the catalog against
-    // the same binary, without opening the interactive TUI.
-    if (shouldVerifyCatalog(mode)) {
+    // The tested stable boundary also proves `oc-switch` can read the catalog
+    // against the same binary, without opening the interactive TUI.
+    if (verifyCatalog) {
       const wrapper = path.join(smokeRoot, "bin", "opencode");
       fs.mkdirSync(path.dirname(wrapper), { recursive: true });
       fs.writeFileSync(wrapper, catalogWrapper(request), { mode: 0o755 });

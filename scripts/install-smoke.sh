@@ -141,11 +141,12 @@ doctor_output="$(PATH="$fake_bin:$PATH" ./doctor.sh --target "$target")"
 grep -q '^doctor: healthy;' <<<"$doctor_output"
 for check in \
   opencode-version node-version dependencies installed-files file-drift \
-  required-configuration optional-plugins permissions executable-scripts \
-  skill-registry compatibility legacy-residue
+  required-configuration optional-plugins plugin-entries permissions \
+  executable-scripts skill-registry compatibility legacy-residue
 do
   grep -Eq "^\[(pass|info|not-applicable)\] $check:" <<<"$doctor_output"
 done
+grep -Eq '^\[not-applicable\] plugin-entries:' <<<"$doctor_output"
 grep -Eq '^summary: .*action-required=0 ' <<<"$doctor_output"
 
 echo "installation smoke ok"

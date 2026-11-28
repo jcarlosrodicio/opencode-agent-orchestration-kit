@@ -1589,7 +1589,7 @@ export function createInstallationManager(options) {
       );
     }
     const candidates = new Set();
-    for (const configFile of ["opencode.json", "tui.json"]) {
+    for (const configFile of ["opencode.json", "tui.json", "cli.json"]) {
       const config = readTargetJson(targetRoot, configFile);
       if (!Array.isArray(config?.plugin)) continue;
       for (const reference of config.plugin) {
@@ -1617,7 +1617,7 @@ export function createInstallationManager(options) {
           walk(relative, true);
           continue;
         }
-        if (!stat.isFile() || name.includes(".test.") || name.endsWith(".d.mts")) continue;
+        if (!stat.isFile() || name.includes(".test.") || /\.d\.[cm]?ts$/.test(name)) continue;
         const extension = path.extname(name);
         if (!PLUGIN_ENTRY_EXTENSIONS.has(extension)) continue;
         // A plugin directory is one plugin whose entry is server.* or index.*;
@@ -1633,16 +1633,15 @@ export function createInstallationManager(options) {
     const missing = [];
     const unreadable = [];
     for (const relative of [...candidates].sort()) {
-      const name = path.basename(relative);
       let text;
       try {
         if (inspectTargetPath(targetRoot, relative, fsOps).kind !== "file") continue;
         text = fsOps.readFileSync(path.join(targetRoot, relative), "utf8");
       } catch {
-        unreadable.push(name);
+        unreadable.push(relative);
         continue;
       }
-      if (!pluginEntryExposesRuntime(text)) missing.push(name);
+      if (!pluginEntryExposesRuntime(text)) missing.push(relative);
     }
     if (unreadable.length > 0) {
       return doctorCheck(

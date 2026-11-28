@@ -27,9 +27,12 @@ test("parses mode and version", () => {
   }
 });
 
-test("runs the oc-switch catalog check only in default mode", () => {
-  assert.equal(shouldVerifyCatalog("default"), true);
-  assert.equal(shouldVerifyCatalog("core"), false);
+test("runs the oc-switch catalog check only on the tested stable boundary", () => {
+  assert.equal(shouldVerifyCatalog("default", "2.4.1", "2.4.1"), true);
+  assert.equal(shouldVerifyCatalog("default", "2.0.18", "2.4.1"), false);
+  assert.equal(shouldVerifyCatalog("core", "2.4.1", "2.4.1"), false);
+  assert.equal(shouldVerifyCatalog("core", "2.0.18", "2.4.1"), false);
+  assert.equal(shouldVerifyCatalog("default", "latest", "2.4.1"), false);
 });
 
 test("wraps the requested OpenCode binary for the catalog check", () => {

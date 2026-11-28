@@ -465,13 +465,26 @@ test("[D015] doctor diagnostic plugin-entries is not applicable on OpenCode 1", 
   assert.deepEqual(result.report.warnings, []);
 });
 
-test("[D016] doctor diagnostic plugin-entries accepts OpenCode 2.4.1 dual and directory entries", async (t) => {
+test("[D016] doctor diagnostic plugin-entries accepts OpenCode 2.4.1 entry shapes", async (t) => {
   const fixture = await installedDoctorFixture(t);
   put(fixture.targetRoot, "plugins/dual-entry.ts", 'export default { id: "oak.dual", server: async () => ({}), setup() {} }\n');
+  put(fixture.targetRoot, "plugins/mission-runtime.ts", [
+    'const plugin = {',
+    '  id: "oak.mission-runtime",',
+    '  server: () => ({}),',
+    '  setup() {},',
+    '}',
+    '',
+    'export default plugin satisfies Pick<unknown, "id" | "setup">',
+    '',
+  ].join("\n"));
+  put(fixture.targetRoot, "plugins/server-only.ts", 'export default { id: "oak.server-only", server: async () => ({}) }\n');
   put(fixture.targetRoot, "plugins/oak-tui/server.ts", 'export default { id: "oak.tui", setup() {} }\n');
   put(fixture.targetRoot, "plugins/oak-tui/tui.tsx", "export default plugin\n");
   put(fixture.targetRoot, "plugins/dual-entry.test.ts", "export default {}\n");
+  put(fixture.targetRoot, "plugins/types.d.ts", "export type Note = string\n");
   put(fixture.targetRoot, "plugins/support/notes.d.mts", "export type Note = string\n");
+  put(fixture.targetRoot, "plugins/support/legacy.d.cts", "export type Legacy = string\n");
   const manager = managerFixture(fixture.sourceRoot, {
     commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
   });
@@ -493,13 +506,38 @@ test("[D017] doctor diagnostic plugin-entries reports an OpenCode 2 directory en
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
   assert.equal(entries.status, "action-required");
-  assert.match(entries.action, /server\.ts/);
+  assert.match(entries.action, /plugins\/oak-broken\/server\.ts/);
   assert.equal(result.exitCode, 1);
   assert.equal(JSON.stringify(result.report).includes(fixture.targetRoot), false);
   assert.equal(
     calls.some(({ args }) => args.some((argument) => String(argument).includes("oak-broken"))),
     false,
   );
+});
+
+test("[D018] doctor diagnostic plugin-entries rejects a named-only export", async (t) => {
+  const fixture = await installedDoctorFixture(t);
+  put(fixture.targetRoot, "plugins/named-only.ts", 'export const id = "oak.named"\nexport const setup = () => {}\n');
+  const manager = managerFixture(fixture.sourceRoot, {
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+  });
+  const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
+  const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
+  assert.equal(entries.status, "action-required");
+  assert.match(entries.action, /plugins\/named-only\.ts/);
+});
+
+test("[D019] doctor diagnostic plugin-entries reads OpenCode 2 cli.json references", async (t) => {
+  const fixture = await installedDoctorFixture(t);
+  put(fixture.targetRoot, "tools/cli-only.ts", 'export default { id: "oak.cli-only" }\n');
+  put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugin: ["./tools/cli-only.ts"] })}\n`);
+  const manager = managerFixture(fixture.sourceRoot, {
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+  });
+  const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
+  const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
+  assert.equal(entries.status, "action-required");
+  assert.match(entries.action, /tools\/cli-only\.ts/);
 });
 
 test("[D007] doctor diagnostic installed-files and file-drift preserve lifecycle evidence", async (t) => {
