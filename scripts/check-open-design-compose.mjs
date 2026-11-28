@@ -127,16 +127,20 @@ export function validateOpenDesignCompose(root = ROOT) {
     }
   }
 
-  const hostDefaults = blockEntries(local, "environment");
-  for (const entry of hostDefaults) {
-    if (/^OD_HOST=0\.0\.0\.0$/.test(entry) || /^OD_HOST:\s*\$\{OD_HOST:-0\.0\.0\.0\}$/.test(entry)) {
-      fail(`${COMPOSE}: the default service must not bind OD_HOST to 0.0.0.0`);
+  // OD_HOST and OD_PUBLIC_HOST are not read by the pinned upstream daemon.
+  // Keeping them would advertise a bind boundary this adapter does not
+  // enforce, so the compose file must not set them in any form.
+  for (const [serviceName, service] of Object.entries(services)) {
+    for (const entry of blockEntries(service, "environment")) {
+      if (/^OD_HOST(?::|=)/.test(entry) || /^OD_PUBLIC_HOST(?::|=)/.test(entry)) {
+        fail(`${COMPOSE}: ${serviceName} must not set the inert OD_HOST or OD_PUBLIC_HOST`);
+      }
     }
   }
 
   const envExample = readText(root, ENV_EXAMPLE);
-  if (/^OD_HOST=0\.0\.0\.0$/m.test(envExample)) {
-    fail(`${ENV_EXAMPLE}: the example environment must not bind OD_HOST to 0.0.0.0`);
+  if (/^OD_HOST=/m.test(envExample) || /^OD_PUBLIC_HOST=/m.test(envExample)) {
+    fail(`${ENV_EXAMPLE}: must not document the inert OD_HOST or OD_PUBLIC_HOST`);
   }
 
   const lan = services["open-design-lan"];
@@ -148,6 +152,9 @@ export function validateOpenDesignCompose(root = ROOT) {
   const lanEnvironment = blockEntries(lan, "environment");
   if (!lanEnvironment.some((entry) => /^OD_LAN_TOKEN(?::|=)/.test(entry))) {
     fail(`${COMPOSE}: the LAN service must pass OD_LAN_TOKEN to the authentication gateway`);
+  }
+  if (!lanEnvironment.some((entry) => /^OD_LAN_MODE(?::|=)\s*["']?1["']?$/.test(entry))) {
+    fail(`${COMPOSE}: the LAN service must set OD_LAN_MODE=1 to fail closed without a token`);
   }
 
   const lanVolumes = blockEntries(lan, "volumes");
@@ -172,10 +179,16 @@ export function validateOpenDesignCompose(root = ROOT) {
   if (!entrypoint.includes("./auth-gateway.mjs") || !entrypoint.includes("startAuthGateway")) {
     fail(`${ENTRYPOINT}: the entrypoint must start the authentication gateway in LAN mode`);
   }
+  if (!entrypoint.includes("daemonEnvironment(process.env)")) {
+    fail(`${ENTRYPOINT}: the daemon must not inherit the LAN token`);
+  }
 
   const dockerfile = readText(root, "docker/open-design/Dockerfile");
   if (dockerfile.includes("0.0.0.0")) {
     fail("docker/open-design/Dockerfile: must not bind or rewrite to 0.0.0.0");
+  }
+  if (/OD_HOST|OD_PUBLIC_HOST/.test(dockerfile)) {
+    fail("docker/open-design/Dockerfile: must not set the inert OD_HOST or OD_PUBLIC_HOST");
   }
 
   const findings = scanPrivateLiterals(root);

@@ -3046,7 +3046,7 @@ function checkOpenDesignToolContract() {
     [
       "address denylist",
       policyRel,
-      policy.includes("export function isDeniedAddress") && policy.includes("169.254.169.254"),
+      /export function isDeniedAddress/.test(policy) && /a === 169 && b === 254/.test(policy),
     ],
     [
       "per-call override allowlist",

@@ -69,15 +69,51 @@ test("rejects a default publish on every interface", () => {
   }
 });
 
-test("rejects a default 0.0.0.0 host binding", () => {
+test("rejects an OD_HOST binding in map form", () => {
   const root = makeFixture((dir) => {
     edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
-      "- \"127.0.0.1:${OD_PORT:-7456}:7456\"",
-      "- \"0.0.0.0:${OD_PORT:-7456}:7456\"",
+      "    environment:\n      OD_PORT:",
+      "    environment:\n      OD_HOST: 0.0.0.0\n      OD_PORT:",
     ));
   });
   try {
-    assert.throws(() => validateOpenDesignCompose(root), /publish only on 127\.0\.0\.1/);
+    assert.throws(() => validateOpenDesignCompose(root), /must not set the inert OD_HOST or OD_PUBLIC_HOST/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects an OD_HOST binding in list form", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      `    environment:
+      OD_PORT: \${OD_PORT:-7456}
+      OPENCODE_CONFIG_DIR: \${OPENCODE_CONFIG_DIR:-/home/opencode/.config/opencode}
+      OPENCODE_MODEL: \${OPENCODE_MODEL:-openai/gpt-5.5}
+      OPENCODE_SMALL_MODEL: \${OPENCODE_SMALL_MODEL:-openai/gpt-5.5}
+`,
+      `    environment:
+      - OD_HOST=0.0.0.0
+      - OD_PORT=7456
+`,
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /must not set the inert OD_HOST or OD_PUBLIC_HOST/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a LAN profile without the explicit fail-closed mode", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      "      OD_LAN_MODE: \"1\"\n",
+      "",
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /must set OD_LAN_MODE=1/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

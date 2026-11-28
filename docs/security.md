@@ -9,8 +9,10 @@ operational guidance.
 - Do not commit private product/design docs unless intended.
 - Open Design can execute agent CLIs and write files in project workspaces.
 - The Docker default publishes Open Design on loopback only. LAN access is an
-  explicit `lan` profile that requires `OD_LAN_TOKEN`, keeps the daemon on
-  loopback inside the container, and never mounts `opencode-auth`.
+  explicit `lan` profile that publishes only the token gateway port, requires
+  `OD_LAN_TOKEN`, and never mounts `opencode-auth`. The daemon binds the
+  container interfaces, so the Docker host and containers on that network are
+  trusted.
 - Open Design base URLs from configuration are trusted; per-call `baseUrl`
   values and HTTP redirects are treated as untrusted and validated against
   loopback, link-local, metadata, and private address ranges. Per-call

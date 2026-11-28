@@ -26,10 +26,19 @@ export function daemonArguments(port) {
   return [DAEMON_ENTRYPOINT, "--port", String(port), "--no-open"];
 }
 
-// The LAN profile is opt-in: it is active only when a non-empty token is
-// supplied, and the gateway refuses to start without one.
+// The LAN profile is opt-in through OD_LAN_MODE. A token by itself also
+// enables it for backwards compatibility, and the gateway refuses to start
+// without one.
 export function lanMode(env) {
+  if (String(env?.OD_LAN_MODE ?? "").trim() === "1") return true;
   return typeof env?.OD_LAN_TOKEN === "string" && env.OD_LAN_TOKEN.trim() !== "";
+}
+
+// The daemon never needs the LAN token: keeping it out of the child
+// environment stops an inherited secret from reaching the upstream process.
+export function daemonEnvironment(env = {}) {
+  const { OD_LAN_TOKEN: _token, ...rest } = env;
+  return rest;
 }
 
 function main() {
@@ -46,9 +55,14 @@ function main() {
 
   let gateway = null;
   if (lanMode(process.env)) {
+    if (!process.env.OD_LAN_TOKEN || process.env.OD_LAN_TOKEN.trim() === "") {
+      console.error("Open Design startup failed: OD_LAN_TOKEN is required for the LAN profile");
+      process.exitCode = 1;
+      return;
+    }
     try {
-      // The daemon listens on loopback inside the container; only the
-      // authenticated gateway is published to the host.
+      // The daemon listens on the container interfaces; the compose file only
+      // publishes the authenticated gateway port, never the daemon port.
       gateway = startAuthGateway({
         token: process.env.OD_LAN_TOKEN,
         port: gatewayPort,
@@ -61,7 +75,10 @@ function main() {
     }
   }
 
-  const daemon = spawn(process.execPath, daemonArguments(port), { stdio: "inherit" });
+  const daemon = spawn(process.execPath, daemonArguments(port), {
+    stdio: "inherit",
+    env: daemonEnvironment(process.env),
+  });
   const forwardSignal = (signal) => {
     daemon.kill(signal);
     gateway?.close();

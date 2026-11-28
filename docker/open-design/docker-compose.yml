@@ -5,8 +5,6 @@ services:
     ports:
       - "127.0.0.1:${OD_PORT:-7456}:7456"
     environment:
-      OD_HOST: ${OD_HOST:-127.0.0.1}
-      OD_PUBLIC_HOST: ${OD_PUBLIC_HOST:-http://127.0.0.1:7456}
       OD_PORT: ${OD_PORT:-7456}
       OPENCODE_CONFIG_DIR: ${OPENCODE_CONFIG_DIR:-/home/opencode/.config/opencode}
       OPENCODE_MODEL: ${OPENCODE_MODEL:-openai/gpt-5.5}
@@ -18,11 +16,9 @@ services:
     restart: unless-stopped
 
   # Opt-in LAN exposure. Never mounts opencode-auth: the LAN container keeps
-  # its own credentials, and every request must present OD_LAN_TOKEN through
-  # the authentication gateway (container port 7457) before reaching the
-  # daemon on loopback. It is an independent instance on its own data
-  # directory, so it can run next to the loopback service without sharing
-  # state or port 7456.
+  # its own credentials. Only the authentication gateway port is published;
+  # the daemon port stays inside the Docker network. Every request must
+  # present OD_LAN_TOKEN, and the container exits when the token is missing.
   open-design-lan:
     profiles: ["lan"]
     build: .
@@ -30,10 +26,9 @@ services:
     ports:
       - "${OD_LAN_BIND:-0.0.0.0}:${OD_LAN_PORT:-7458}:7457"
     environment:
-      OD_HOST: ${OD_HOST:-127.0.0.1}
+      OD_LAN_MODE: "1"
       OD_PORT: ${OD_PORT:-7456}
       OD_GATEWAY_PORT: 7457
-      OD_PUBLIC_HOST: ${OD_PUBLIC_HOST:-http://127.0.0.1:7456}
       OD_LAN_TOKEN: ${OD_LAN_TOKEN:-}
       OPENCODE_CONFIG_DIR: ${OPENCODE_CONFIG_DIR:-/home/opencode/.config/opencode}
       OPENCODE_MODEL: ${OPENCODE_MODEL:-openai/gpt-5.5}

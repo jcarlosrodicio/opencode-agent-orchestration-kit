@@ -782,11 +782,13 @@ printf 'OD_LAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose --profile lan up -d
 ```
 
-The LAN profile keeps the daemon on loopback inside the container, never
-mounts `opencode-auth`, and puts a gateway in front of it that requires
-`Authorization: Bearer <OD_LAN_TOKEN>` on every request. Plain browsers cannot
-add that header, so LAN use is meant for clients or a reverse proxy that
-injects it; the gateway refuses to start when the token is empty.
+The LAN profile publishes only the gateway port and never mounts
+`opencode-auth`; every request must send `Authorization: Bearer
+<OD_LAN_TOKEN>`. The daemon itself is not published, but it binds the
+container interfaces, so the Docker host and any container joined to that
+Docker network are trusted. Plain browsers cannot add the header, so LAN use
+is meant for clients or a reverse proxy that injects it; the gateway refuses to
+start when the token is empty.
 
 ### [Impeccable](https://github.com/pbakaus/impeccable)
 

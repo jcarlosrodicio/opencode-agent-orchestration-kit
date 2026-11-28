@@ -219,3 +219,26 @@ test("passing the configured base URL explicitly needs no override", async () =>
     /OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1/,
   );
 });
+
+test("rejects special-purpose IPv4 ranges", async () => {
+  for (const url of [
+    "http://192.0.0.8",
+    "http://198.18.0.1",
+    "http://198.19.255.254",
+    "http://224.0.0.1",
+    "http://239.255.255.250",
+    "http://240.0.0.1",
+    "http://255.255.255.255",
+  ]) {
+    await assert.rejects(
+      assertSafeBaseUrl(url, { lookup: publicLookup }),
+      /disallowed/,
+      url,
+    );
+  }
+  for (const address of ["192.0.0.8", "198.18.0.1", "224.0.0.1", "240.0.0.1", "255.255.255.255"]) {
+    assert.equal(isDeniedAddress(address), true, address);
+  }
+  assert.equal(isDeniedAddress("198.20.0.1"), false);
+  assert.equal(isDeniedAddress("192.0.2.10"), false);
+});

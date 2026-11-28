@@ -52,7 +52,7 @@ function ipv4Octets(address) {
 function isDeniedIpv4(address) {
   const octets = ipv4Octets(address);
   if (!octets) return true;
-  const [a, b] = octets;
+  const [a, b, c] = octets;
   if (a === 0) return true; // 0.0.0.0 and 0.0.0.0/8
   if (a === 127) return true; // loopback
   if (a === 10) return true; // RFC1918
@@ -60,6 +60,9 @@ function isDeniedIpv4(address) {
   if (a === 192 && b === 168) return true; // RFC1918
   if (a === 169 && b === 254) return true; // link-local and cloud metadata
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking range
+  if (a >= 224) return true; // multicast, reserved and broadcast
   return false;
 }
 

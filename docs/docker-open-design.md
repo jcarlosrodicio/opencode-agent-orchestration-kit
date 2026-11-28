@@ -51,9 +51,11 @@ Do not commit `data` or `opencode-auth`.
 `OD_PORT` must be a decimal TCP port from `1` to `65535`; it defaults to
 `7456`. The image validates this value before starting the daemon and passes it
 as a separate argument without a shell. Invalid values stop the container with
-a deterministic startup error. The image does not rewrite upstream loopback
-constants: the internal bind stays on `127.0.0.1`, and the compose file decides
-what is published.
+a deterministic startup error. The image does not rewrite upstream code and
+does not set `OD_HOST` or `OD_PUBLIC_HOST`, because the pinned daemon ignores
+them: it calls `app.listen(port)` and binds the container interfaces. The
+compose port mapping is the only thing that decides what is reachable from the
+host.
 
 ## LAN profile (opt-in)
 
@@ -67,24 +69,28 @@ docker compose --profile lan up -d
 
 What the profile guarantees:
 
-- the daemon still listens on loopback inside its container;
 - only the gateway port (container `7457`, host `OD_LAN_PORT`, default `7458`)
-  is published on the LAN;
+  is published; the daemon port is not published;
+- the daemon still binds the container interfaces, so the Docker host and any
+  container joined to that Docker network can reach it directly. The token
+  protects against untrusted LAN clients, not against the host;
 - every request must send `Authorization: Bearer <OD_LAN_TOKEN>`; the gateway
   answers `401` otherwise and compares the token in constant time;
 - the LAN service never mounts `opencode-auth`, and it uses its own
   `./data-lan` directory, so it is an independent instance with its own
   credentials (`docker exec -it open-design-lan bash`, then `opencode auth login`);
-- an empty or missing `OD_LAN_TOKEN` makes the gateway exit at startup, so the
-  container fails closed instead of exposing an unauthenticated daemon.
+- `OD_LAN_MODE=1` makes the entrypoint exit with status `1` when
+  `OD_LAN_TOKEN` is empty or missing, so the container never starts an
+  unauthenticated daemon. Docker's restart policy retries the container, the
+  port stays closed, and the logs show the startup error;
+- the profile service runs next to the default one with its own `./data-lan`
+  directory and host port, so selecting the profile does not disturb the
+  loopback service.
 
 Browsers cannot add a bearer header to a page load by themselves. Use the LAN
 profile from a client that can send it, or put a reverse proxy in front that
 injects the header after its own authentication. For interactive browser use,
 prefer a VPN or an authenticated HTTPS reverse proxy.
-
-Set `OD_PUBLIC_HOST` to the URL your clients use when the daemon derives links
-from it; it defaults to the loopback URL and never grants access on its own.
 
 ## HTTP LAN and crypto.randomUUID
 

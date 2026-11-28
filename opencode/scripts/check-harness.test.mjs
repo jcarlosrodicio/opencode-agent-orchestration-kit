@@ -180,6 +180,15 @@ for (const [label, rel, mutate, diagnostic] of [
     /tools\/open-design-url-policy\.mjs: missing Open Design project-path guard/,
   ],
   [
+    "without the link-local denylist branch",
+    "tools/open-design-url-policy.mjs",
+    (source) => source.replace(
+      "if (a === 169 && b === 254) return true;",
+      "if (false) return true;",
+    ),
+    /tools\/open-design-url-policy\.mjs: missing Open Design address denylist/,
+  ],
+  [
     "using randomUUID",
     "tools/open-design-tools.mjs",
     (source) => `${source}\nconst randomUUID = true\n`,

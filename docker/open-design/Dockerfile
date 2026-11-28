@@ -26,11 +26,9 @@ RUN pnpm --filter @open-design/daemon build \
 COPY entrypoint.mjs /usr/local/bin/open-design-entrypoint.mjs
 COPY auth-gateway.mjs /usr/local/bin/auth-gateway.mjs
 
-# The upstream daemon reads OD_HOST when it exposes host constants. It is
-# pinned to loopback on purpose: the compose file only publishes host ports on
-# 127.0.0.1, and the opt-in LAN profile puts an authenticated gateway in front
-# of this loopback listener instead of rewriting upstream bind addresses.
-ENV OD_HOST=127.0.0.1
+# The daemon binds the container interfaces; the compose file decides what is
+# published. The default service publishes only 127.0.0.1, and the opt-in LAN
+# profile publishes only the authenticated gateway port.
 ENV OD_PORT=7456
 ENV OPENCODE_CONFIG_DIR=/home/opencode/.config/opencode
 

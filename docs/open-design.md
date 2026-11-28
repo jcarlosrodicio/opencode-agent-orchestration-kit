@@ -60,8 +60,10 @@ authenticated LAN profile or a VPN for remote access.
 Do not expose Open Design directly to the Internet without authentication,
 VPN, Tailscale, WireGuard, or a secure reverse proxy. The Docker default
 publishes the daemon on `127.0.0.1`; LAN exposure is an explicit `lan` profile
-that requires `OD_LAN_TOKEN`, keeps the daemon on loopback inside the
-container, and never mounts `opencode-auth`.
+that publishes only the token gateway port, requires `OD_LAN_TOKEN`, and never
+mounts `opencode-auth`. The daemon is unpublished but binds the container
+interfaces, so the Docker host and containers on that network are trusted;
+the token protects against untrusted LAN clients.
 
 ## Runtime budgets
 

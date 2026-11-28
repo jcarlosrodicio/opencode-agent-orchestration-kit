@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { daemonArguments, lanMode, parsePort } from "../docker/open-design/entrypoint.mjs";
+import { daemonArguments, daemonEnvironment, lanMode, parsePort } from "../docker/open-design/entrypoint.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ENTRYPOINT = path.join(ROOT, "docker/open-design/entrypoint.mjs");
@@ -54,15 +54,36 @@ test("[OD005] Docker uses an exec-form Node entrypoint without shell interpolati
   assert.doesNotMatch(dockerfile, /sh\s+-lc|\$\{OD_PORT/);
 });
 
-test("[OD006] the LAN gateway mode is opt-in through a non-empty token", () => {
+test("[OD006] the LAN gateway mode is opt-in through OD_LAN_MODE or a token", () => {
   assert.equal(lanMode({}), false);
   assert.equal(lanMode({ OD_LAN_TOKEN: "" }), false);
   assert.equal(lanMode({ OD_LAN_TOKEN: "   " }), false);
   assert.equal(lanMode({ OD_LAN_TOKEN: "secret" }), true);
+  assert.equal(lanMode({ OD_LAN_MODE: "0" }), false);
+  assert.equal(lanMode({ OD_LAN_MODE: "1" }), true);
 });
 
-test("[OD007] the image no longer rewrites upstream loopback hosts", () => {
+test("[OD007] the image does not publish inert host overrides", () => {
   const dockerfile = fs.readFileSync(DOCKERFILE, "utf8");
   assert.doesNotMatch(dockerfile, /0\.0\.0\.0/);
-  assert.match(dockerfile, /ENV OD_HOST=127\.0\.0\.1/);
+  assert.doesNotMatch(dockerfile, /OD_HOST|OD_PUBLIC_HOST/);
+  assert.match(dockerfile, /ENV OD_PORT=7456/);
+});
+
+test("[OD008] the daemon does not inherit the LAN token", () => {
+  const environment = daemonEnvironment({ PATH: "/bin", OD_LAN_TOKEN: "secret" });
+  assert.deepEqual(environment, { PATH: "/bin" });
+  assert.equal("OD_LAN_TOKEN" in environment, false);
+});
+
+test("[OD009] LAN mode without a token fails closed before the daemon starts", () => {
+  const env = { ...process.env, OD_PORT: "7456", OD_LAN_MODE: "1", OD_LAN_TOKEN: "" };
+  const result = spawnSync(process.execPath, [ENTRYPOINT], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env,
+  });
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /OD_LAN_TOKEN is required for the LAN profile/);
 });
