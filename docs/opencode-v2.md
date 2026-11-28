@@ -84,6 +84,7 @@ opencode/
     open-design.ts             entry: { id, server: no-op (v1 uses tools/), setup: v2 }
     mission-runtime.ts         entry: { id, server: v1, setup: v2 }
     token-tree-usage.tsx       OpenCode 1 CLI plugin (loaded through tui.json); no-op setup
+    token-tree-usage-core.mjs  tested session-tree usage cache behind that sidebar
     oak-tui/                   OpenCode 2 CLI plugin package (OpenCode 1 ignores directories)
       server.ts                { id: "oak.tui", setup() {} }, required so OpenCode 2 loads the tui entry
       tui.tsx                  token sidebar and mission toasts
@@ -122,6 +123,7 @@ Rules:
 ## Retiring OpenCode 1 (checklist)
 
 1. Delete `opencode/runtime/v1/`, `opencode/plugins/token-tree-usage.tsx`,
+   `opencode/plugins/token-tree-usage-core.mjs` with its `.d.mts` and tests,
    `opencode/tui.json` and `opencode/tools/open_design.ts`.
 2. Remove every line marked `oak:v1-only`, and every block between
    `oak:v1-only — start` and `oak:v1-only — end`: `rg -n "oak:v1-only"`. This
@@ -139,7 +141,7 @@ Rules:
    `compatibility.json`, delete the root `typecheck` script and make
    `typecheck:v2` the only type check.
 5. Remove the deleted files from the contract checks: the required files and
-   the `tui.json` and `token-tree-usage.tsx` greps in `scripts/check.sh`,
+   the `tui.json` and `token-tree-usage` greps in `scripts/check.sh`,
    `REQUIRED_FILES` in `scripts/check-public-boundary.mjs`, and the shell
    export guard, Open Design and mission runtime surfaces in
    `opencode/scripts/check-harness.mjs`.

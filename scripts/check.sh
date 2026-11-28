@@ -52,6 +52,10 @@ opencode/.gitignore
 opencode/package.json
 opencode/package-lock.json
 opencode/plugins/token-tree-usage.tsx
+opencode/plugins/token-tree-usage-core.mjs
+opencode/plugins/token-tree-usage-core.d.mts
+opencode/scripts/token-tree-usage-core.test.mjs
+opencode/scripts/token-tree-usage.test.mjs
 opencode/plugins/oak-tui/server.ts
 opencode/plugins/oak-tui/tui.tsx
 opencode/runtime/v2/token-usage.mjs

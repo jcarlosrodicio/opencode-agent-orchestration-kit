@@ -811,6 +811,8 @@ The bundled TUI plugin can show:
 - Total token usage across child and subagent sessions.
 
 This depends on OpenCode exposing the session tree through its TUI plugin API.
+Usage is cached per session and re-read only when that session's messages change,
+so the sidebar does not walk the whole tree on every update.
 
 If your existing `tui.json` was preserved during installation, add the bundled plugin manually:
 

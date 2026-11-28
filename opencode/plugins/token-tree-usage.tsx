@@ -2,20 +2,10 @@
 // oak:v1-only — whole file
 import type { TuiPlugin, TuiPluginApi, TuiTheme } from '@opencode-ai/plugin/tui';
 import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
+import { createUsageCache, sumMessages } from './token-tree-usage-core.mjs';
+import type { UsageSnapshot } from './token-tree-usage-core.mjs';
 
 const id = 'token-tree-usage' as const;
-
-type AnyMessage = {
-  role?: string;
-  tokens?: {
-    total?: number;
-    input?: number;
-    output?: number;
-    reasoning?: number;
-  };
-};
-
-type MessageEntry = AnyMessage | { info?: AnyMessage };
 
 interface SidebarUsageProps {
   api: TuiPluginApi;
@@ -23,35 +13,12 @@ interface SidebarUsageProps {
   theme: TuiTheme;
 }
 
-interface ChildUsage {
-  tokens: number;
-  sessions: number;
-  partial: boolean;
+interface RefreshScope {
+  sessionId: string;
+  controller: AbortController;
 }
 
-function messageInfo(entry: MessageEntry): AnyMessage {
-  return 'info' in entry && entry.info ? entry.info : (entry as AnyMessage);
-}
-
-function messageTokens(entry: MessageEntry): number {
-  const info = messageInfo(entry);
-  if (info.role !== 'assistant') return 0;
-
-  const tokens = info.tokens;
-  if (!tokens) return 0;
-
-  if (Number.isFinite(tokens.total)) return tokens.total ?? 0;
-
-  return (
-    (tokens.input ?? 0) +
-    (tokens.output ?? 0) +
-    (tokens.reasoning ?? 0)
-  );
-}
-
-function sumMessages(messages: readonly MessageEntry[]): number {
-  return messages.reduce((total, message) => total + messageTokens(message), 0);
-}
+const EMPTY_USAGE: UsageSnapshot = { tokens: 0, sessions: 0, partial: false };
 
 function formatTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
@@ -59,60 +26,19 @@ function formatTokens(tokens: number): string {
   return String(tokens);
 }
 
-async function loadChildUsage(
-  api: TuiPluginApi,
-  sessionId: string
-): Promise<ChildUsage> {
-  const visited = new Set<string>([sessionId]);
-  let tokens = 0;
-  let sessions = 0;
-  let partial = false;
-
-  const visit = async (parentSessionId: string): Promise<void> => {
-    const childResult = await api.client.session.children({
-      sessionID: parentSessionId,
-    });
-
-    if (childResult.error || !childResult.data) {
-      partial = true;
-      return;
-    }
-
-    for (const child of childResult.data) {
-      if (!child.id || visited.has(child.id)) continue;
-
-      visited.add(child.id);
-      sessions += 1;
-
-      const messageResult = await api.client.session.messages({
-        sessionID: child.id,
-      });
-
-      if (messageResult.error || !messageResult.data) {
-        partial = true;
-      } else {
-        tokens += sumMessages(messageResult.data);
-      }
-
-      await visit(child.id);
-    }
-  };
-
-  await visit(sessionId);
-
-  return { tokens, sessions, partial };
-}
-
 function SidebarUsage(props: SidebarUsageProps) {
   const [refreshCounter, setRefreshCounter] = createSignal(0);
-  const [childUsage, setChildUsage] = createSignal<ChildUsage>({
-    tokens: 0,
-    sessions: 0,
-    partial: false,
-  });
+  const [childUsage, setChildUsage] = createSignal<UsageSnapshot>(EMPTY_USAGE);
   const [loading, setLoading] = createSignal(true);
 
   const theme = () => props.theme.current;
+
+  // The cache owns discovery, request budgeting and aborting; the plugin only
+  // decides when a session became stale.
+  const cache = createUsageCache({
+    children: (input, options) => props.api.client.session.children(input, options),
+    messages: (input, options) => props.api.client.session.messages(input, options),
+  });
 
   const leadTokens = createMemo(() => {
     refreshCounter();
@@ -121,19 +47,26 @@ function SidebarUsage(props: SidebarUsageProps) {
 
   const totalTokens = createMemo(() => leadTokens() + childUsage().tokens);
 
+  let scope: RefreshScope | undefined;
   let requestId = 0;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   const refresh = async () => {
+    const current = scope;
+    if (!current) return;
+
     const currentRequest = ++requestId;
     setLoading(true);
 
     try {
-      const usage = await loadChildUsage(props.api, props.sessionId);
+      const usage = await cache.get(current.sessionId, {
+        signal: current.controller.signal,
+      });
       if (currentRequest !== requestId) return;
       setChildUsage(usage);
     } catch (error) {
       if (currentRequest !== requestId) return;
+      if (current.controller.signal.aborted) return;
       console.error('[token-tree-usage] Failed to load child usage:', error);
       setChildUsage(previous => ({ ...previous, partial: true }));
     } finally {
@@ -142,8 +75,6 @@ function SidebarUsage(props: SidebarUsageProps) {
   };
 
   const scheduleRefresh = () => {
-    setRefreshCounter(counter => counter + 1);
-
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined;
@@ -151,15 +82,50 @@ function SidebarUsage(props: SidebarUsageProps) {
     }, 250);
   };
 
+  // Session events only invalidate the session they name. Every other cached
+  // session keeps its entry, so the following read re-requests nothing else.
+  const invalidateSession = (sessionId: string | undefined) => {
+    if (!sessionId) return;
+    if (sessionId === scope?.sessionId) setRefreshCounter(counter => counter + 1);
+    cache.invalidate(sessionId);
+    scheduleRefresh();
+  };
+
   createEffect(() => {
-    props.sessionId;
-    setChildUsage({ tokens: 0, sessions: 0, partial: false });
+    const sessionId = props.sessionId;
+    const controller = new AbortController();
+
+    scope = { sessionId, controller };
+    setChildUsage(EMPTY_USAGE);
     void refresh();
+
+    onCleanup(() => controller.abort());
   });
 
-  const unsubMessageUpdated = props.api.event.on('message.updated', scheduleRefresh);
-  const unsubMessageRemoved = props.api.event.on('message.removed', scheduleRefresh);
-  const unsubSessionStatus = props.api.event.on('session.status', scheduleRefresh);
+  const unsubMessageUpdated = props.api.event.on('message.updated', event =>
+    invalidateSession(event.properties.sessionID)
+  );
+  const unsubMessageRemoved = props.api.event.on('message.removed', event =>
+    invalidateSession(event.properties.sessionID)
+  );
+  const unsubSessionStatus = props.api.event.on('session.status', event =>
+    invalidateSession(event.properties.sessionID)
+  );
+  // A new or removed subagent changes the shape of the tree, not its tokens.
+  const unsubSessionCreated = props.api.event.on('session.created', event => {
+    const parentId = event.properties.info.parentID;
+    if (!parentId) return;
+    cache.invalidate(parentId, { children: true });
+    scheduleRefresh();
+  });
+  const unsubSessionDeleted = props.api.event.on('session.deleted', event => {
+    const parentId = event.properties.info.parentID;
+    if (!parentId) return;
+    cache.invalidate(parentId, { children: true });
+    cache.invalidate(event.properties.sessionID);
+    scheduleRefresh();
+  });
+
   const interval = setInterval(scheduleRefresh, 5_000);
 
   onCleanup(() => {
@@ -168,6 +134,11 @@ function SidebarUsage(props: SidebarUsageProps) {
     unsubMessageUpdated();
     unsubMessageRemoved();
     unsubSessionStatus();
+    unsubSessionCreated();
+    unsubSessionDeleted();
+    scope?.controller.abort();
+    scope = undefined;
+    cache.dispose();
   });
 
   return (
