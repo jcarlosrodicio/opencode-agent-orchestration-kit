@@ -46,6 +46,8 @@ jobs:
             opencode: "2.0.18"
           - mode: default
             opencode: "2.0.18"
+          - mode: default
+            opencode: "2.4.1"
           - mode: core
             opencode: latest
     steps:

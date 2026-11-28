@@ -483,6 +483,14 @@ export async function runTerminalOcSwitcher({ input = process.stdin, output = pr
   });
 }
 
+export async function runCatalogCheck(options = {}) {
+  const write = options.write ?? ((line) => { process.stdout.write(line); });
+  const switcher = createOcSwitcher(options);
+  const models = await switcher.refreshModels();
+  write(`catalog models=${models.length}\n`);
+  return models.length === 0 ? 1 : 0;
+}
+
 export async function runInteractive(options = {}) {
   const switcher = createOcSwitcher(options);
   const input = options.input ?? process.stdin;
@@ -514,7 +522,22 @@ export function isDirectExecution({
 }
 
 if (isDirectExecution()) {
-  const result = await runInteractive();
-  if (result.status === "error") { process.stderr.write(`${result.error}\n`); process.exitCode = 1; }
-  if (result.warning) process.stderr.write(`${result.warning}\n`);
+  const arguments_ = process.argv.slice(2);
+  if (arguments_[0] === "--check-catalog") {
+    if (arguments_.length !== 1) {
+      process.stderr.write("usage: oc-switch.mjs --check-catalog\n");
+      process.exitCode = 2;
+    } else {
+      try {
+        process.exitCode = await runCatalogCheck();
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : "OpenCode catalog is unavailable"}\n`);
+        process.exitCode = 1;
+      }
+    }
+  } else {
+    const result = await runInteractive();
+    if (result.status === "error") { process.stderr.write(`${result.error}\n`); process.exitCode = 1; }
+    if (result.warning) process.stderr.write(`${result.warning}\n`);
+  }
 }

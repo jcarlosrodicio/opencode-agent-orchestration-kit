@@ -28,6 +28,7 @@ while `supported` describes the maintained promise derived from that evidence.
 | OpenCode 1.18.4 | tested | pinned stable boundary in the blocking core smoke |
 | OpenCode >=1.14.41 <2.0.0 | supported | boundary-tested compatibility promise |
 | OpenCode 2.0.18 | tested | minimum OpenCode 2 boundary in the non-blocking OpenCode 2 workflow |
+| OpenCode 2.4.1 | tested | pinned OpenCode 2 boundary in the non-blocking OpenCode 2 workflow |
 | OpenCode >=2.0.18 <3.0.0 | experimental | dual-runtime adapters; non-blocking CI; see docs/opencode-v2.md |
 | OpenCode <1.14.41, >=2.0.0 <2.0.18, or >=3.0.0 | unsupported | requires a reviewed policy change |
 | `@opencode-ai/plugin` 1.14.41 | tested | exact pin with install, import, and typecheck evidence |

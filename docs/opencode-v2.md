@@ -3,9 +3,11 @@
 ## Status
 
 OpenCode 2 support is **experimental**. The supported range is
-`>=2.0.18 <3.0.0`, recorded as `opencode_v2` in `compatibility.json`. Its CI
-runs in `.github/workflows/opencode-v2.yml` and is non-blocking: do not mark
-it as a required status check while the status is `experimental`.
+`>=2.0.18 <3.0.0`, recorded as `opencode_v2` in `compatibility.json`.
+`2.0.18` is the minimum tested boundary and `2.4.1` is the pinned tested
+boundary. Its CI runs in `.github/workflows/opencode-v2.yml` and is
+non-blocking: do not mark it as a required status check while the status is
+`experimental`.
 
 OpenCode 1 (`>=1.14.41 <2.0.0`) remains the supported, release-blocking line.
 One repository and one installed payload serve both lines.
@@ -59,6 +61,11 @@ One repository and one installed payload serve both lines.
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`) at temporary
   directories. `opencode api --standalone` answers before plugins activate,
   so query plugins through `opencode plugin list` or a running server.
+- `oc-switch --check-catalog` is a non-interactive check: it resolves the
+  OpenCode binary, reads the model catalog and prints `catalog models=<n>`.
+  It exits `1` when the catalog is empty, and it never writes `state.json` or
+  shell startup files. The OpenCode 2 default smoke uses it to prove that the
+  catalog is readable before the TUI opens.
 
 ## Layout rules
 
@@ -165,6 +172,13 @@ Results recorded on 2026-09-27 on macOS (arm64) with Node.js 24.14.1.
   `oak.tui` active. A plugin with a broken import failed the smoke.
 - `node scripts/opencode-v2-smoke.mjs core latest`: ok (resolved 2.0.18).
 - `bash scripts/opencode-compat-smoke.sh core 1.14.41` and `core 1.18.4`: ok.
+
+Recorded again on 2026-11-28 with the pinned `2.4.1` boundary:
+`node scripts/opencode-v2-smoke.mjs default 2.4.1` passed. The default smoke
+also runs `oc-switch --check-catalog` against the same binary and requires a
+non-empty catalog; the step reported `catalog models=12`. The default smoke
+declares one local provider (`oak-catalog`) with no credentials, so the
+catalog check does not depend on a model registry login.
 
 Manual sessions ran in an isolated config installed with `oak install`, with
 an OpenAI-compatible provider model, on OpenCode 2.0.18 and OpenCode 1.18.4:

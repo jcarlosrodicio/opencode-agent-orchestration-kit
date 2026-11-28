@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EXPECTED_LOCAL_PLUGINS, assertPluginsActive, parseSmokeArgs, parseVersion } from "./opencode-v2-smoke.mjs";
+import {
+  EXPECTED_LOCAL_PLUGINS,
+  assertPluginsActive,
+  catalogWrapper,
+  parseCatalogCount,
+  parseSmokeArgs,
+  parseVersion,
+  shouldVerifyCatalog,
+} from "./opencode-v2-smoke.mjs";
 
 const active = (id, type = "local") => ({
   id,
@@ -13,8 +21,28 @@ test("parses mode and version", () => {
   assert.deepEqual(parseSmokeArgs(["core", "2.0.18"]), { mode: "core", request: "2.0.18" });
   assert.deepEqual(parseSmokeArgs(["core", "latest"]), { mode: "core", request: "latest" });
   assert.deepEqual(parseSmokeArgs(["default", "2.0.18"]), { mode: "default", request: "2.0.18" });
+  assert.deepEqual(parseSmokeArgs(["default", "2.4.1"]), { mode: "default", request: "2.4.1" });
   for (const argv of [[], ["core"], ["other", "2.0.18"], ["core", "2.0"], ["default", "latest"]]) {
     assert.throws(() => parseSmokeArgs(argv), /usage:/);
+  }
+});
+
+test("runs the oc-switch catalog check only in default mode", () => {
+  assert.equal(shouldVerifyCatalog("default"), true);
+  assert.equal(shouldVerifyCatalog("core"), false);
+});
+
+test("wraps the requested OpenCode binary for the catalog check", () => {
+  const wrapper = catalogWrapper("2.4.1");
+  assert.match(wrapper, /^#!\/bin\/sh\n/);
+  assert.match(wrapper, /--package @opencode\/cli@2\.4\.1 opencode "\$@"/);
+});
+
+test("reads the oc-switch catalog count strictly", () => {
+  assert.equal(parseCatalogCount("catalog models=11\n"), 11);
+  assert.equal(parseCatalogCount("catalog models=0"), 0);
+  for (const output of ["", "models=2", "catalog models=many", "path catalog models=2"]) {
+    assert.throws(() => parseCatalogCount(output), /did not report a model count/);
   }
 });
 

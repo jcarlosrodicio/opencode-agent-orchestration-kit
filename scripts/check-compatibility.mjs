@@ -12,7 +12,7 @@ const EXACT_KEYS = {
   root: ["schema_version", "node", "opencode", "opencode_v2", "sdk"],
   node: ["engines", "blocking_majors", "canary_major"],
   opencode: ["supported_range", "minimum_tested", "stable_tested", "canary"],
-  opencode_v2: ["status", "supported_range", "minimum_tested", "canary", "plugin_sdk"],
+  opencode_v2: ["status", "supported_range", "minimum_tested", "stable_tested", "canary", "plugin_sdk"],
   sdk: ["opencode_plugin", "opentui_core", "opentui_solid"],
 };
 const STATUS_TERMS = new Set(["tested", "supported", "experimental", "unsupported"]);
@@ -71,6 +71,7 @@ function expectedMatrixStatuses(data) {
     [`OpenCode ${data.opencode.stable_tested}`, "tested"],
     [`OpenCode ${data.opencode.supported_range}`, "supported"],
     [`OpenCode ${data.opencode_v2.minimum_tested}`, "tested"],
+    [`OpenCode ${data.opencode_v2.stable_tested}`, "tested"],
     [`OpenCode ${data.opencode_v2.supported_range}`, data.opencode_v2.status],
     [`OpenCode <${data.opencode.minimum_tested}, >=2.0.0 <${data.opencode_v2.minimum_tested}, or >=3.0.0`, "unsupported"],
     [`@opencode-ai/plugin ${data.sdk.opencode_plugin}`, "tested"],
@@ -150,7 +151,7 @@ function validateCanonicalData(data) {
   if (!["experimental", "supported"].includes(data.opencode_v2.status)) {
     throw invalid("opencode_v2.status must be experimental or supported");
   }
-  for (const field of ["minimum_tested", "plugin_sdk"]) {
+  for (const field of ["minimum_tested", "stable_tested", "plugin_sdk"]) {
     try {
       parseStableVersion(data.opencode_v2[field]);
     } catch {
@@ -159,6 +160,12 @@ function validateCanonicalData(data) {
   }
   if (parseStableVersion(data.opencode_v2.minimum_tested).major !== 2) {
     throw invalid("opencode_v2.minimum_tested must be a 2.x release");
+  }
+  if (compareStableVersions(data.opencode_v2.minimum_tested, data.opencode_v2.stable_tested) >= 0) {
+    throw invalid("opencode_v2.minimum_tested must be older than stable_tested");
+  }
+  if (compareStableVersions(data.opencode_v2.stable_tested, "3.0.0") >= 0) {
+    throw invalid("opencode_v2.stable_tested must fall inside supported_range");
   }
   if (data.opencode_v2.supported_range !== `>=${data.opencode_v2.minimum_tested} <3.0.0`) {
     throw invalid("opencode_v2.supported_range must begin at minimum_tested and end before 3.0.0");
@@ -323,6 +330,7 @@ function validateDocumentation(root, data, fsOps) {
     data.opencode.stable_tested,
     data.opencode_v2.supported_range,
     data.opencode_v2.minimum_tested,
+    data.opencode_v2.stable_tested,
     ...data.node.blocking_majors.map((major) => `Node.js ${major}`),
     `Node.js ${data.node.canary_major}`,
     "WSL2",
@@ -341,6 +349,16 @@ function validateDocumentation(root, data, fsOps) {
   }
   if (!installation.includes(data.node.engines)) {
     throw invalid("docs/installation.md must declare the canonical Node engine");
+  }
+  const opencodeV2 = readRegularText(root, "docs/opencode-v2.md", fsOps);
+  for (const token of [
+    data.opencode_v2.supported_range,
+    data.opencode_v2.minimum_tested,
+    data.opencode_v2.stable_tested,
+  ]) {
+    if (!opencodeV2.includes(token)) {
+      throw invalid(`docs/opencode-v2.md must declare ${token}`);
+    }
   }
 }
 
@@ -687,10 +705,14 @@ function validateCompatibilityCanary(root, data, fsOps) {
 function validateOpenCodeV2Workflow(root, data, fsOps) {
   const workflow = readRegularText(root, ".github/workflows/opencode-v2.yml", fsOps);
   const section = extractMarkedSection(workflow, "# opencode-v2:start", "# opencode-v2:end");
+  if (/- mode: default\n\s+opencode: latest/.test(section)) {
+    throw invalid("OpenCode 2 default smoke must pin an explicit version");
+  }
   for (const token of [
     "run: npm run typecheck:v2",
     "run: npm --prefix typecheck/v2 ci --ignore-scripts",
     `opencode: "${data.opencode_v2.minimum_tested}"`,
+    `- mode: default\n            opencode: "${data.opencode_v2.stable_tested}"`,
     `opencode: ${data.opencode_v2.canary}`,
     'run: node scripts/opencode-v2-smoke.mjs "${{ matrix.mode }}" "${{ matrix.opencode }}"',
   ]) {
