@@ -197,16 +197,16 @@ Existing code has: GraphQL for the user profile query
 **Do NOT** silently pick one interpretation. Surface it:
 
 ```
-CONFUSION:
+BLOCKED CLOSEOUT:
 The spec calls for REST endpoints, but the existing codebase uses GraphQL
 for user queries (src/graphql/user.ts).
 
-Options:
-A) Follow the spec — add REST endpoint, potentially deprecate GraphQL later
-B) Follow existing patterns — use GraphQL, update the spec
-C) Ask — this seems like an intentional decision I shouldn't override
+blocking_questions:
+- Follow the spec (add REST, potentially deprecate GraphQL later)
+- Follow existing patterns (GraphQL, update the spec)
+- Override the existing decision (say why)
 
-→ Which approach should I take?
+suggested_next_steps: preferred option and its first action
 ```
 
 ### When Requirements Are Incomplete
@@ -214,7 +214,8 @@ C) Ask — this seems like an intentional decision I shouldn't override
 If the spec doesn't cover a case you need to implement:
 
 1. Check existing code for precedent
-2. If no precedent exists, **stop and ask**
+2. If no precedent exists, close with `status: blocked` and record the missing
+   requirement under `blocking_questions`
 3. Don't invent requirements — that's the human's job
 
 ### The Inline Planning Pattern

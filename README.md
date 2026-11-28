@@ -250,9 +250,15 @@ Use the smallest useful flow:
 A declared `small` change of at most two files may skip final review when it
 does not touch protected surfaces (auth, secrets, public API, migrations, CI,
 or the harness itself), is not destructive, and does not require new tests.
-`lead` then records `review_skipped_reason: small_gate_pass`. Medium and large
-work, and any sensitive surface, still get a full `reviewer` verdict. The
-unique gate definition lives in `opencode/docs/ai/harness/agents.md`.
+`lead` then records `review_skipped_reason: small_gate_pass`. When the change
+does touch testable behavior, the same gate closes with
+`review_skipped_reason: small_gate_pass_tests_green` only if the Result Contract
+shows the test command executed for that change with exit 0; red, missing,
+skipped, or `not_run` tests force a `reviewer` pass. This is prompt-level
+conformance: the harness checks the documented contract, not runtime exit
+codes. Medium and large work, and any sensitive surface, still get a full
+`reviewer` verdict. The unique gate definition lives in
+`opencode/docs/ai/harness/agents.md`.
 
 ## Included agents
 
@@ -613,13 +619,14 @@ and an older source is blocked to prevent downgrade. `doctor` reports
 `same-version-different-payload`, or `invalid-version-state` without consulting
 the network.
 
-Doctor prints twelve ordered findings for OpenCode and Node compatibility,
+Doctor prints thirteen ordered findings for OpenCode and Node compatibility,
 installed dependencies, managed files and drift, required configuration,
-optional plugins, permissions, executable scripts, the generated skill
-registry, aggregate compatibility, and legacy residue. Each finding is
-classified as `pass`, `info`, `action-required`, or `not-applicable`, followed
-by a deterministic summary. It does not print configuration contents,
-subprocess stderr, environment values, credentials, or rollback bytes.
+optional plugins, plugin entries, permissions, executable scripts, the
+generated skill registry, aggregate compatibility, and legacy residue. Each
+finding is classified as `pass`, `info`, `action-required`, or
+`not-applicable`, followed by a deterministic summary. It does not print
+configuration contents, subprocess stderr, environment values, credentials, or
+rollback bytes.
 
 Doctor returns `0` when no finding requires action, `1` for safely actionable
 state, and `2` for invalid invocation, corrupt/unsafe state, or an unrecoverable
@@ -723,11 +730,19 @@ Set `OPEN_DESIGN_URL` to the base URL of your Open Design workbench:
 export OPEN_DESIGN_URL="https://open-design.example.com"
 ```
 
-A local or LAN URL is also valid:
+A local URL on the same machine is also valid:
 
 ```bash
-export OPEN_DESIGN_URL="http://192.168.1.50:7456"
+export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
+
+`OPEN_DESIGN_URL` is trusted operator configuration. A per-call `baseUrl`
+argument is treated as untrusted input: passing the configured value is fine,
+but any other origin is rejected unless you explicitly opt in with
+`OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` and list that origin in
+`OPEN_DESIGN_ALLOWED_BASE_URLS`. Per-call URLs and HTTP redirects are checked
+against loopback, link-local, metadata, and private address ranges to reduce
+SSRF risk.
 
 Do not use a project page or file URL:
 
@@ -761,8 +776,26 @@ exit
 Then configure the Open Design base URL:
 
 ```bash
-export OPEN_DESIGN_URL="http://192.168.1.50:7456"
+export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
+
+The default compose service publishes the daemon on `127.0.0.1` only. If you
+need access from another machine, opt into the authenticated LAN profile
+instead of changing the default mapping:
+
+```bash
+cd docker/open-design
+printf 'OD_LAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
+docker compose --profile lan up -d
+```
+
+The LAN profile publishes only the gateway port and never mounts
+`opencode-auth`; every request must send `Authorization: Bearer
+<OD_LAN_TOKEN>`. The daemon itself is not published, but it binds the
+container interfaces, so the Docker host and any container joined to that
+Docker network are trusted. Plain browsers cannot add the header, so LAN use
+is meant for clients or a reverse proxy that injects it; the gateway refuses to
+start when the token is empty.
 
 ### [Impeccable](https://github.com/pbakaus/impeccable)
 
@@ -778,6 +811,8 @@ The bundled TUI plugin can show:
 - Total token usage across child and subagent sessions.
 
 This depends on OpenCode exposing the session tree through its TUI plugin API.
+Usage is cached per session and re-read only when that session's messages change,
+so the sidebar does not walk the whole tree on every update.
 
 If your existing `tui.json` was preserved during installation, add the bundled plugin manually:
 
@@ -957,8 +992,10 @@ Security recommendations:
 - Do not commit `.env`, authentication files, sessions, logs, or provider credentials.
 - Do not commit private `PRODUCT.md` or `DESIGN.md` files unless intended.
 - Treat Open Design as a privileged local tool because it can run local agent CLIs and write files inside project workspaces.
+- Keep the Docker default on loopback. For LAN access use the opt-in `lan`
+  profile, which requires `OD_LAN_TOKEN` and does not share container auth.
 - Do not expose Open Design directly to the Internet without authentication.
-- Prefer localhost, LAN, VPN, Tailscale, WireGuard, or authenticated HTTPS through a reverse proxy.
+- Prefer localhost, VPN, Tailscale, WireGuard, or authenticated HTTPS through a reverse proxy.
 
 ## Troubleshooting
 
@@ -967,7 +1004,7 @@ Security recommendations:
 Set the base URL only:
 
 ```bash
-export OPEN_DESIGN_URL="http://192.168.1.50:7456"
+export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
 
 Do not use a project-specific path.

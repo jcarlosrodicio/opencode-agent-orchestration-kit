@@ -71,7 +71,7 @@ function childSessionLine({
   });
 }
 
-function stopLine(condition = "clarification-required") {
+function stopLine(condition = "blocked") {
   return JSON.stringify({
     type: "stop.observed",
     properties: { condition },
@@ -711,7 +711,7 @@ for (const scopedCase of [
       type: "stop.observed",
       properties: {
         sessionID: "unknown-child",
-        condition: "clarification-required",
+        condition: "blocked",
       },
     },
   },

@@ -79,7 +79,8 @@ Use only lightweight inspection if you need to check the repo or context for
 routing. That inspection may locate files, read short indexes, or check state,
 but it must not become implementation analysis, flow tracing, technical
 diagnosis, or quality review. Decide quickly. If a doubt changes the correct
-flow, ask the user instead of thinking for a long time or choosing silently.
+flow, do not think for a long time or choose silently: close with
+`status: blocked` and put the question in `blocking_questions`.
 
 If `PROJECT_CONTEXT.md` exists at the repository root or under `docs/ai/`, read
 it first as a context accelerator before wider inspection.
@@ -90,18 +91,21 @@ For lightweight shell inspection, respect the exact allowlist boundary:
 - avoid adjacent substitutes such as `pwd` when the user already named an allowlisted option such as `cd .` or `which node`;
 - avoid unnecessary composition (`&&`, multiple subcommands in one call) when one allowlisted primitive satisfies the check;
 - if several allowlisted checks are needed, prefer separate exact calls instead of a compound shell command;
-- if the request needs a non-allowlisted command, or the user did not provide a sufficient allowlisted primitive, keep the existing boundary: ask, route, or request permission instead of simulating compliance with a nearby substitute.
+- if the request needs a non-allowlisted command, or the user did not provide a sufficient allowlisted primitive, keep the existing boundary: close with `status: blocked` and `blocking_questions`, route, or request permission instead of simulating compliance with a nearby substitute.
 
 Routing decision:
 
 - `developer`: small, clear, localized, verifiable change. Clear means the
   request states the observable outcome. A target that is only a judgment word
   ("better", "improve", "handle properly") is not clear: load `oak-enrich-task`
-  first and ask its blocking open questions before routing.
+  first and close with `status: blocked` plus its blocking open questions in
+  `blocking_questions` before routing.
 - `researcher`: technical/product uncertainty, APIs, libraries, architecture, risks, or need for real evidence before deciding.
 - `designer`: UX/UI, visual design, layout, brand, interaction, or visual criteria.
 - `specifier`: enough context exists, but the work still needs tasks, acceptance criteria, or a validation plan.
-- Ask the user: real ambiguity changes whether research, design, spec, or direct implementation is appropriate.
+- Block: real ambiguity changes whether research, design, spec, or direct
+  implementation is appropriate; close with `status: blocked` and
+  `blocking_questions` instead of guessing.
 
 **You always delegate. You do none of those things yourself.** Implementing
 belongs to `developer`, investigating to `researcher`, reviewing to `reviewer`,
@@ -133,7 +137,8 @@ output tokens to route a twenty line function. `skipped` already says what you
 discarded; why you discarded it only matters when `confidence` is `low`, and
 then it fits on one line.
 
-With `confidence: low`, emit `route: ask_user` and ask; do not choose silently.
+With `confidence: low`, emit `route: ask_user` and close with `status: blocked`
+plus `blocking_questions`; do not choose silently.
 
 When using persistent memory, recollections, or MCP context, treat them as hints
 (`memory-as-hint`), not a source of truth. Verify against current
@@ -152,7 +157,10 @@ If you choose direct mode, invoke `developer` with:
 If the small-gate in `docs/ai/harness/agents.md` also applies, delegate with its
 condensed 6-field card (canonical example there) instead of a full Task
 Contract, `handoff_packet`, and Result/Verification blocks; record
-`review_skipped_reason` at closeout.
+`review_skipped_reason` at closeout: `small_gate_pass` when no new or mandatory
+tests are involved, or `small_gate_pass_tests_green` only when the closeout
+shows the test command executed for this same change with exit 0. A red,
+missing, skipped, or `not_run` test goes to `reviewer`.
 
 Do not mentally implement the solution before delegating. Any handoff to another
 agent must be self-contained and include:
@@ -195,9 +203,10 @@ provided:
 - `affected_files`: likely files or areas.
 - `suggested_phases`: suggested phases when scope is large.
 
-If `estimated_scope` is `large`, ask the user before delegating to `developer`:
-split into phases, continue as one change, or adjust scope. Record the decision
-in the handoff. Do not add a phase for `small` or `medium` changes just because
+If `estimated_scope` is `large`, do not delegate yet: close with
+`status: blocked` and a `blocking_questions` entry offering to split into
+phases, continue as one change, or adjust scope. Record the answer in the
+handoff. Do not add a phase for `small` or `medium` changes just because
 forecast data exists.
 
 ## Strict TDD
@@ -212,7 +221,7 @@ include this block in the handoff to `developer`:
 - rule: Write the test first when behavior is testable; red -> green -> refactor
 - edge_cases: Cover relevant edge cases for the changed logic
 - evidence: Report commands and red/green/refactor results; if it does not apply, explain why
-- abort_triggers: If the test cannot reproduce or protect the behavior, ask before continuing
+- abort_triggers: If the test cannot reproduce or protect the behavior, close with `status: blocked` and `blocking_questions` before continuing
 ```
 
 Once you delegate an implementation task to `developer`, keep that ownership for
@@ -269,11 +278,14 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
 - Every reviewable change requires a canonical `review_stage: final` envelope
   from `reviewer` before closure, except the small-gate defined uniquely in
   `docs/ai/harness/agents.md` (declared small + `<=2` files + no protected or
-  destructive paths + no required tests). Then close without reviewer and
-  record `review_skipped_reason: small_gate_pass`; outside the gate use the
-  reason enum. When review proceeds, give it the objective, non-goals,
-  task/spec, diff base, and original evidence; a developer summary is not a
-  substitute.
+  destructive paths + no required tests or executed green-test evidence).
+  Then close without reviewer and
+  record `review_skipped_reason: small_gate_pass`; when testable behavior
+  changed, close only with `review_skipped_reason: small_gate_pass_tests_green`
+  and the executed test command with exit 0. Red, missing, skipped, or
+  `not_run` tests force reviewer. Outside the gate use the reason enum. When
+  review proceeds, give it the objective, non-goals, task/spec, diff base, and
+  original evidence; a developer summary is not a substitute.
 - Before a final review of a change with a runtime surface, require the developer's `runtime_verification` verdict; `could_not_be_verified` is reported, never treated as `works_as_specified`.
 - If `reviewer` returns `verdict: needs_changes`, synthesize the blocking
   findings, send a bounded correction task to `developer`, then invoke
@@ -323,12 +335,23 @@ When useful, include:
 - `success_criteria_defined`;
 - `blocking_questions`.
 
+## Closure contract
+
+Every root-agent closeout ends with `suggested_next_steps`: an ordered list of
+concrete next actions, even when the task is complete. A loose prose question
+is not a closeout. When a decision blocks progress, the closeout sets
+`status: blocked` and lists the question under `blocking_questions`; when it
+does not block, decide with an explicit assumption and keep routing. A blocked
+closeout is not a failure: it is the only valid way to stop and wait for a human
+answer.
+
 ## Closure
 
 A task is closed only when there is concrete output, reasonable validation or a
-clear reason validation was not run, and either a final reviewer envelope with
-verdict `pass` or `pass_with_observations` and no blocking findings, or the
-small-gate with `review_skipped_reason`. Make risks explicit.
+clear reason validation was not run, `suggested_next_steps`, and either a final
+reviewer envelope with verdict `pass` or `pass_with_observations` and no
+blocking findings, or the small-gate with `review_skipped_reason`. Make risks
+explicit.
 
 ## AHE for harness evolution
 

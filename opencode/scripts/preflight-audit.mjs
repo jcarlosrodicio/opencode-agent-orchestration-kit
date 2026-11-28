@@ -17,6 +17,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { resolveEvidenceRoot } from "./session-evidence-storage.mjs";
 
 const root = process.cwd();
 
@@ -34,6 +35,13 @@ function parseArgs(argv) {
     }
   }
   if (!args.iteration) {
+    console.error("Usage: node scripts/preflight-audit.mjs --iteration iteration-XXX");
+    process.exit(1);
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(args.iteration)) {
+    console.error(
+      `Invalid iteration name: ${args.iteration}. Use letters, digits, dot, dash or underscore, with no path separators.`,
+    );
     console.error("Usage: node scripts/preflight-audit.mjs --iteration iteration-XXX");
     process.exit(1);
   }
@@ -129,22 +137,26 @@ function discoverCommands() {
 // ---------------------------------------------------------------------------
 
 function findStagedArtifacts(iteration) {
-  const rawDir = path.join(root, "docs/ai/evolution/runs", iteration, "raw");
-  const artifacts = {};
-
-  if (!fs.existsSync(rawDir)) return artifacts;
-
   const knownArtifacts = [
     "execution-trees.jsonl",
     "normalized-sessions.jsonl",
     "session-sources.summary.json",
     "cursor.json",
   ];
+  // Committed iterations keep their staged artifacts next to the iteration
+  // docs. New runs write to the private state directory, which preflight also
+  // reads so staged evidence is found wherever the collector put it.
+  const rawDirs = [
+    path.join(root, "docs/ai/evolution/runs", iteration, "raw"),
+    path.join(resolveEvidenceRoot({ iteration }), "raw"),
+  ];
+  const artifacts = {};
 
-  for (const name of knownArtifacts) {
-    const p = path.join(rawDir, name);
-    if (fs.existsSync(p)) {
-      artifacts[name] = p;
+  for (const rawDir of rawDirs) {
+    if (!fs.existsSync(rawDir)) continue;
+    for (const name of knownArtifacts) {
+      const p = path.join(rawDir, name);
+      if (!artifacts[name] && fs.existsSync(p)) artifacts[name] = p;
     }
   }
 

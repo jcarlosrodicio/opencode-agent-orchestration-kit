@@ -3,9 +3,11 @@
 ## Status
 
 OpenCode 2 support is **experimental**. The supported range is
-`>=2.0.18 <3.0.0`, recorded as `opencode_v2` in `compatibility.json`. Its CI
-runs in `.github/workflows/opencode-v2.yml` and is non-blocking: do not mark
-it as a required status check while the status is `experimental`.
+`>=2.0.18 <3.0.0`, recorded as `opencode_v2` in `compatibility.json`.
+`2.0.18` is the minimum tested boundary and `2.4.1` is the pinned tested
+boundary. Its CI runs in `.github/workflows/opencode-v2.yml` and is
+non-blocking: do not mark it as a required status check while the status is
+`experimental`.
 
 OpenCode 1 (`>=1.14.41 <2.0.0`) remains the supported, release-blocking line.
 One repository and one installed payload serve both lines.
@@ -53,12 +55,20 @@ One repository and one installed payload serve both lines.
   fails with `Database is not empty and has no session table`.
 - Run `oak doctor` after switching. On an OpenCode 2 release inside the
   supported range it reports `info` for `opencode-version` and
-  `compatibility`.
+  `compatibility`, and `plugin-entries` checks that every OpenCode 2 plugin
+  entry exposes `setup` or `server`.
 - To try OpenCode 2 without touching your setup, isolate it: point
   `OPENCODE_CONFIG_DIR` and the XDG directories (`XDG_CONFIG_HOME`,
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`) at temporary
   directories. `opencode api --standalone` answers before plugins activate,
   so query plugins through `opencode plugin list` or a running server.
+- `oc-switch --check-catalog` is a non-interactive check: it resolves the
+  OpenCode binary, reads the model catalog and prints `catalog models=<n>`.
+  It exits `1` when the catalog is empty, and it never writes `state.json` or
+  shell startup files. Only the `default` smoke pinned to
+  `opencode_v2.stable_tested` (currently `2.4.1`) runs it; older OpenCode 2
+  releases do not list models through `opencode models`, so their default
+  smoke stays catalog-free.
 
 ## Layout rules
 
@@ -81,6 +91,7 @@ opencode/
     v1/                        OpenCode 1 adapters only
       shell-export-guard.ts
       mission-runtime.ts
+      token-tree-usage-core.mjs  session-tree usage cache behind the TUI sidebar
     v2/                        OpenCode 2 adapters and their runtime-neutral helpers
       shell-export-guard.ts
       open-design.ts
@@ -102,6 +113,9 @@ Rules:
   `oak:v1-only` on the line or at the top of the file.
 - Unit-tested behavior lives in `.mjs` files with a sibling `.d.mts`. The
   `.ts` and `.tsx` files stay thin adapters.
+- Support modules never sit at the top of `plugins/`: the OpenCode 2 doctor
+  scans `plugins/*.{ts,tsx,js,mjs}` for a `setup` or `server` export, so a
+  helper module there is reported as a broken plugin entry.
 - The OpenCode 2 core adapters use `import type` only, so the harness ships no
   OpenCode 2 dependency. The CLI plugin `oak-tui/tui.tsx` imports `solid-js`
   and the `@opentui/solid` JSX runtime at runtime. They resolve from the
@@ -111,8 +125,9 @@ Rules:
 
 ## Retiring OpenCode 1 (checklist)
 
-1. Delete `opencode/runtime/v1/`, `opencode/plugins/token-tree-usage.tsx`,
-   `opencode/tui.json` and `opencode/tools/open_design.ts`.
+1. Delete `opencode/runtime/v1/` (with the token usage cache it hosts),
+   `opencode/plugins/token-tree-usage.tsx`, `opencode/tui.json` and
+   `opencode/tools/open_design.ts`.
 2. Remove every line marked `oak:v1-only`, and every block between
    `oak:v1-only — start` and `oak:v1-only — end`: `rg -n "oak:v1-only"`. This
    drops the `server` keys from the plugin entries, the OpenCode 1 branch in
@@ -129,7 +144,7 @@ Rules:
    `compatibility.json`, delete the root `typecheck` script and make
    `typecheck:v2` the only type check.
 5. Remove the deleted files from the contract checks: the required files and
-   the `tui.json` and `token-tree-usage.tsx` greps in `scripts/check.sh`,
+   the `tui.json` and `token-tree-usage` greps in `scripts/check.sh`,
    `REQUIRED_FILES` in `scripts/check-public-boundary.mjs`, and the shell
    export guard, Open Design and mission runtime surfaces in
    `opencode/scripts/check-harness.mjs`.
@@ -166,6 +181,14 @@ Results recorded on 2026-09-27 on macOS (arm64) with Node.js 24.14.1.
 - `node scripts/opencode-v2-smoke.mjs core latest`: ok (resolved 2.0.18).
 - `bash scripts/opencode-compat-smoke.sh core 1.14.41` and `core 1.18.4`: ok.
 
+Recorded again on 2026-11-28 with the pinned `2.4.1` boundary:
+`node scripts/opencode-v2-smoke.mjs default 2.4.1` passed. That pinned default
+smoke also runs `oc-switch --check-catalog` against the same binary and
+requires a non-empty catalog; the step reported `catalog models=12`. Only this
+`opencode_v2.stable_tested` default smoke runs the catalog step and declares
+the local `oak-catalog` provider (no credentials), so the check does not depend
+on a model registry login and older OpenCode 2 default smokes stay unchanged.
+
 Manual sessions ran in an isolated config installed with `oak install`, with
 an OpenAI-compatible provider model, on OpenCode 2.0.18 and OpenCode 1.18.4:
 
@@ -178,6 +201,16 @@ an OpenAI-compatible provider model, on OpenCode 2.0.18 and OpenCode 1.18.4:
 | `lead` cannot create a file: it has no edit tool and its shell redirection is denied | pass | pass |
 | An open task run records `agent_session` events for the root and child sessions | pass | pass |
 | `collect-session-evidence.mjs --run` rebuilds the execution trees from the database | pass (`session_v2`) | covered by unit tests |
+
+Evidence collection itself is version-agnostic but its destination is not: with
+`--iteration iteration-XXX` the collector now writes to the private state
+directory,
+`${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/`
+(workspace-scoped, `raw/` at `0700`/`0600` plus `public/execution-evidence.json`). `--output-dir`
+redirects that root, and a destination inside a git working tree is refused
+without `--allow-repo-output`. Only the sanitized public artifact is safe to
+publish; the raw artifacts carry models, prompts and absolute paths and are not
+committed.
 
 OpenCode 2 behavior that shaped the smoke:
 

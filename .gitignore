@@ -7,6 +7,7 @@ opencode-auth/
 sessions/
 logs/
 docker/open-design/data/
+docker/open-design/data-lan/
 docker/open-design/opencode-auth/
 node_modules/
 .worktrees/
@@ -15,6 +16,13 @@ build/
 .codegraph/
 .tgrep/
 .seo-cache/
+# Runtime verification evidence stays inside the workspace and is never committed.
+.oak/
+# Private session evidence: the collector writes raw exports to the user's state
+# directory, and this pattern keeps a hand-run `--allow-repo-output` copy out of
+# git as defense in depth.
+opencode/docs/ai/evolution/runs/*/raw/
+docs/ai/evolution/runs/*/raw/
 .DS_Store
 .backup.*
 *.backup

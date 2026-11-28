@@ -69,8 +69,11 @@ Collect the cheapest evidence that proves the point:
 - `endpoint`: the request sent, and the status and body received;
 - `store`: the query, and the rows before and after.
 
-Do not record video. Keep evidence in a temporary directory outside the
-repository, and never commit it.
+Do not record video. Keep evidence inside the workspace, under
+`<repo>/.oak/evidence/<run>/`, and never in a directory outside the repository:
+the agent's `external_directory` permission stays `deny`. If the target
+repository does not ignore `.oak/` yet, add it to that repository's `.gitignore`
+as part of the change. Evidence is never committed.
 
 ## Report
 

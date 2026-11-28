@@ -76,9 +76,9 @@ generate or modify frontmatter.
 - Persistent memory/MCP context is a hint (`memory-as-hint`), not a source of
   truth; verify it against current repository/artifact state before it affects
   decisions.
-- If `specifier` marks `estimated_scope: large`, `lead` asks the user whether
-  to split, continue as one change, or adjust scope before delegating to
-  `developer`.
+- If `specifier` marks `estimated_scope: large`, `lead` closes with
+  `status: blocked` and a `blocking_questions` entry on splitting, continuing
+  as one change, or adjusting scope before delegating to `developer`.
 - If project context marks `strict_tdd_recommended: yes`, `lead` includes an
   advisory `Strict TDD` block for testable tasks.
 - `specifier` waits for research/design when those results affect requirements.
@@ -115,13 +115,31 @@ ONLY when every condition is true:
    `docs/ai/evolution/benchmarks/**`, `skills/**`).
 4. Diff is not destructive: no mass deletes, no reverts of others' work, no
    permission or security-config changes.
-5. The touched surface does not require new or mandatory tests.
+5. The touched surface does not require new or mandatory tests, unless the
+   change touched testable behavior and the Result Contract / Verification
+   Envelope records the test command actually executed for this change with
+   exit 0.
+6. A red, missing, skipped, or `not_run` test is never green: it forces a
+   `review_stage: final` with `reviewer`, even inside a two-file diff.
 
 Point-3 exclusions beat any size or prompt-length heuristic. When closing
-through this gate, `lead` records `review_skipped_reason: small_gate_pass`.
-The closed enum is: `small_gate_pass | protected_surface | destructive_diff |
-tests_required | scope_not_small | human_decision`; the other values document
-why the fast path did not apply, or an explicit human decision.
+through this gate, `lead` records the reason that applies:
+
+- `review_skipped_reason: small_gate_pass` when the change involves no new or
+  mandatory tests;
+- `review_skipped_reason: small_gate_pass_tests_green` only when a testable
+  behavior changed and the closeout shows the executed test command with
+  exit 0 for this same change.
+
+`small_gate_pass_tests_green` is prompt-level conformance: `lead` and
+`developer` follow it in the Result Contract / Verification Envelope they
+write, and the harness checks that the contract is documented. It does not
+enforce runtime exit codes and never injects telemetry into handoffs.
+
+The closed enum is: `small_gate_pass | small_gate_pass_tests_green |
+protected_surface | destructive_diff | tests_required | scope_not_small |
+human_decision`; the other values document why the fast path did not apply, or
+an explicit human decision.
 
 This gate does not reduce `reviewer` authority: medium/large work and every
 sensitive surface keep a full `review_stage: final` with a single final
@@ -175,7 +193,7 @@ when the change is not trivial. The minimum block is:
 - `open_questions`: open questions or `none`.
 - `accepted_tradeoffs`: accepted tradeoffs or `none`.
 - `validation`: commands, tests, or evidence.
-- `ask_abort_triggers`: conditions for asking, blocking, or returning work.
+- `ask_abort_triggers`: conditions for closing blocked or returning work without completion.
 
 ### Condensed card for small scope
 
@@ -258,8 +276,17 @@ free-form prose. The minimum block is:
 - `summary`: short actionable result.
 - `artifacts`: relevant files, specs, diffs, or logs.
 - `next_recommended`: recommended next step.
+- `suggested_next_steps`: ordered, concrete next actions, even when the task is
+  complete.
 - `risks`: open risks or `none`.
 - `skill_resolution`: skills used, skills skipped, and fallback if applicable.
+
+Every root-agent closeout carries `suggested_next_steps`. A question is never a
+loose sentence addressed to the user: when a decision blocks progress, the
+closeout sets `status: blocked` and adds a `blocking_questions` list with the
+question that unblocks it; when the ambiguity is not blocking, the agent decides
+with an explicit assumption and keeps routing. `blocked` is a closeout status
+and a routing stop condition, so no consumer has to infer it from prose.
 
 `developer` also adds a `Verification Envelope` before closeout:
 

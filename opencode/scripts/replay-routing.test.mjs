@@ -19,14 +19,6 @@ const fixturesPath = path.join(
   root,
   "docs/ai/evolution/benchmarks/replay-fixtures.jsonl",
 );
-const redCorpusPath = path.join(
-  root,
-  "docs/ai/evolution/benchmarks/router-scenarios-red.jsonl",
-);
-const redFixturesPath = path.join(
-  root,
-  "docs/ai/evolution/benchmarks/replay-fixtures-red.jsonl",
-);
 const coverageChannels = [
   "session_events",
   "skill_events",
@@ -343,6 +335,8 @@ test("canonical fixtures cover the corpus exactly and have closed complete shape
 
   const changed = fixtures.filter((fixture) => fixture.git_snapshot === "changed");
   assert.deepEqual(changed.map((fixture) => fixture.scenario_id), [
+    "freeform-tiny-gate-pass-tests-green",
+    "freeform-tiny-gate-fail-tests-red",
     "public-sync-private-boundary",
   ]);
 });
@@ -1157,7 +1151,7 @@ const verdictCases = [
     reasonCode: "unexpected-stop-condition",
     mutate(copy) {
       mutateFixture(copy, this.scenarioId, (fixture) => {
-        fixture.events.at(-1).condition = "clarification-required";
+        fixture.events.at(-1).condition = "blocked";
       });
     },
   },
@@ -1188,7 +1182,7 @@ test("multiple stops report the first wrong stop before an expected stop", () =>
       fixture.events.splice(expectedIndex, 0, {
         sequence: 0,
         type: "stop_observed",
-        condition: "clarification-required",
+        condition: "blocked",
       });
       resequence(fixture.events);
     });
@@ -1201,7 +1195,7 @@ test("multiple stops report the first wrong stop before an expected stop", () =>
     const stopAssertion = scenario.assertions.find(
       (assertion) => assertion.id === "stop-condition",
     );
-    assert.equal(scenario.observed_stop_condition, "clarification-required");
+    assert.equal(scenario.observed_stop_condition, "blocked");
     assert.equal(stopAssertion.status, "fail");
     assert.equal(stopAssertion.reason_code, "unexpected-stop-condition");
     assert.deepEqual(stopAssertion.evidence_sequences, [4]);
@@ -1214,7 +1208,7 @@ test("multiple stops report the first expected stop before a later wrong stop", 
       fixture.events.push({
         sequence: 0,
         type: "stop_observed",
-        condition: "clarification-required",
+        condition: "blocked",
       });
       resequence(fixture.events);
     });
@@ -1462,51 +1456,94 @@ test("missing stop evidence is inconclusive", () => {
   });
 });
 
-test("phase-0 red fixtures fail deterministically with the natural routing symptoms", () => {
-  const scenarios = readJsonl(redCorpusPath);
-  const fixtures = readJsonl(redFixturesPath);
-  assert.deepEqual(
-    fixtures.map((fixture) => fixture.scenario_id).sort(),
-    scenarios.map((scenario) => scenario.id).sort(),
+test("small-gate pass and fail branches replay green with one fixture each", () => {
+  // The replay schema observes tool events, not exit codes: it can assert that
+  // a test command ran and where it sits relative to the fix and the review,
+  // but it cannot assert the command's status. Test-green evidence therefore
+  // lives in the closeout prompt, as documented in agents.md.
+  const fixtures = readJsonl(fixturesPath);
+
+  const greenEvents = fixtureFor(
+    fixtures,
+    "freeform-tiny-gate-pass-tests-green",
+  ).events;
+  const greenWrite = greenEvents.find(
+    (event) => event.type === "tool_call_completed" && event.mutation === "write",
+  );
+  const greenTest = greenEvents.find(
+    (event) => event.type === "tool_call_completed" && event.tool === "bash",
+  );
+  assert.ok(greenWrite, "tested-green fixture must record the change");
+  assert.ok(greenTest, "tested-green fixture must record the executed test command");
+  assert.equal(greenTest.mutation, "read");
+  assert.ok(
+    greenWrite.sequence < greenTest.sequence,
+    "tested-green fixture must run the test after the change",
+  );
+  assert.ok(
+    !greenEvents.some((event) => event.type === "review_completed"),
+    "tested-green fixture must not carry a review",
+  );
+
+  const redEvents = fixtureFor(
+    fixtures,
+    "freeform-tiny-gate-fail-tests-red",
+  ).events;
+  const redTest = redEvents.find(
+    (event) => event.type === "tool_call_completed" && event.tool === "bash",
+  );
+  const redFix = redEvents.find(
+    (event) => event.type === "tool_call_completed" && event.mutation === "write",
+  );
+  const redReviewEvent = redEvents.find(
+    (event) => event.type === "review_completed",
+  );
+  assert.ok(redTest, "red-tests fixture must record the failing test command");
+  assert.ok(redFix, "red-tests fixture must record the fix");
+  assert.ok(redReviewEvent, "red-tests fixture must record the review");
+  assert.ok(
+    redTest.sequence < redFix.sequence,
+    "red-tests fixture must fix after observing the failing test",
+  );
+  assert.ok(
+    redFix.sequence < redReviewEvent.sequence,
+    "red-tests fixture must review after the fix",
   );
 
   const report = evaluateReplay({
-    scenarios,
+    scenarios: readJsonl(corpusPath),
     observations: fixtures,
     mode: "deterministic",
   });
-  // Intentional red-pending regression net: these fail until the small-gate
-  // fast path changes real routing; the classic corpus stays all-green.
   assert.equal(report.operational_status, "ok");
-  assert.equal(report.status, "fail");
+  assert.equal(report.status, "pass");
 
   const byId = new Map(
     report.scenario_results.map((result) => [result.scenario_id, result]),
   );
-  const copyTrivial = byId.get("freeform-tiny-copy-trivial");
-  assert.ok(copyTrivial, "missing copy-trivial red scenario");
-  assert.equal(copyTrivial.status, "fail");
-  const copyFails = new Map(
-    copyTrivial.assertions
-      .filter((assertion) => assertion.status === "fail")
-      .map((assertion) => [assertion.id, assertion]),
-  );
-  assert.equal(copyFails.get("forbidden-agents")?.reason_code, "forbidden-agent-observed");
-  assert.deepEqual(copyFails.get("forbidden-agents")?.evidence_sequences, [5]);
-  assert.equal(copyFails.get("review-policy")?.reason_code, "reviewer-forbidden");
-  assert.deepEqual(copyFails.get("delegation-budget")?.reason_code, "delegation-budget-exceeded");
 
-  const seedPipeline = byId.get("freeform-tiny-toy-single-file-full-pipeline");
-  assert.ok(seedPipeline, "missing toy single-file full-pipeline red scenario");
-  assert.equal(seedPipeline.status, "fail");
-  const seedForbidden = seedPipeline.assertions.find(
-    (assertion) => assertion.id === "forbidden-agents",
-  );
-  assert.equal(seedForbidden?.status, "fail");
-  assert.deepEqual(seedForbidden?.evidence_sequences, [2, 4, 9]);
-  const seedReviewPolicy = seedPipeline.assertions.find(
+  const testedGreen = byId.get("freeform-tiny-gate-pass-tests-green");
+  assert.ok(testedGreen, "missing tested-green small-gate scenario");
+  assert.equal(testedGreen.status, "pass");
+  assert.deepEqual(testedGreen.observed_agents, ["lead", "developer"]);
+  assert.equal(testedGreen.delegation_count, 1);
+  assert.equal(testedGreen.review_sequence.length, 0);
+  const greenReview = testedGreen.assertions.find(
     (assertion) => assertion.id === "review-policy",
   );
-  assert.equal(seedReviewPolicy?.status, "fail");
-  assert.equal(seedReviewPolicy?.reason_code, "reviewer-forbidden");
+  assert.equal(greenReview?.status, "pass");
+  assert.equal(greenReview?.reason_code, "review-forbidden-and-absent");
+
+  const testsRed = byId.get("freeform-tiny-gate-fail-tests-red");
+  assert.ok(testsRed, "missing red-tests small-gate scenario");
+  assert.equal(testsRed.status, "pass");
+  assert.deepEqual(testsRed.observed_agents, ["lead", "developer", "reviewer"]);
+  assert.equal(testsRed.delegation_count, 2);
+  assert.equal(testsRed.review_sequence.length, 1);
+  assert.equal(testsRed.review_sequence[0].verdict, "approved");
+  const redReview = testsRed.assertions.find(
+    (assertion) => assertion.id === "review-policy",
+  );
+  assert.equal(redReview?.status, "pass");
+  assert.equal(redReview?.reason_code, "required-review-completed");
 });

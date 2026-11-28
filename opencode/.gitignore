@@ -1,2 +1,7 @@
 node_modules/
 .DS_Store
+# Runtime verification evidence stays inside the workspace and is never committed.
+.oak/
+# Raw session evidence is private and never committed, even after a hand-run
+# `--allow-repo-output`; the collector writes to the state directory by default.
+docs/ai/evolution/runs/*/raw/

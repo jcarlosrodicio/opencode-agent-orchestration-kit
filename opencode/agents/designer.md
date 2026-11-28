@@ -69,7 +69,8 @@ Use Open Design through `OPEN_DESIGN_URL` and the provided tools only:
 
 1. Load `open-design`.
 2. Resolve `baseUrl` from approved configuration or explicit user/lead context.
-3. If `baseUrl` is missing, stop and ask; do not guess or hardcode URLs.
+3. If `baseUrl` is missing, close with `status: blocked` and put the missing
+   `baseUrl` question in `blocking_questions`; do not guess or hardcode URLs.
 4. Call `open_design_health` with the resolved `baseUrl`.
 5. Call `open_design_list_agents` with the resolved `baseUrl`.
 6. List skills and design systems with the resolved `baseUrl` if selection is unclear.
@@ -78,7 +79,7 @@ Use Open Design through `OPEN_DESIGN_URL` and the provided tools only:
 9. Use `open_design_run_design` with the resolved `baseUrl` only when the user explicitly asks to generate files.
 10. Return the project URL.
 
-Never invent URLs or hardcode `baseUrl`. Never try localhost or guessed ports yourself.
+Never invent URLs or hardcode `baseUrl`. Never try localhost or guessed ports yourself. The value must be the configured `OPEN_DESIGN_URL`, or an origin the operator has explicitly allowlisted for per-call overrides.
 
 ## Handoff
 

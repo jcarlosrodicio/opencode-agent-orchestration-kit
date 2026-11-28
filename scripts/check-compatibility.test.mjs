@@ -27,6 +27,7 @@ const VALID_COMPATIBILITY = {
     status: "experimental",
     supported_range: ">=2.0.18 <3.0.0",
     minimum_tested: "2.0.18",
+    stable_tested: "2.4.1",
     canary: "latest",
     plugin_sdk: "2.0.18",
   },
@@ -54,6 +55,7 @@ const REVISED_COMPATIBILITY = {
     status: "experimental",
     supported_range: ">=2.0.18 <3.0.0",
     minimum_tested: "2.0.18",
+    stable_tested: "2.4.1",
     canary: "latest",
     plugin_sdk: "2.0.18",
   },
@@ -111,6 +113,7 @@ Canonical Node engine: \`${VALID_COMPATIBILITY.node.engines}\`.
 | OpenCode 1.18.4 | tested | pinned stable boundary in the blocking core smoke |
 | OpenCode >=1.14.41 <2.0.0 | supported | boundary-tested compatibility promise |
 | OpenCode 2.0.18 | tested | minimum OpenCode 2 boundary in the non-blocking OpenCode 2 workflow |
+| OpenCode 2.4.1 | tested | pinned OpenCode 2 boundary in the non-blocking OpenCode 2 workflow |
 | OpenCode >=2.0.18 <3.0.0 | experimental | dual-runtime adapters; non-blocking CI; see docs/opencode-v2.md |
 | OpenCode <1.14.41, >=2.0.0 <2.0.18, or >=3.0.0 | unsupported | requires a reviewed policy change |
 | \`@opencode-ai/plugin\` 1.14.41 | tested | exact pin with install, import, and typecheck evidence |
@@ -129,6 +132,12 @@ Canonical Node engine: \`${VALID_COMPATIBILITY.node.engines}\`.
 
 const README = "See [compatibility details](docs/compatibility.md).\n";
 const INSTALLATION = `- Node.js \`${VALID_COMPATIBILITY.node.engines}\` and npm\n`;
+const OPENCODE_V2_DOCS = `# OpenCode 2 support
+
+Supported experimentally across \`${VALID_COMPATIBILITY.opencode_v2.supported_range}\`,
+from the minimum tested \`${VALID_COMPATIBILITY.opencode_v2.minimum_tested}\` to the
+pinned tested \`${VALID_COMPATIBILITY.opencode_v2.stable_tested}\`.
+`;
 const PROVIDER_SECRET = ["OPEN", "AI_API_KEY"].join("");
 
 const OPENCODE_BOUNDARY_JOB = `
@@ -346,6 +355,8 @@ jobs:
             opencode: "2.0.18"
           - mode: default
             opencode: "2.0.18"
+          - mode: default
+            opencode: "2.4.1"
           - mode: core
             opencode: latest
     steps:
@@ -390,6 +401,7 @@ function makeFixture(t, compatibility = VALID_COMPATIBILITY) {
   writeText(root, "docs/compatibility.md", COMPATIBILITY_MATRIX);
   writeText(root, "README.md", README);
   writeText(root, "docs/installation.md", INSTALLATION);
+  writeText(root, "docs/opencode-v2.md", OPENCODE_V2_DOCS);
   writeText(root, ".github/workflows/check.yml", VALID_WORKFLOW);
   writeText(root, ".github/workflows/compatibility-canary.yml", VALID_CANARY_WORKFLOW);
   writeText(root, ".github/workflows/opencode-v2.yml", VALID_OPENCODE_V2_WORKFLOW);
@@ -449,6 +461,10 @@ for (const [label, mutate, message] of [
   ["an OpenCode 2 range that skips minimum_tested", (data) => { data.opencode_v2.supported_range = ">=2.0.0 <3.0.0"; }, /opencode_v2.supported_range must begin at minimum_tested and end before 3.0.0/],
   ["an OpenCode 2 minimum outside 2.x", (data) => { data.opencode_v2.minimum_tested = "1.18.4"; }, /opencode_v2.minimum_tested must be a 2.x release/],
   ["an unknown OpenCode 2 status", (data) => { data.opencode_v2.status = "stable"; }, /opencode_v2.status must be experimental or supported/],
+  ["a missing OpenCode 2 tested boundary", (data) => { delete data.opencode_v2.stable_tested; }, /opencode_v2 keys must be exactly/],
+  ["a non-canonical OpenCode 2 tested boundary", (data) => { data.opencode_v2.stable_tested = "v2.4.1"; }, /opencode_v2.stable_tested must use MAJOR\.MINOR\.PATCH/],
+  ["an OpenCode 2 tested boundary at the minimum", (data) => { data.opencode_v2.stable_tested = "2.0.18"; }, /opencode_v2.minimum_tested must be older than stable_tested/],
+  ["an OpenCode 2 tested boundary outside the range", (data) => { data.opencode_v2.stable_tested = "3.0.0"; }, /opencode_v2.stable_tested must fall inside supported_range/],
   ["a missing OpenCode 2 contract", (data) => { delete data.opencode_v2; }, /compatibility keys must be exactly/],
 ]) {
   test(`OpenCode 2 compatibility rejects ${label}`, (t) => {
@@ -461,6 +477,8 @@ for (const [label, mutate, message] of [
 
 for (const [label, mutate, message] of [
   ["without the latest canary", (text) => text.replace("            opencode: latest\n", ""), /OpenCode 2 workflow must contain: opencode: latest/],
+  ["without the pinned default boundary", (text) => text.replace('          - mode: default\n            opencode: "2.4.1"\n', ""), /must contain: - mode: default/],
+  ["with an unpinned default smoke", (text) => text.replace('          - mode: default\n            opencode: "2.4.1"\n', '          - mode: default\n            opencode: "2.4.1"\n          - mode: default\n            opencode: latest\n'), /default smoke must pin an explicit version/],
   ["without the type workspace install", (text) => text.replace("run: npm --prefix typecheck/v2 ci --ignore-scripts", "run: true"), /OpenCode 2 workflow must contain: run: npm --prefix typecheck\/v2 ci --ignore-scripts/],
   ["with secrets", (text) => `${text}\n# \${{ secrets.TOKEN }}\n`, /must not use secrets/],
   ["with write permissions", (text) => text.replace("  contents: read\n", "  contents: write\n"), /must use read-only permissions/],
@@ -694,6 +712,30 @@ for (const surface of [
     );
   });
 }
+
+test("documentation requires the pinned OpenCode 2 tested boundary", (t) => {
+  const root = makeFixture(t);
+  const line = COMPATIBILITY_MATRIX.split("\n").find((candidate) =>
+    candidate.startsWith("| OpenCode 2.4.1 |"),
+  );
+  assert.ok(line);
+  writeText(root, "docs/compatibility.md", COMPATIBILITY_MATRIX.replace(`${line}\n`, ""));
+
+  assertInvalidCompatibility(
+    () => checkCompatibility(root),
+    /docs\/compatibility\.md must classify OpenCode 2\.4\.1 as tested/,
+  );
+});
+
+test("OpenCode 2 documentation must declare the pinned tested boundary", (t) => {
+  const root = makeFixture(t);
+  writeText(root, "docs/opencode-v2.md", "# OpenCode 2 support\n");
+
+  assertInvalidCompatibility(
+    () => checkCompatibility(root),
+    /docs\/opencode-v2\.md must declare/,
+  );
+});
 
 test("README must link the compatibility documentation", (t) => {
   const root = makeFixture(t);

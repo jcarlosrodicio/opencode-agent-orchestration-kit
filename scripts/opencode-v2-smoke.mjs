@@ -18,6 +18,42 @@ export const EXPECTED_LOCAL_PLUGINS = Object.freeze([
   "oak.tui",
 ]);
 
+// A declared local provider keeps the catalog deterministic: it lists one
+// model without credentials and without contacting a model registry.
+export const CATALOG_PROVIDER = Object.freeze({
+  npm: "@ai-sdk/openai-compatible",
+  name: "OAK catalog probe",
+  options: { baseURL: "http://127.0.0.1:1/v1" },
+  models: { probe: { name: "OAK Probe" } },
+});
+
+export function shouldVerifyCatalog(mode, request, stableTested) {
+  return mode === "default" && request === stableTested;
+}
+
+// The catalog step is pinned to the tested stable boundary: older OpenCode 2
+// releases list no models through `opencode models`.
+function stableTestedBoundary() {
+  const compatibility = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "compatibility.json"), "utf8"),
+  );
+  const stable = compatibility?.opencode_v2?.stable_tested;
+  if (typeof stable !== "string" || !CANONICAL.test(stable)) {
+    throw new Error("compatibility.json opencode_v2.stable_tested is invalid");
+  }
+  return stable;
+}
+
+export function catalogWrapper(request) {
+  return `#!/bin/sh\nexec npx --yes --package @opencode/cli@${request} opencode "$@"\n`;
+}
+
+export function parseCatalogCount(stdout) {
+  const match = /^catalog models=(\d+)$/m.exec(String(stdout).trim());
+  if (!match) throw new Error("oc-switch catalog check did not report a model count");
+  return Number(match[1]);
+}
+
 export function parseSmokeArgs(argv) {
   const [mode, request] = argv;
   const valid = argv.length === 2
@@ -97,6 +133,10 @@ async function stop(child) {
 
 async function main() {
   const { mode, request } = parseSmokeArgs(process.argv.slice(2));
+  // Lazy: core and latest runs never read compatibility.json for a catalog
+  // step they do not use.
+  const verifyCatalog = mode === "default"
+    && shouldVerifyCatalog(mode, request, stableTestedBoundary());
   const smokeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "oak-opencode-v2."));
   const privatePaths = [smokeRoot, fs.realpathSync(smokeRoot), ROOT, os.homedir()].filter(Boolean);
   const safe = (text) => privatePaths.reduce((value, hidden) => value.split(hidden).join("<redacted>"), String(text));
@@ -120,8 +160,14 @@ async function main() {
     if (mode === "core") {
       parsed.plugin = [];
       fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
-    } else if (Object.hasOwn(parsed, "plugin")) {
-      throw new Error("the default config must not declare external plugins");
+    } else {
+      if (Object.hasOwn(parsed, "plugin")) {
+        throw new Error("the default config must not declare external plugins");
+      }
+      if (verifyCatalog) {
+        parsed.provider = { ...(parsed.provider ?? {}), "oak-catalog": CATALOG_PROVIDER };
+        fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+      }
     }
     for (const dir of ["home", "data", "cache", "state", "npm"]) fs.mkdirSync(path.join(smokeRoot, dir), { recursive: true });
     const env = {
@@ -136,10 +182,10 @@ async function main() {
       OPENCODE_PASSWORD: crypto.randomBytes(18).toString("hex"),
     };
     const opencodeArgs = (...args) => ["--yes", "--package", `@opencode/cli@${request}`, "opencode", ...args];
-    const run = (command, args) => {
+    const run = (command, args, extraEnv = {}) => {
       const result = spawnSync(command, args, {
         cwd: env.HOME,
-        env,
+        env: { ...env, ...extraEnv },
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         timeout: 600_000,
@@ -153,6 +199,25 @@ async function main() {
     const version = parseVersion(run("npx", opencodeArgs("--version")));
     if (!version || !version.startsWith("2.") || (request !== "latest" && version !== request)) {
       throw new Error(`resolved OpenCode ${safe(version)} does not match ${request}`);
+    }
+
+    // The tested stable boundary also proves `oc-switch` can read the catalog
+    // against the same binary, without opening the interactive TUI.
+    if (verifyCatalog) {
+      const wrapper = path.join(smokeRoot, "bin", "opencode");
+      fs.mkdirSync(path.dirname(wrapper), { recursive: true });
+      fs.writeFileSync(wrapper, catalogWrapper(request), { mode: 0o755 });
+      const catalogEnv = { ...env, OPENCODE_BIN: wrapper };
+      try {
+        run(wrapper, ["service", "set", "port", String(await freePort())], catalogEnv);
+        const models = parseCatalogCount(
+          run("node", [path.join(ROOT, "scripts", "oc-switch.mjs"), "--check-catalog"], catalogEnv),
+        );
+        if (models < 1) throw new Error("oc-switch catalog check found no models");
+        console.log(`opencode v2 catalog ok: mode=${mode} models=${models}`);
+      } finally {
+        try { run(wrapper, ["service", "stop"], catalogEnv); } catch { /* the isolated service is already gone */ }
+      }
     }
 
     // `api --standalone` answers before plugins activate, so query a private server until they settle.

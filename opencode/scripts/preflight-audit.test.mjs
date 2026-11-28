@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { resolveEvidenceRoot } from "./session-evidence-storage.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(scriptDir);
@@ -26,6 +27,9 @@ function runPreflight(cwd, args = []) {
   return spawnSync(process.execPath, [script, ...args], {
     cwd,
     encoding: "utf8",
+    // Keep the private evidence lookup hermetic: never read the developer's own
+    // state directory from a test.
+    env: { ...process.env, XDG_STATE_HOME: path.join(cwd, ".state") },
   });
 }
 
@@ -357,6 +361,61 @@ test("preflight-audit structured evidence does not false-positive on partial sub
     );
     assert.ok(leadEntry, "lead entry should exist in matrix");
     assert.ok(!leadEntry.runtime_evidence_exists, "lead should NOT have runtime evidence from false-positive substring");
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("preflight rejects an iteration name with a path separator and prints usage", () => {
+  const cwd = makeFixture();
+  try {
+    const result = runPreflight(cwd, ["--iteration", "bad/name"]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Invalid iteration name: bad\/name/);
+    assert.match(result.stderr, /Usage: node scripts\/preflight-audit\.mjs --iteration iteration-XXX/);
+    // A usage error, not an uncaught stack trace from deep inside the storage layer.
+    assert.doesNotMatch(result.stderr, /\n\s+at .*preflight-audit\.mjs/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("preflight finds staged artifacts in the workspace-scoped state directory", () => {
+  const cwd = makeFixture();
+  try {
+    const iteration = "iteration-state-001";
+    const rawDir = path.join(
+      resolveEvidenceRoot({
+        iteration,
+        env: { XDG_STATE_HOME: path.join(cwd, ".state") },
+        home: cwd,
+        cwd,
+      }),
+      "raw",
+    );
+    fs.mkdirSync(rawDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(rawDir, "execution-trees.jsonl"),
+      `${JSON.stringify({
+        execution_tree_id: "ses_state_root",
+        root_session_id: "ses_state_root",
+        root_agent: "lead",
+        participating_agents: ["lead", "developer"],
+        session_count: 2,
+        telemetry: { review_skipped_reason: null },
+      })}\n`,
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(rawDir, "cursor.json"),
+      JSON.stringify({ cursor_mode: "execution_tree_incremental" }),
+      "utf8",
+    );
+
+    const result = runPreflight(cwd, ["--iteration", iteration]);
+    assert.equal(result.status, 0, result.stderr);
+    const artifact = readArtifactFromDir(path.join(cwd, "docs/ai/evolution/runs", iteration));
+    assert.ok(artifact.scores.runtime_evidence_coverage > 0);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

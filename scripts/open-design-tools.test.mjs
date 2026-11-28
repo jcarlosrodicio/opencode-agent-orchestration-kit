@@ -47,3 +47,41 @@ test("requires OPEN_DESIGN_URL when no baseUrl is given", async (t) => {
   const health = OPEN_DESIGN_TOOLS.find((definition) => definition.name === "health");
   await assert.rejects(health.execute({}), /OPEN_DESIGN_URL is not set/);
 });
+
+test("rejects a per-call baseUrl unless the override is explicitly enabled", async () => {
+  const health = OPEN_DESIGN_TOOLS.find((definition) => definition.name === "health");
+  const previous = process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE;
+  const previousList = process.env.OPEN_DESIGN_ALLOWED_BASE_URLS;
+  delete process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE;
+  process.env.OPEN_DESIGN_ALLOWED_BASE_URLS = "https://staging.example.com";
+  try {
+    await assert.rejects(
+      health.execute({ baseUrl: "https://staging.example.com" }),
+      /OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE;
+    else process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE = previous;
+    if (previousList === undefined) delete process.env.OPEN_DESIGN_ALLOWED_BASE_URLS;
+    else process.env.OPEN_DESIGN_ALLOWED_BASE_URLS = previousList;
+  }
+});
+
+test("rejects a per-call baseUrl outside the allowlist even when the override is on", async () => {
+  const health = OPEN_DESIGN_TOOLS.find((definition) => definition.name === "health");
+  const previous = process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE;
+  const previousList = process.env.OPEN_DESIGN_ALLOWED_BASE_URLS;
+  process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE = "1";
+  process.env.OPEN_DESIGN_ALLOWED_BASE_URLS = "https://staging.example.com";
+  try {
+    await assert.rejects(
+      health.execute({ baseUrl: "https://evil.example.net" }),
+      /not listed in OPEN_DESIGN_ALLOWED_BASE_URLS/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE;
+    else process.env.OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE = previous;
+    if (previousList === undefined) delete process.env.OPEN_DESIGN_ALLOWED_BASE_URLS;
+    else process.env.OPEN_DESIGN_ALLOWED_BASE_URLS = previousList;
+  }
+});

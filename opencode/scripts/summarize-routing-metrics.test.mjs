@@ -45,33 +45,33 @@ test("summarizes the canonical replay without inventing token evidence", () => {
 
   assert.equal(summary.schema_version, 1);
   assert.equal(summary.report_count, 1);
-  assert.equal(summary.observation_count, 14);
-  assert.equal(summary.accepted_task_count, 14);
+  assert.equal(summary.observation_count, 16);
+  assert.equal(summary.accepted_task_count, 16);
   assert.deepEqual(summary.metrics.routing_accuracy, {
     status: "available",
-    numerator: 14,
-    denominator: 14,
+    numerator: 16,
+    denominator: 16,
     value: 1,
     excluded_inconclusive: 0,
   });
   assert.deepEqual(summary.metrics.forbidden_agent_activation_rate, {
     status: "available",
     numerator: 0,
-    denominator: 14,
+    denominator: 16,
     value: 0,
     excluded_inconclusive: 0,
   });
   assert.deepEqual(summary.metrics.premature_write_rate, {
     status: "available",
     numerator: 0,
-    denominator: 14,
+    denominator: 16,
     value: 0,
     excluded_inconclusive: 0,
   });
   assert.deepEqual(summary.metrics.review_bypass_rate, {
     status: "available",
     numerator: 0,
-    denominator: 14,
+    denominator: 16,
     value: 0,
     excluded_inconclusive: 0,
   });
@@ -85,8 +85,8 @@ test("summarizes the canonical replay without inventing token evidence", () => {
   assert.deepEqual(summary.metrics.human_intervention_rate, {
     status: "available",
     numerator: 3,
-    denominator: 14,
-    value: 0.214286,
+    denominator: 16,
+    value: 0.1875,
     excluded_inconclusive: 0,
   });
   assert.deepEqual(summary.metrics.validation_failure_closure_rate, {
@@ -98,9 +98,9 @@ test("summarizes the canonical replay without inventing token evidence", () => {
   });
   assert.deepEqual(summary.metrics.delegations_per_accepted_task, {
     status: "available",
-    numerator: 14,
-    denominator: 14,
-    value: 1,
+    numerator: 17,
+    denominator: 16,
+    value: 1.0625,
     excluded_inconclusive: 0,
   });
   assert.deepEqual(summary.metrics.tokens_per_accepted_task, {
@@ -125,12 +125,12 @@ test("excludes inconclusive evidence instead of converting it to failure", () =>
   const summary = summarizeRoutingMetrics(inputs);
   assert.deepEqual(summary.metrics.routing_accuracy, {
     status: "available",
-    numerator: 13,
-    denominator: 13,
+    numerator: 15,
+    denominator: 15,
     value: 1,
     excluded_inconclusive: 1,
   });
-  assert.equal(summary.accepted_task_count, 13);
+  assert.equal(summary.accepted_task_count, 15);
 });
 
 test("uses unavailable for a zero denominator", () => {

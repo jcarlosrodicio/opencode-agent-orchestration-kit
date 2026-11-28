@@ -104,6 +104,7 @@ Under `/autonomous`, sort every open question into one of two piles:
 
 - **Decided.** The roadmap, the docs or the code answer it. Record the answer,
   the reason and the alternative you rejected in the autonomy log.
-- **Blocking.** It matches one of the `/autonomous` stop reasons. Stop and ask.
+- **Blocking.** It matches one of the `/autonomous` stop reasons. Close with
+  `status: blocked` and record the question under `blocking_questions`.
 
 An empty Blocking pile is the normal case, not a sign that something was missed.

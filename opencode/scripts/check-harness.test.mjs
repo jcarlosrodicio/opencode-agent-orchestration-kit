@@ -169,22 +169,34 @@ test("shell export guard OpenCode 2 adapter is required", () => {
   }
 });
 
-for (const [label, mutate, diagnostic] of [
+for (const [label, rel, mutate, diagnostic] of [
   [
     "missing the Open Design project URL guard",
+    "tools/open-design-url-policy.mjs",
     (source) => source.replace(
-      'if (/\\/projects(?:\\/|$)/.test(url)) {',
+      "if (PROJECT_PATH.test(url.pathname)) {",
       "if (false) {",
     ),
-    /tools\/open-design-tools\.mjs: missing Open Design project-path guard/,
+    /tools\/open-design-url-policy\.mjs: missing Open Design project-path guard/,
+  ],
+  [
+    "without the link-local denylist branch",
+    "tools/open-design-url-policy.mjs",
+    (source) => source.replace(
+      "if (a === 169 && b === 254) return true;",
+      "if (false) return true;",
+    ),
+    /tools\/open-design-url-policy\.mjs: missing Open Design address denylist/,
   ],
   [
     "using randomUUID",
+    "tools/open-design-tools.mjs",
     (source) => `${source}\nconst randomUUID = true\n`,
     /tools\/open-design-tools\.mjs: Open Design tool must not depend on randomUUID/,
   ],
   [
     "containing a private endpoint",
+    "tools/open-design-tools.mjs",
     (source) => `${source}\nconst endpoint = "https://private.synology.example"\n`,
     /tools\/open-design-tools\.mjs: Open Design tool contains a private endpoint or local path/,
   ],
@@ -192,7 +204,6 @@ for (const [label, mutate, diagnostic] of [
   test(`Open Design contract rejects ${label}`, () => {
     const cwd = makeFixture();
     try {
-      const rel = "tools/open-design-tools.mjs";
       const source = fs.readFileSync(path.join(cwd, rel), "utf8");
       write(rel, mutate(source), cwd);
 
@@ -1304,6 +1315,202 @@ test("harness rejects developer prompt missing Verification Envelope", () => {
   }
 });
 
+test("harness rejects phase prompts missing suggested next steps", async (t) => {
+  for (const rel of ["agents/specifier.md", "agents/developer.md", "agents/reviewer.md"]) {
+    await t.test(rel, () => {
+      const cwd = makeFixture();
+      try {
+        const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+        assert.ok(source.includes("suggested_next_steps"), `${rel} lost its canonical field`);
+        write(rel, source.replaceAll("suggested_next_steps", "next_recommended"), cwd);
+
+        const result = runHarness(cwd);
+        assert.notEqual(
+          result.status,
+          0,
+          `checker accepted ${rel} without suggested_next_steps`,
+        );
+        assert.match(result.stderr, /missing suggested_next_steps/);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects a blocked closeout without blocking questions", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/agents.md";
+    const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(docs.includes("blocking_questions"), "canonical docs lost blocking_questions");
+    write(rel, docs.replaceAll("blocking_questions", "pending_notes"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a blocked closeout without questions");
+    assert.match(result.stderr, /docs\/ai\/harness\/agents\.md: missing blocking_questions/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a lead root closeout without suggested next steps", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/lead.md";
+    const lead = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(lead.includes("suggested_next_steps"), "canonical lead lost suggested_next_steps");
+    write(rel, lead.replaceAll("suggested_next_steps", "next_recommended"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a lead root closeout without next steps");
+    assert.match(result.stderr, /agents\/lead\.md: root closeout missing suggested_next_steps/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness accepts a blocked stop condition in the router corpus", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/evolution/benchmarks/router-scenarios.jsonl";
+    const corpus = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(
+      corpus.includes('"expected_stop_condition":"blocked"'),
+      "canonical corpus lost the blocked ambiguity scenario",
+    );
+
+    const result = runHarness(cwd);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a lead doc without a positive blocked closeout", async (t) => {
+  const mutations = [
+    ["status replaced", (lead) => lead.replaceAll("status: blocked", "status: needs_changes")],
+    ["negation only", (lead) => lead.replaceAll("status: blocked", "never ask the user")],
+  ];
+  for (const [label, mutate] of mutations) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        const rel = "agents/lead.md";
+        const lead = fs.readFileSync(path.join(cwd, rel), "utf8");
+        assert.ok(lead.includes("status: blocked"), "canonical lead lost the blocked closeout");
+        write(rel, mutate(lead), cwd);
+
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${label}`);
+        assert.match(result.stderr, /agents\/lead\.md semantic invariant/);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects result contracts without the blocked closeout", async (t) => {
+  const mutations = [
+    [
+      "blocked closeout removed",
+      (source) => source.replaceAll("status: blocked", "status: needs_changes"),
+      /status: blocked must require blocking_questions/,
+    ],
+    [
+      "blocking questions removed",
+      (source) => source.replaceAll("blocking_questions", "pending_notes"),
+      /Result Contract missing blocking_questions/,
+    ],
+  ];
+  for (const rel of ["agents/developer.md", "agents/specifier.md"]) {
+    for (const [label, mutate, diagnostic] of mutations) {
+      await t.test(`${rel} ${label}`, () => {
+        const cwd = makeFixture();
+        try {
+          const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+          assert.ok(source.includes("status: blocked"), `${rel} lost its blocked closeout`);
+          assert.ok(source.includes("blocking_questions"), `${rel} lost its question list`);
+          write(rel, mutate(source), cwd);
+
+          const result = runHarness(cwd);
+          assert.notEqual(result.status, 0, `checker accepted ${rel} with ${label}`);
+          assert.match(result.stderr, diagnostic);
+        } finally {
+          fs.rmSync(cwd, { recursive: true, force: true });
+        }
+      });
+    }
+  }
+});
+
+test("harness rejects a routing table without the ask_user route token", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/commands.md";
+    const commands = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(commands.includes("`ask_user`"), "canonical commands lost the ask_user route");
+    write(rel, commands.replaceAll("`ask_user`", "`manual review`"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a routing table without the route token");
+    assert.match(result.stderr, /ambiguity row must target ask_user/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a stale ask-the-user cell while the route token survives", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/commands.md";
+    const commands = fs.readFileSync(path.join(cwd, rel), "utf8");
+    const canonicalRow =
+      "| ambiguity that changes the correct flow | blocked closeout (`ask_user` route) |";
+    assert.ok(commands.includes(canonicalRow), "canonical table row changed");
+    write(
+      rel,
+      commands.replace(
+        canonicalRow,
+        "| ambiguity that changes the correct flow | ask the user |",
+      ),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a stale ambiguity row");
+    assert.match(result.stderr, /ambiguity row must target ask_user, found ask the user/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects the old prose question next to the blocked closeout", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/commands.md";
+    const commands = fs.readFileSync(path.join(cwd, rel), "utf8");
+    const canonicalRow =
+      "| ambiguity that changes the correct flow | blocked closeout (`ask_user` route) |";
+    assert.ok(commands.includes(canonicalRow), "canonical table row changed");
+    write(
+      rel,
+      commands.replace(
+        canonicalRow,
+        "| ambiguity that changes the correct flow | blocked closeout (`ask_user` route), or ask the user |",
+      ),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted the old prose question");
+    assert.match(result.stderr, /closeout must not ask in prose \(forbidden: ask the user\)/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("harness rejects plan command without clarifications and acceptance checklist", () => {
   const cwd = makeFixture();
   try {
@@ -1636,6 +1843,110 @@ test("harness rejects invalid router scenario canonical schema records", async (
       fs.rmSync(cwd, { recursive: true, force: true });
     }
   });
+});
+
+test("harness rejects the tested small-gate token without executed-test evidence", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/agents.md";
+    const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(docs.includes("exit 0"), "canonical docs lost the exit 0 condition");
+    write(rel, docs.replace("exit 0", "a green suite"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted the tested token without executed test evidence",
+    );
+    assert.match(
+      result.stderr,
+      /docs\/ai\/harness\/agents\.md: missing small-gate token/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects small-gate docs that promise runtime enforcement", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/agents.md";
+    const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(docs.includes("prompt-level conformance"), "canonical docs lost the conformance note");
+    write(
+      rel,
+      docs.replace("prompt-level conformance", "runtime enforcement"),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted small-gate docs without the prompt-conformance boundary",
+    );
+    assert.match(
+      result.stderr,
+      /docs\/ai\/harness\/agents\.md: missing small-gate token prompt-level conformance/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a lead doc that drops the tested small-gate token", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/lead.md";
+    const lead = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(lead.includes("small_gate_pass_tests_green"), "canonical lead lost the token");
+    write(
+      rel,
+      lead.replaceAll("small_gate_pass_tests_green", "small_gate_pass"),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted a lead doc without the tested small-gate token",
+    );
+    assert.match(
+      result.stderr,
+      /agents\/lead\.md: missing small-gate token small_gate_pass_tests_green/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a session-evidence enum without the tested small-gate token", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "scripts/collect-session-evidence.mjs";
+    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(source.includes('"small_gate_pass_tests_green"'), "canonical enum lost the token");
+    write(
+      rel,
+      source.replace('  "small_gate_pass_tests_green",\n', ""),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted a session-evidence enum without the tested token",
+    );
+    assert.match(
+      result.stderr,
+      /scripts\/collect-session-evidence\.mjs: review_skipped_reason enum missing small_gate_pass_tests_green/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("skill registry file exists and has correct header", () => {
@@ -2074,8 +2385,7 @@ test("harness rejects commands.md without declarative routing table", () => {
     write(
       "docs/ai/harness/commands.md",
       fs.readFileSync(path.join(cwd, "docs/ai/harness/commands.md"), "utf8")
-        .replace(/Declarative routing/g, "Implicit routing")
-        .replace(/ask the user/g, "consult the user"),
+        .replace(/Declarative routing/g, "Implicit routing"),
       cwd,
     );
 
@@ -2209,4 +2519,255 @@ test("developer git permissions reject a deny placed before its allow", () => {
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("runtime evidence stays inside .oak and is ignored by the repository", () => {
+  const cwd = makeFixture();
+  try {
+    // Positive: the shipped skill orders an in-workspace path that .gitignore
+    // covers while external_directory stays deny.
+    const accepted = runHarness(cwd);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    const skill = fs.readFileSync(path.join(cwd, "skills/oak-runtime-verification/SKILL.md"), "utf8");
+    assert.match(skill, /\.oak\/evidence\//);
+
+    // Negative: a skill that sends evidence back outside the repository cannot
+    // be followed under external_directory: deny.
+    const rel = "skills/oak-runtime-verification/SKILL.md";
+    write(
+      rel,
+      skill.replace(
+        /Do not record video\.[\s\S]*?never committed\./,
+        "Do not record video. Keep evidence in a temporary directory outside the repository, and never commit it.",
+      ),
+      cwd,
+    );
+    const rejected = runHarness(cwd);
+    assert.notEqual(rejected.status, 0, "checker accepted an out-of-repository evidence order");
+    assert.match(rejected.stderr, /orders a temporary directory|orders evidence outside the repository/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("runtime evidence path must be ignored and external_directory must stay deny", async (t) => {
+  await t.test(".oak/ missing from .gitignore", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, ".gitignore"), "utf8");
+      write(".gitignore", source.replace(/^\.oak\/\s*$/m, ""), cwd);
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /\.gitignore: runtime evidence path \.oak\/ must be ignored/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("external_directory widened in opencode.json", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, "opencode.json"), "utf8");
+      write(
+        "opencode.json",
+        source.replace('"external_directory": "deny"', '"external_directory": "allow"'),
+        cwd,
+      );
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /opencode\.json: external_directory must stay deny/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill orders a path the repository does not ignore", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      write(rel, source.replace(".oak/evidence/", ".evidence/"), cwd);
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /missing <repo>\/\.oak\/evidence\//);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill sends evidence to /tmp", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      write(rel, source.replaceAll("<repo>/.oak/evidence/", "/tmp/.oak/evidence/"), cwd);
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /out-of-workspace evidence location \(\/tmp\)|missing <repo>\/\.oak\/evidence\//);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill orders an out-of-workspace path family beside the canonical prefix", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      const accepted = runHarness(cwd);
+      assert.equal(accepted.status, 0, accepted.stderr);
+
+      const cases = [
+        ["file URI", "file:///opt"],
+        ["protocol-relative path", "//opt"],
+        ["environment variable path", "$HOME"],
+        ["environment variable path", "${HOME}"],
+        ["environment variable path", "$XDG_STATE_HOME"],
+        ["environment variable path", "%TEMP%"],
+        ["backslash path", "\\opt\\"],
+        ["backslash path", "\\\\server\\share"],
+        ["relative parent path", "..\\..\\opt"],
+        ["relative parent path", "../../opt"],
+      ];
+      for (const [rule, bad] of cases) {
+        const mutated = source.replace(
+          "Evidence is never committed.",
+          `Store it in \`${bad}\` as well. Evidence is never committed.`,
+        );
+        assert.notEqual(mutated, source, `fixture must actually change for ${bad}`);
+        write(rel, mutated, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${bad}`);
+        assert.match(
+          result.stderr,
+          new RegExp(`Evidence orders an out-of-workspace ${rule.replace(/[-]/g, "\\-")}`),
+          `wrong rule for ${bad}`,
+        );
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill glues evidence to a shell delimiter", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      const cases = [
+        ["cmd 2>/opt/evidence", "redirection"],
+        ["-o/opt/bin", "glued option"],
+        [">>/opt/log", "append redirection"],
+        ["**/opt/evidence**", "glob"],
+        ["\u201C/opt/evidence\u201D", "typographic quotes"],
+        [".oak/../../opt", "mid-path traversal"],
+      ];
+      for (const [bad, label] of cases) {
+        const mutated = source.replace(
+          "Evidence is never committed.",
+          `Store it in \`${bad}\` as well. Evidence is never committed.`,
+        );
+        assert.notEqual(mutated, source, `fixture must actually change for ${label}`);
+        write(rel, mutated, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${bad} (${label})`);
+        assert.match(
+          result.stderr,
+          /Evidence orders an out-of-workspace (?:absolute or path-like segment|relative parent path)/,
+        );
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill sends evidence to an arbitrary absolute path", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      // The scan is generic, so unknown absolute roots fail exactly like /tmp.
+      for (const replacement of ["/opt/oak-evidence/", "/root/evidence/", "/srv/evidence/", "C:\\evidence\\"]) {
+        write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
+        assert.match(result.stderr, /out-of-workspace (?:backslash path|absolute or path-like segment|evidence location)/);
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill sends evidence to a home or temp path", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      for (const replacement of ["$TMPDIR/.oak/evidence/", "~/.oak/evidence/", "./mktemp -d .oak/evidence/"]) {
+        write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
+        assert.match(result.stderr, /out-of-workspace evidence location/);
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("external_directory as an object rule set", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, "opencode.json"), "utf8");
+      write(
+        "opencode.json",
+        source.replace('"external_directory": "deny"', '"external_directory": { "*": "allow" }'),
+        cwd,
+      );
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /opencode\.json: external_directory must stay deny/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("developer frontmatter allows while the body claims deny", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "agents/developer.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      const allows = source.replace("  external_directory: deny\n", "  external_directory: allow\n");
+      assert.notEqual(allows, source, "fixture must actually change");
+      // The deny lives in the prose, after the frontmatter closes.
+      const bodyDeny = `${allows}\nexternal_directory: deny\n`;
+      for (const [label, mutated] of [
+        ["body deny", bodyDeny],
+        ["duplicate frontmatter deny", allows.replace(/^mode: all$/m, "mode: all\nexternal_directory: deny")],
+      ]) {
+        write(rel, mutated, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted a frontmatter allow hidden by a ${label}`);
+        assert.match(result.stderr, /agents\/developer\.md: external_directory must stay deny/);
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("staged raw session evidence not ignored", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, ".gitignore"), "utf8");
+      write(
+        ".gitignore",
+        source.replace(/^docs\/ai\/evolution\/runs\/\*\/raw\/\s*$/m, ""),
+        cwd,
+      );
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /staged raw session evidence must stay ignored/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 });

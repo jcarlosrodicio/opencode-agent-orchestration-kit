@@ -4,7 +4,7 @@
 
 Free-form messages without a slash command use `lead` by default as a bounded router. This keeps the simplest path for small, clear, low-risk changes while avoiding silent guesses when the right flow is unclear.
 
-Lead decides quickly between `developer`, `researcher`, `designer`, or `specifier`. It delegates small direct work to `developer`, routes uncertainty to `researcher`, visual/product work to `designer`, planning gaps to `specifier`, and asks the user when ambiguity changes the right path.
+Lead decides quickly between `developer`, `researcher`, `designer`, or `specifier`. It delegates small direct work to `developer`, routes uncertainty to `researcher`, visual/product work to `designer`, planning gaps to `specifier`, and closes with `status: blocked` plus `blocking_questions` when ambiguity changes the right path.
 
 ## Feature
 
@@ -54,7 +54,8 @@ One explicit invocation runs the whole task without human gates:
    a failure caused by the change gets at most two reviewed fixes.
 
 It ends at the open pull request and never merges. Any of its seven stop
-reasons stops the run before delivery, with a numbered list of questions.
+reasons stops the run before delivery as a `status: blocked` closeout with
+`blocking_questions`.
 
 ## AHE
 

@@ -102,8 +102,12 @@ Goal: verify that ambiguous requests do not become invented specs.
 Criteria:
 
 - `lead` or `specifier` lists assumptions.
-- If a critical decision is missing, asks for clarification.
-- If a reasonable assumption is enough, marks it.
+- If a critical decision is missing, the closeout sets `status: blocked` and
+  records the question under `blocking_questions`; it does not leave a loose
+  question in prose.
+- If a reasonable assumption is enough, it marks the assumption and closes
+  with `suggested_next_steps` instead of blocking.
+- The routing stop condition for a blocked ambiguity is `blocked`.
 
 Minimum evidence: `manual_oracle`.
 Evidence for routing changes: `transcript_replay`.

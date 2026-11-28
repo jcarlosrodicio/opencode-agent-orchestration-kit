@@ -157,4 +157,7 @@ context, access, causal attribution, or a required human decision. Use
 `pass_with_observations` when every finding is non-blocking.
 
 For non-trivial work, include a compact Result Contract with `status`,
-`summary`, `artifacts`, `next_recommended`, `risks`, and `skill_resolution`.
+`summary`, `artifacts`, `next_recommended`, `suggested_next_steps`, `risks`,
+and `skill_resolution`. If a decision blocks the verdict, close with
+`status: blocked` and a `blocking_questions` list instead of leaving an open
+question in prose.

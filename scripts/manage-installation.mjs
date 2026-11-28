@@ -25,6 +25,7 @@ const DOCTOR_CHECK_IDS = [
   "file-drift",
   "required-configuration",
   "optional-plugins",
+  "plugin-entries",
   "permissions",
   "executable-scripts",
   "skill-registry",
@@ -60,6 +61,55 @@ function summarizeDoctorChecks(checks) {
   };
   for (const check of checks) summary[keys[check.status]] += 1;
   return summary;
+}
+
+const PLUGIN_ENTRY_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs"]);
+const PLUGIN_ENTRY_NAMES = new Set(["server", "index"]);
+const PLUGIN_ENTRY_RUNTIME_EXPORT = /(?:^|[{,\s])["']?(?:setup|server)["']?\s*[:(]/;
+
+// Static, best-effort view of a plugin entry's default export. It never runs
+// the file; a default export it cannot follow is treated as missing.
+function defaultExportObject(text) {
+  const marker = /\bexport\s+default\s*/.exec(text);
+  if (!marker) return null;
+  const tail = text.slice(marker.index + marker[0].length).trimStart();
+  let object;
+  if (tail.startsWith("{")) {
+    object = tail.slice(tail.indexOf("{"));
+  } else {
+    const identifier = /^([A-Za-z_$][\w$]*)/.exec(tail);
+    if (!identifier) return null;
+    const declaration = new RegExp(`(?:const|let|var)\\s+${identifier[1]}\\b[^=]*=\\s*\\{`).exec(text);
+    if (!declaration) return null;
+    object = text.slice(declaration.index + declaration[0].length - 1);
+  }
+  let depth = 0;
+  for (let index = 0; index < object.length; index += 1) {
+    if (object[index] === "{") depth += 1;
+    else if (object[index] === "}") {
+      depth -= 1;
+      if (depth === 0) return object.slice(0, index + 1);
+    }
+  }
+  return object;
+}
+
+function pluginEntryExposesRuntime(text) {
+  const object = defaultExportObject(text);
+  return object !== null && PLUGIN_ENTRY_RUNTIME_EXPORT.test(object);
+}
+
+// Keep filesystem failures actionable without echoing absolute paths: the
+// plugin entry check names the configuration file relative to the target.
+function pluginConfigReadError(relative, error) {
+  if (error?.code === "INVALID_INVOCATION") return error;
+  const reason = {
+    EACCES: "permission denied",
+    EPERM: "permission denied",
+    ENOENT: "missing",
+    EISDIR: "not a regular file",
+  }[error?.code] ?? "unreadable";
+  return invalid(`${relative} cannot be read: ${reason}`);
 }
 
 function renderDoctorReport(report) {
@@ -1495,12 +1545,29 @@ export function createInstallationManager(options) {
         "set default_agent to an installed regular agent file",
       );
     const references = [];
-    for (const value of [config.plugin, tui?.plugin]) {
+    // The legacy `plugin` key holds strings only; the native OpenCode 2
+    // `plugins` key also accepts `[reference, options]` tuples.
+    for (const [key, value, allowsTuples] of [
+      ["plugin", config.plugin, false],
+      ["plugins", config.plugins, true],
+      ["plugin", tui?.plugin, false],
+      ["plugins", tui?.plugins, true],
+    ]) {
       if (value === undefined) continue;
-      if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string" || entry.length === 0)) {
-        throw invalid("plugin configuration must be an array of non-empty strings");
+      if (!Array.isArray(value)) throw invalid(`${key} configuration must be an array`);
+      for (const entry of value) {
+        if (typeof entry === "string" && entry.length > 0) {
+          references.push(entry);
+          continue;
+        }
+        if (allowsTuples && Array.isArray(entry) && typeof entry[0] === "string" && entry[0].length > 0) {
+          references.push(entry[0]);
+          continue;
+        }
+        throw invalid(allowsTuples
+          ? "plugins configuration must use non-empty reference strings or [reference, options] tuples"
+          : "plugin configuration must be an array of non-empty reference strings");
       }
-      references.push(...value);
     }
     if (references.length === 0) {
       return {
@@ -1539,6 +1606,149 @@ export function createInstallationManager(options) {
         )
         : doctorCheck("optional-plugins", "pass", "configured local plugins are available");
     return { configuration, plugins };
+  }
+
+  function pluginEntryDoctorCheck(targetRoot, opencodeLine) {
+    if (opencodeLine !== "v2") {
+      return doctorCheck(
+        "plugin-entries",
+        "not-applicable",
+        opencodeLine === "v1"
+          ? "OpenCode 1 evaluates plugin entries at runtime"
+          : "the OpenCode runtime is not established",
+      );
+    }
+    const referenced = new Set();
+    const configProblems = [];
+    for (const configFile of ["opencode.json", "tui.json", "cli.json"]) {
+      let config;
+      try {
+        config = readTargetJson(targetRoot, configFile);
+      } catch (error) {
+        // Only invalid JSON degrades to a finding; structural and filesystem
+        // failures keep exit 2 with a relative-path message.
+        if (/ is invalid JSON$/.test(String(error?.message ?? ""))) {
+          configProblems.push(configFile);
+          continue;
+        }
+        throw pluginConfigReadError(configFile, error);
+      }
+      // `plugins` is the native OpenCode 2 key and accepts tuples; the legacy
+      // `plugin` key holds reference strings only.
+      for (const [key, allowsTuples] of [["plugin", false], ["plugins", true]]) {
+        if (!Array.isArray(config?.[key])) continue;
+        for (const entry of config[key]) {
+          const reference = typeof entry === "string"
+            ? entry
+            : allowsTuples && Array.isArray(entry) && typeof entry[0] === "string"
+              ? entry[0]
+              : null;
+          if (reference === null || !reference.startsWith("./")) continue;
+          try {
+            referenced.add(normalizeManagedPath(reference.slice(2)));
+          } catch {
+            // Unsafe references are already actionable in optional-plugins.
+          }
+        }
+      }
+    }
+    const scanned = new Set();
+    const walk = (directory, nested) => {
+      let names;
+      try {
+        names = fsOps.readdirSync(path.join(targetRoot, directory));
+      } catch {
+        return;
+      }
+      for (const name of [...names].sort()) {
+        if (name === "node_modules" || name.startsWith(".")) continue;
+        const relative = `${directory}/${name}`;
+        const stat = lstatIfExists(path.join(targetRoot, relative), fsOps);
+        if (!stat || stat.isSymbolicLink()) continue;
+        if (stat.isDirectory()) {
+          walk(relative, true);
+          continue;
+        }
+        if (!stat.isFile() || name.includes(".test.") || /\.d\.[cm]?ts$/.test(name)) continue;
+        const extension = path.extname(name);
+        if (!PLUGIN_ENTRY_EXTENSIONS.has(extension)) continue;
+        // A plugin directory is one plugin whose entry is server.* or index.*;
+        // its other files are support files for that entry.
+        if (nested && !PLUGIN_ENTRY_NAMES.has(path.basename(name, extension))) continue;
+        scanned.add(relative);
+      }
+    };
+    walk("plugins", false);
+    if (referenced.size === 0 && scanned.size === 0 && configProblems.length === 0) {
+      return doctorCheck("plugin-entries", "not-applicable", "no plugin entry files are installed");
+    }
+    const absent = [];
+    const incomplete = [];
+    const directories = [];
+    const unreadable = [];
+    let inspected = 0;
+    for (const relative of [...new Set([...referenced, ...scanned])].sort()) {
+      let text;
+      try {
+        const state = inspectTargetPath(targetRoot, relative, fsOps);
+        if (state.kind === "absent") {
+          absent.push(relative);
+          continue;
+        }
+        if (state.kind === "directory") {
+          // A covered directory is already checked through its scanned entry;
+          // an unsearched directory cannot be verified as an entry file.
+          if (![...scanned].some((candidate) => candidate.startsWith(`${relative}/`))) {
+            directories.push(relative);
+          }
+          continue;
+        }
+        text = fsOps.readFileSync(path.join(targetRoot, relative), "utf8");
+      } catch {
+        unreadable.push(relative);
+        continue;
+      }
+      inspected += 1;
+      if (!pluginEntryExposesRuntime(text)) incomplete.push(relative);
+    }
+    if (configProblems.length > 0) {
+      return doctorCheck(
+        "plugin-entries",
+        "action-required",
+        configProblems.length === 1
+          ? `${configProblems[0]} cannot be read`
+          : `${configProblems.length} plugin configuration files cannot be read`,
+        `restore or fix ${configProblems[0]}`,
+      );
+    }
+    if (unreadable.length > 0) {
+      return doctorCheck(
+        "plugin-entries",
+        "action-required",
+        `${unreadable.length} plugin entries cannot be read for OpenCode 2`,
+        `review ${unreadable[0]}`,
+      );
+    }
+    const faults = [
+      ...absent.map((relative) => `restore ${relative}`),
+      ...directories.map((relative) => `point ${relative} at a plugin entry file`),
+      ...incomplete.map((relative) => `add setup or server to ${relative}`),
+    ];
+    if (faults.length > 0) {
+      return doctorCheck(
+        "plugin-entries",
+        "action-required",
+        faults.length === 1
+          ? "1 plugin entry requires attention"
+          : `${faults.length} plugin entries require attention`,
+        faults[0],
+      );
+    }
+    return doctorCheck(
+      "plugin-entries",
+      "pass",
+      `${inspected} plugin entries expose setup or server`,
+    );
   }
 
   function ownershipDoctorChecks(targetRoot, inspection, plan) {
@@ -1770,6 +1980,7 @@ export function createInstallationManager(options) {
         `use Node ${compatibility.node.engines}`,
       );
     let opencodeCheck;
+    let opencodeLine = null;
     try {
       const observed = commandRunner("opencode", ["--version"], {
         encoding: "utf8",
@@ -1789,6 +2000,7 @@ export function createInstallationManager(options) {
         const banner = String(observed.stdout ?? "").split(/\r?\n/, 1)[0].trim().replace(/^opencode\s+/, "");
         const parsed = parseRuntimeVersion(banner, "OpenCode");
         const line = opencodeCompatibilityLine(parsed.canonical, compatibility);
+        opencodeLine = line;
         opencodeCheck = line === "v1" || (line === "v2" && compatibility.opencode_v2.status === "supported")
           ? doctorCheck("opencode-version", "pass", `OpenCode ${parsed.canonical} is supported`)
           : line === "v2"
@@ -1811,6 +2023,7 @@ export function createInstallationManager(options) {
     const attachDoctorChecks = (report, { inspection = null, plan = null } = {}) => {
       const dependencies = dependencyDoctorCheck(targetRoot);
       const configuration = configurationAndPluginDoctorChecks(targetRoot, inspection?.sourceRoot ?? sourceRoot);
+      const pluginEntries = pluginEntryDoctorCheck(targetRoot, opencodeLine);
       const ownership = ownershipDoctorChecks(targetRoot, inspection, plan);
       const registry = skillRegistryDoctorCheck(targetRoot, inspection);
       const legacy = legacyResidueDoctorCheck(targetRoot, inspection, common, plan);
@@ -1822,6 +2035,7 @@ export function createInstallationManager(options) {
         ownership.drift,
         configuration.configuration,
         configuration.plugins,
+        pluginEntries,
         ownership.permissions,
         ownership.executables,
         registry,

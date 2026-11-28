@@ -78,11 +78,19 @@ Minimum evidence hygiene in this flow:
 `/evolve` uses OpenCode sessions, not `~/.codex/sessions`, as its base corpus.
 
 - Primary source: `~/.local/share/opencode/opencode.db`
-- Optional raw sources: `RAW_SESSIONS_DIR`, `/raw-sessions`
+- Optional raw source, opt-in only: `RAW_SESSIONS_DIR`
 
 The collector `scripts/collect-session-evidence.mjs` stages normalized
 artifacts before `evaluator`. AHE sidecars consume those staged artifacts rather
 than reading external directories directly.
+
+Staged output is private by default: with `--iteration` the collector writes to
+`${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/`, with
+`raw/` for the working artifacts and `public/execution-evidence.json` for the
+sanitized view. Directories are `0700` and files are `0600`. `--output-dir`
+points somewhere else, and a destination inside a git working tree needs the
+explicit `--allow-repo-output` flag. Neither mode commits anything: the raw
+artifacts carry models, prompts and absolute paths.
 
 Primary evidence is execution-tree based:
 

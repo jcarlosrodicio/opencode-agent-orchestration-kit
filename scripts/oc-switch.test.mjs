@@ -15,6 +15,7 @@ import {
   parseOpenCodeModelList,
   renderModelPicker,
   renderMainScreen,
+  runCatalogCheck,
   runTerminalOcSwitcher,
 } from "./oc-switch.mjs";
 
@@ -281,6 +282,64 @@ test("reads the OpenCode 2 catalog without the removed --pure and --refresh flag
     ["/opt/opencode/bin/opencode", "models"],
     ["/opt/opencode/bin/opencode", "models"],
   ]);
+});
+
+test("check-catalog prints the model count without writing state or shell files", async () => {
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "oc-switch-catalog-"));
+  try {
+    const lines = [];
+    const calls = [];
+    const exitCode = await runCatalogCheck({
+      homeDir,
+      env: { OPENCODE_MODEL: "openai/model-a", PATH: "/usr/bin" },
+      shell: "/bin/zsh",
+      resolve: async () => "/opt/opencode/bin/opencode",
+      command: async (args) => {
+        calls.push(args);
+        if (args[1] === "--version") return "opencode v2.4.1\n";
+        return "openai/model-a\nxai/model-c\n";
+      },
+      write: (line) => lines.push(line),
+    });
+
+    assert.equal(exitCode, 0);
+    assert.deepEqual(lines, ["catalog models=2\n"]);
+    assert.deepEqual(calls, [
+      ["/opt/opencode/bin/opencode", "--version"],
+      ["/opt/opencode/bin/opencode", "models"],
+    ]);
+    assert.equal(
+      fs.existsSync(path.join(homeDir, ".local", "state", "opencode", "model-switcher", "state.json")),
+      false,
+    );
+    assert.equal(fs.existsSync(path.join(homeDir, ".zshrc")), false);
+  } finally {
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  }
+});
+
+test("check-catalog fails when OpenCode lists no models", async () => {
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "oc-switch-catalog-empty-"));
+  try {
+    const lines = [];
+    const exitCode = await runCatalogCheck({
+      homeDir,
+      env: { OPENCODE_MODEL: "openai/model-a", PATH: "/usr/bin" },
+      shell: "/bin/zsh",
+      resolve: async () => "/opt/opencode/bin/opencode",
+      command: async (args) => (args[1] === "--version" ? "opencode v2.4.1\n" : ""),
+      write: (line) => lines.push(line),
+    });
+
+    assert.equal(exitCode, 1);
+    assert.deepEqual(lines, ["catalog models=0\n"]);
+    assert.equal(
+      fs.existsSync(path.join(homeDir, ".local", "state", "opencode", "model-switcher", "state.json")),
+      false,
+    );
+  } finally {
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  }
 });
 
 function saveWithVersion(version, { restartFails = false } = {}) {

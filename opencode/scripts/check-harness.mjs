@@ -1374,8 +1374,8 @@ function checkLeadRouterContract() {
   checkSemantic(text, [
     // C1: fast router
     /\b(fast|quick|rapid|agile|lightweight)\s+router\b/i,
-    // B11: ask the user
-    /\b(ask|consult)\s+the\s+user\b/i,
+    // B11: blocking ambiguity closes with status: blocked + blocking_questions
+    /\bclose(?:s|d|out|ing)?\b[^.]{0,140}\bstatus:\s*blocked\b[^.]{0,160}\bblocking_questions\b/i,
     // C2: real ambiguity
     /\b(real|genuine|material|meaningful)\s+ambiguity\b/i,
     // B1: Do not edit code
@@ -1438,6 +1438,53 @@ function checkLeadRouterContract() {
     /\bdelegate\s+review\s+to\s+\`reviewer\`/i,
     /\`lead\`\s+does\s+not\s+replace\s+\`reviewer\`/i,
   ], "docs/ai/harness/commands.md semantic invariant");
+}
+
+/**
+ * Validate the small-gate closeout contract introduced by #46. The tested
+ * variant is a single definition in `agents.md`, mirrored by `lead.md`, and its
+ * token must exist in the session-evidence enum. Recording the token without
+ * executed-test evidence is a static failure, not a valid closeout.
+ */
+function checkSmallGateContract() {
+  const normalize = (text) => text.replace(/\s+/g, " ");
+  const greenToken = "small_gate_pass_tests_green";
+  const evidenceCondition =
+    "test command actually executed for this change with exit 0";
+  const redRule = "red, missing, skipped, or `not_run` test";
+
+  const docsRel = "docs/ai/harness/agents.md";
+  const docs = normalize(read(docsRel));
+  for (const token of [
+    greenToken,
+    evidenceCondition,
+    redRule,
+    "prompt-level conformance",
+  ]) {
+    if (!docs.includes(token)) {
+      fail(`${docsRel}: missing small-gate token ${token}`);
+    }
+  }
+
+  const leadRel = "agents/lead.md";
+  const lead = normalize(read(leadRel));
+  for (const token of [greenToken, "exit 0", "`not_run`"]) {
+    if (!lead.includes(token)) {
+      fail(`${leadRel}: missing small-gate token ${token}`);
+    }
+  }
+  if (
+    !lead.includes(
+      `\`${greenToken}\` only when the closeout shows the test command executed`,
+    )
+  ) {
+    fail(`${leadRel}: ${greenToken} must require executed test evidence`);
+  }
+
+  const evidenceRel = "scripts/collect-session-evidence.mjs";
+  if (!read(evidenceRel).includes(`"${greenToken}"`)) {
+    fail(`${evidenceRel}: review_skipped_reason enum missing ${greenToken}`);
+  }
 }
 
 function checkFeatureContract() {
@@ -1695,6 +1742,7 @@ function checkResultContractSurface() {
     "summary",
     "artifacts",
     "next_recommended",
+    "suggested_next_steps",
     "risks",
     "skill_resolution",
   ];
@@ -1706,6 +1754,25 @@ function checkResultContractSurface() {
   for (const token of ["commands_run", "results", "not_run", "evidence"]) {
     if (!docs.includes(token)) fail(`docs/ai/harness/agents.md: missing ${token}`);
   }
+  if (!docs.includes("blocking_questions")) {
+    fail("docs/ai/harness/agents.md: missing blocking_questions");
+  }
+  // The token is not enough: a blocked closeout must carry the question list.
+  const normalizedDocs = docs.replace(/\s+/g, " ");
+  if (!/status: blocked`[\s\S]{0,80}blocking_questions/.test(normalizedDocs)) {
+    fail(
+      "docs/ai/harness/agents.md: status: blocked must require blocking_questions",
+    );
+  }
+
+  const lead = read("agents/lead.md");
+  for (const token of ["suggested_next_steps", "blocking_questions"]) {
+    if (!lead.includes(token)) fail(`agents/lead.md: root closeout missing ${token}`);
+  }
+  const normalizedLead = lead.replace(/\s+/g, " ");
+  if (!/status: blocked`[\s\S]{0,80}blocking_questions/.test(normalizedLead)) {
+    fail("agents/lead.md: root closeout status: blocked must require blocking_questions");
+  }
 
   for (const rel of resultContractFiles) {
     const text = read(rel);
@@ -1715,6 +1782,13 @@ function checkResultContractSurface() {
     }
     for (const field of resultFields) {
       if (!text.includes(field)) fail(`${rel}: Result Contract missing ${field}`);
+    }
+    if (!text.includes("blocking_questions")) {
+      fail(`${rel}: Result Contract missing blocking_questions`);
+    }
+    const normalized = text.replace(/\s+/g, " ");
+    if (!/status: blocked`[\s\S]{0,80}blocking_questions/.test(normalized)) {
+      fail(`${rel}: status: blocked must require blocking_questions`);
     }
   }
 
@@ -1834,6 +1908,7 @@ function checkRouterScenarios() {
   const allowedStopConditions = new Set([
     "task-completed",
     "clarification-required",
+    "blocked",
     "plan-ready",
     "design-ready",
     "validation-blocked",
@@ -2321,7 +2396,6 @@ function checkSessionSourceDocs() {
   for (const token of [
     "opencode.db",
     "RAW_SESSIONS_DIR",
-    "/raw-sessions",
     "collect-session-evidence.mjs",
     "normalized-sessions.jsonl",
     "session-sources.summary.json",
@@ -2338,6 +2412,50 @@ function checkSessionSourceDocs() {
   ]) {
     if (!docs.includes(token)) fail(`docs/ai/evolution/session-sources.md: missing ${token}`);
   }
+  // Private by default: the collector must not steer operators back to the
+  // working tree, and the machine-specific fallback path is gone for good.
+  for (const token of ["XDG_STATE_HOME", "oak/session-evidence", "workspace-key", "max_input_bytes", "--allow-repo-output", "public/execution-evidence.json", "EVIDENCE_LIMIT"]) {
+    if (!docs.includes(token)) fail(`docs/ai/evolution/session-sources.md: missing ${token}`);
+  }
+  if (docs.includes("/raw-sessions")) {
+    fail("docs/ai/evolution/session-sources.md: raw exports must be opt-in via RAW_SESSIONS_DIR only");
+  }
+
+  // The collector must follow its own contract: no machine-specific fallback
+  // source, storage through the shared module, and no ad hoc writes.
+  const collector = read("scripts/collect-session-evidence.mjs");
+  if (/\/Volumes\//.test(collector)) {
+    fail("scripts/collect-session-evidence.mjs: machine-specific source path must not be hardcoded");
+  }
+  if (collector.includes('"/raw-sessions"')) {
+    fail("scripts/collect-session-evidence.mjs: /raw-sessions fallback must be removed");
+  }
+  for (const token of [
+    "session-evidence-storage.mjs",
+    "assertOutputLocation",
+    "sanitizeForPublic",
+    "writeFileAtomicSecure",
+    "EvidenceLimitError",
+  ]) {
+    if (!collector.includes(token)) fail(`scripts/collect-session-evidence.mjs: missing ${token}`);
+  }
+  if (!exists("scripts/session-evidence-storage.mjs")) {
+    fail("scripts/session-evidence-storage.mjs: missing evidence storage module");
+  } else {
+    // Workspace-scoped storage and bounded input reads are the two properties a
+    // future refactor is most likely to drop silently.
+    const storage = read("scripts/session-evidence-storage.mjs");
+    for (const token of ["resolveWorkspaceKey", "assertFileSizeWithin", "max_input_bytes"]) {
+      if (!storage.includes(token)) fail(`scripts/session-evidence-storage.mjs: missing ${token}`);
+    }
+  }
+  // npm does not pack `.gitignore` files, so an installed target has none: the
+  // collector writes to the state directory there and the `runs/*/raw/` rule is
+  // defense in depth for this repository, where `scripts/check.sh` requires the
+  // file to exist.
+  if (exists(".gitignore") && !gitignoreCovers(".gitignore", "docs/ai/evolution/runs/*/raw")) {
+    fail(".gitignore: staged raw session evidence must stay ignored as defense in depth");
+  }
 
   const evidence = read("docs/ai/harness/evidence.md");
   for (const token of ["opencode.db", "collect-session-evidence.mjs", "execution-trees.jsonl", "cursor.json", "tree_time_updated_max", "root_session_id", "discovered", "accepted", "skipped", "skip_reasons"]) {
@@ -2347,6 +2465,245 @@ function checkSessionSourceDocs() {
   const readme = read("docs/ai/evolution/README.md");
   for (const token of ["session-sources.md", "opencode.db", "collect-session-evidence.mjs", "execution-trees.jsonl", "cursor.json", "parent_id"]) {
     if (!readme.includes(token)) fail(`docs/ai/evolution/README.md: missing session-source token ${token}`);
+  }
+}
+
+function gitignoreCovers(rel, directory) {
+  if (!exists(rel)) return false;
+  const target = directory.replace(/\/+$/, "");
+  for (const line of read(rel).split(/\r?\n/)) {
+    const entry = line.replace(/#.*$/, "").trim();
+    if (!entry) continue;
+    const normalized = entry.replace(/^\/+/, "").replace(/\/+$/, "").replace(/^\*\*\//, "");
+    if (normalized === target || normalized === `${target}/**`) return true;
+  }
+  return false;
+}
+
+// A runtime-verification evidence path that leaves the workspace, or a
+// temporary one, cannot be written with `external_directory: deny`. The macOS
+// home prefix is assembled from fragments so this scanner does not trip over
+// its own public-boundary rule, exactly like `scripts/check-public-boundary.mjs`.
+const FORBIDDEN_EVIDENCE_LOCATIONS = [
+  "/tmp",
+  "/private/",
+  "/var/folders/",
+  ["/", "Users", "/"].join(""),
+  "/home/",
+  "/Volumes/",
+  "~",
+  "$TMPDIR",
+  "mktemp",
+];
+
+// Markdown level-2 section body, used to scope the absolute-path scan to the
+// place that orders where evidence goes. Other sections legitimately mention
+// things like `/autonomous`, which is a command name, not a path.
+function markdownSection(text, heading) {
+  const start = text.indexOf(`## ${heading}`);
+  if (start === -1) return "";
+  const rest = text.slice(start + heading.length + 3);
+  const next = rest.search(/^## /m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+const ALLOWED_EVIDENCE_PREFIX = "<repo>/.oak/evidence/";
+
+// Start of a token: string start or a delimiter. Shell redirections and globs,
+// option glue and typographic quotes all separate an ordered location from the
+// prose around it.
+const EVIDENCE_BOUNDARY = String.raw`(?:^|[\s\`"'()[\]{}=:,>|;&*+@#!?^“”‘’«»])`;
+
+/**
+ * Out-of-workspace path families in a section. This is a coherence guardrail,
+ * not a sandbox: it rejects the shapes a location order takes, and leaves
+ * encoded forms and free prose out of scope.
+ *
+ * - any backslash, which covers `\opt\`, UNC `\\server\share`, `C:\` and `..\`;
+ * - `file:` URIs, which carry an absolute path by construction;
+ * - protocol-relative `//path`;
+ * - environment variables (`$HOME`, `${HOME}`, `$XDG_*`, `%TEMP%`, `%TMP%`),
+ *   which expand to a path the agent never sees;
+ * - `~` as the start of a token;
+ * - `..` followed by a separator, even mid-path (`.oak/../../opt`);
+ * - a slash that continues into a path segment.
+ *
+ * The canonical `<repo>/.oak/evidence/` prefix is masked out first because it is
+ * the only location the skill is allowed to order.
+ */
+function evidencePathViolations(section) {
+  const masked = section.split(ALLOWED_EVIDENCE_PREFIX).join(" ");
+  const violations = [];
+  const report = (rule, pattern, { anchored = true } = {}) => {
+    const source = anchored ? `${EVIDENCE_BOUNDARY}(${pattern})` : `(${pattern})`;
+    const match = new RegExp(source).exec(masked);
+    if (match) violations.push({ rule, sample: match[1] });
+  };
+
+  report("backslash path", String.raw`\\[^\s\`"')]*`);
+  report("file URI", String.raw`\bfile:\S*`);
+  report("protocol-relative path", String.raw`//[^\s\`"')]*`, { anchored: false });
+  report("environment variable path", String.raw`\$[A-Za-z_{][^\s\`"')]*`);
+  report("environment variable path", String.raw`%[A-Za-z_][A-Za-z0-9_]*%`, { anchored: false });
+  report("home-relative path", String.raw`~[^\s\`"')]*`);
+  report("relative parent path", String.raw`\.\.[\\/][^\s\`"')]*`, { anchored: false });
+  // Matched wherever it appears, not only after a delimiter: `-o/opt/bin` and
+  // `2>/opt/evidence` glue a path to a word or a redirection. A token-final
+  // slash (`<run>/`) ends the token and is not a path segment.
+  report("absolute or path-like segment", String.raw`/[^\s\`"'),;:]+`, { anchored: false });
+
+  return violations;
+}
+
+function stripYamlScalar(value) {
+  return value.trim().replace(/^["']|["']$/g, "");
+}
+
+// `PermissionRuleConfig` accepts a bare decision or a map of tool patterns to
+// decisions. Both forms have to be read, or a `{"*": "allow"}` slips through.
+function permissionDecisions(value) {
+  if (typeof value === "string") return [value];
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return Object.values(value).flatMap((item) => permissionDecisions(item));
+  }
+  return [];
+}
+
+// The agent prompt carries its permission block in frontmatter. A stray
+// `external_directory: deny` in the prose must not mask a frontmatter `allow`,
+// and a duplicated key inside the frontmatter must not hide one either, so every
+// occurrence in the frontmatter contributes its decisions.
+function frontmatterPermission(rel, key) {
+  const text = read(rel).replace(/\r\n/g, "\n");
+  const frontmatter = /^---\n([\s\S]*?)\n---/.exec(text);
+  if (!frontmatter) return { present: false, decisions: [] };
+  const lines = frontmatter[1].split("\n");
+  const decisions = [];
+  let present = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const header = new RegExp(`^(\\s*)${key}:\\s*(.*)$`).exec(lines[index]);
+    if (!header) continue;
+    present = true;
+    const indent = header[1].length;
+    const inline = header[2].trim();
+    if (inline) {
+      decisions.push(...permissionDecisions(stripYamlScalar(inline)));
+      continue;
+    }
+    for (let child = index + 1; child < lines.length; child += 1) {
+      const line = lines[child];
+      if (!line.trim()) continue;
+      const childIndent = /^\s*/.exec(line)[0].length;
+      if (childIndent <= indent) break;
+      const entry = /^\s*(?:"[^"]*"|[^:\s]+)\s*:\s*(.+?)\s*$/.exec(line);
+      if (entry) decisions.push(...permissionDecisions(stripYamlScalar(entry[1])));
+    }
+  }
+  return { present, decisions };
+}
+
+function jsonPermission(rel, key) {
+  let config;
+  try {
+    config = JSON.parse(read(rel));
+  } catch {
+    return { present: false, decisions: [] };
+  }
+  const value = config?.permission?.[key];
+  if (value === undefined) return { present: false, decisions: [] };
+  return { present: true, decisions: permissionDecisions(value) };
+}
+
+function assertExternalDirectoryDenied(label, permission) {
+  if (!permission.present) {
+    fail(`${label}: external_directory must stay deny for in-workspace evidence`);
+    return;
+  }
+  if (permission.decisions.length === 0) {
+    fail(`${label}: external_directory must resolve to deny, not an empty rule set`);
+    return;
+  }
+  for (const decision of permission.decisions) {
+    if (decision !== "deny") {
+      fail(`${label}: external_directory must stay deny for in-workspace evidence (found ${decision})`);
+      return;
+    }
+  }
+}
+
+/**
+ * Runtime verification evidence has to be writable under the permission profile
+ * the agents actually have. `external_directory: deny` in `opencode.json` and
+ * the `developer` frontmatter makes any "write it outside the repository" order
+ * impossible to follow, and an in-repository path is only acceptable when the
+ * repository ignores it. Every half is static and machine-checkable, so a future
+ * edit that moves the evidence back outside cannot land unnoticed.
+ */
+function checkRuntimeEvidenceLocation() {
+  const skillRel = "skills/oak-runtime-verification/SKILL.md";
+  if (!exists(skillRel)) {
+    fail(`${skillRel}: missing runtime verification skill`);
+    return;
+  }
+  const skill = read(skillRel);
+  const normalized = skill.replace(/\s+/g, " ");
+
+  for (const token of ["<repo>/.oak/evidence/", ".gitignore", "never commit"]) {
+    if (!normalized.includes(token)) {
+      fail(`${skillRel}: runtime evidence must stay in-workspace (missing ${token})`);
+    }
+  }
+
+  for (const location of FORBIDDEN_EVIDENCE_LOCATIONS) {
+    if (normalized.includes(location)) {
+      fail(`${skillRel}: orders an out-of-workspace evidence location (${location})`);
+    }
+  }
+
+  // Generic scan, not a list of known-bad literals: every out-of-workspace path
+  // family in the section that orders evidence is a refusal, except the
+  // canonical `<repo>/.oak/evidence/` prefix masked out before matching.
+  const evidenceSection = markdownSection(skill, "Evidence");
+  if (!evidenceSection) {
+    fail(`${skillRel}: missing Evidence section`);
+  } else {
+    for (const violation of evidencePathViolations(evidenceSection)) {
+      fail(`${skillRel}: Evidence orders an out-of-workspace ${violation.rule} (${violation.sample})`);
+    }
+  }
+
+  // An instruction to write outside the repository cannot be satisfied with
+  // `external_directory: deny`. Negated mentions ("never outside the
+  // repository") are the opposite of an instruction and stay allowed.
+  for (const sentence of normalized.split(/(?<=[.!?])\s+/)) {
+    if (!/\boutside the (?:repository|repo)\b/i.test(sentence)) continue;
+    if (/\b(?:never|not|no)\b/i.test(sentence)) continue;
+    fail(`${skillRel}: orders evidence outside the repository, which external_directory: deny forbids`);
+  }
+  if (/\btemporary directory\b/i.test(normalized) && !/\b(?:never|not|no)\b[^.]{0,60}temporary directory/i.test(normalized)) {
+    fail(`${skillRel}: orders a temporary directory instead of the in-workspace evidence path`);
+  }
+
+  // The kit ships `external_directory: deny`, but an installed target keeps the
+  // user's own `opencode.json`. There, only an explicit non-deny value
+  // contradicts the in-workspace evidence rule; an absent key is the user's
+  // configuration. The developer prompt is always shipped, so it must deny.
+  const configured = jsonPermission("opencode.json", "external_directory");
+  if (configured.present) {
+    for (const decision of configured.decisions) {
+      if (decision !== "deny") {
+        fail(`opencode.json: external_directory must stay deny for in-workspace evidence (found ${decision})`);
+        break;
+      }
+    }
+  }
+  assertExternalDirectoryDenied("agents/developer.md", frontmatterPermission("agents/developer.md", "external_directory"));
+
+  // An installed target has no `.gitignore` of its own: the skill tells the
+  // developer to add `.oak/` to the host repository instead. Where the
+  // workspace is versioned (this kit), the ignore rule is required.
+  if (exists(".gitignore") && !gitignoreCovers(".gitignore", ".oak")) {
+    fail(".gitignore: runtime evidence path .oak/ must be ignored");
   }
 }
 
@@ -2848,17 +3205,42 @@ function checkRoutingDeclarativoContract() {
     fail("docs/ai/harness/commands.md: missing declarative routing token Declarative routing");
   }
 
-  const routingTokens = (orchestrationCatalog?.routingTargets ?? [
+  const routingTargets = orchestrationCatalog?.routingTargets ?? [
     "researcher",
     "reviewer",
     "designer",
     "specifier",
     "developer",
     "ask-user",
-  ]).map((target) => target === "ask-user" ? "ask the user" : `\`${target}\``);
-  for (const token of routingTokens) {
-    if (!freeSection.includes(token)) {
-      fail(`docs/ai/harness/commands.md: missing declarative routing token ${token}`);
+  ];
+  for (const target of routingTargets) {
+    if (target === "ask-user") continue;
+    if (!freeSection.includes(`\`${target}\``)) {
+      fail(`docs/ai/harness/commands.md: missing declarative routing token \`${target}\``);
+    }
+  }
+
+  // The ambiguity row names the route in its target cell. Checking the whole
+  // section is not enough: a stale "ask the user" cell next to a fresh route
+  // mention elsewhere would pass. `ask_user` and `ask-user` are both accepted
+  // spellings of the same routing target.
+  const routingTable = freeSection.split("### Declarative routing")[1] ?? "";
+  const ambiguityRow = routingTable
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => /^\|/.test(line) && /ambiguity|correct\s+flow/i.test(line));
+  if (ambiguityRow === undefined) {
+    fail("docs/ai/harness/commands.md: missing ambiguity row in the declarative routing table");
+  } else {
+    const targetCell = ambiguityRow
+      .split("|")
+      .map((cell) => cell.trim())
+      .filter((cell) => cell.length > 0)
+      .at(-1);
+    if (!/`?ask[-_]user`?/i.test(targetCell ?? "")) {
+      fail(
+        `docs/ai/harness/commands.md: ambiguity row must target ask_user, found ${targetCell}`,
+      );
     }
   }
 
@@ -2869,6 +3251,41 @@ function checkRoutingDeclarativoContract() {
   const featureCommand = read("commands/feature.md");
   if (!featureCommand.includes("Declarative routing")) {
     fail("commands/feature.md: missing declarative routing token Declarative routing");
+  }
+}
+
+/**
+ * Validate the blocked-closeout language. A closeout surface must carry
+ * `status: blocked` + `blocking_questions` and must not keep asking in prose:
+ * a stale "ask the user", "stop and ask", or "numbered list of questions"
+ * contradicts the contract even when the new closeout is also present.
+ */
+function checkBlockedCloseoutLanguage() {
+  const closeoutSurfaces = [
+    "agents/lead.md",
+    "agents/developer.md",
+    "agents/specifier.md",
+    "agents/designer.md",
+    "commands/design.md",
+    "docs/ai/harness/commands.md",
+    "commands/autonomous.md",
+  ];
+  const forbiddenPhrases = [
+    "ask the user",
+    "asks the user",
+    "numbered list of questions",
+    "stop and ask",
+  ];
+  for (const rel of closeoutSurfaces) {
+    const text = read(rel).replace(/\s+/g, " ").toLowerCase();
+    for (const phrase of forbiddenPhrases) {
+      if (text.includes(phrase)) {
+        fail(`${rel}: closeout must not ask in prose (forbidden: ${phrase})`);
+      }
+    }
+    if (!text.includes("status: blocked") || !text.includes("blocking_questions")) {
+      fail(`${rel}: closeout must carry status: blocked and blocking_questions`);
+    }
   }
 }
 
@@ -3020,25 +3437,57 @@ function checkRuntimePermissionPolicy() {
 function checkOpenDesignToolContract() {
   const rel = "tools/open_design.ts";
   const sharedRel = "tools/open-design-tools.mjs";
-  const surfaces = [rel, sharedRel, "runtime/v2/open-design.ts", "plugins/open-design.ts"];
+  const policyRel = "tools/open-design-url-policy.mjs";
+  const httpRel = "tools/open-design-http.mjs";
+  const surfaces = [
+    rel,
+    sharedRel,
+    policyRel,
+    httpRel,
+    "runtime/v2/open-design.ts",
+    "plugins/open-design.ts",
+  ];
   for (const surface of surfaces) {
     if (!exists(surface)) fail(`${surface}: missing Open Design tool`);
   }
   if (!surfaces.every(exists)) return;
 
   const shared = read(sharedRel);
-  for (const [label, present] of [
-    ["base URL environment", shared.includes("OPEN_DESIGN_URL")],
-    ["base URL argument", shared.includes('baseUrl: "optional"')],
-    ["trailing slash normalization", shared.includes('raw.replace(/\\/+$/, "")')],
-    ["project-path guard", shared.includes("projects(?:\\/|$)")],
+  const policy = read(policyRel);
+  const http = read(httpRel);
+  for (const [label, file, present] of [
+    ["base URL environment", policyRel, policy.includes("OPEN_DESIGN_URL")],
+    ["base URL argument", sharedRel, shared.includes('baseUrl: "optional"')],
+    ["base URL policy import", sharedRel, shared.includes('"./open-design-url-policy.mjs"')],
+    ["project-path guard", policyRel, /PROJECT_PATH\.test\(url\.pathname\)/.test(policy)],
+    [
+      "address denylist",
+      policyRel,
+      /export function isDeniedAddress/.test(policy) && /a === 169 && b === 254/.test(policy),
+    ],
+    [
+      "per-call override allowlist",
+      policyRel,
+      policy.includes("OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE")
+        && policy.includes("OPEN_DESIGN_ALLOWED_BASE_URLS"),
+    ],
+    ["manual redirect handling", httpRel, http.includes('redirect: "manual"')],
+    [
+      "redirect revalidation",
+      httpRel,
+      http.includes('"./open-design-url-policy.mjs"') && http.includes("assertSafeRedirect"),
+    ],
   ]) {
-    if (!present) fail(`${sharedRel}: missing Open Design ${label}`);
+    if (!present) fail(`${file}: missing Open Design ${label}`);
   }
 
-  const source = `${read(rel)}\n${shared}`;
+  const source = `${read(rel)}\n${shared}\n${policy}\n${http}`;
   if (/randomUUID|node:crypto/.test(source)) {
     fail(`${sharedRel}: Open Design tool must not depend on randomUUID or node:crypto`);
+  }
+  const rfc1918 = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b/;
+  if (rfc1918.test(shared) || rfc1918.test(http)) {
+    fail(`${sharedRel}: Open Design transport must not hardcode a private network address`);
   }
   const privateHostMarker = ["juancan", "as"].join("");
   const nasVendorMarker = ["syn", "ology"].join("");
@@ -3189,6 +3638,7 @@ checkCommandDocsCoverage();
 checkLoopContract();
 checkAutonomousContract();
 checkLeadRouterContract();
+checkSmallGateContract();
 checkFeatureContract();
 checkPlanContract();
 checkHarnessDocs();
@@ -3202,6 +3652,7 @@ checkRoutingReplaySurface();
 checkAdversarialHarnessSurface();
 checkEvolveContract();
 checkSessionSourceDocs();
+checkRuntimeEvidenceLocation();
 checkCrossAgentContract();
 checkCommandContracts();
 checkSkillRegistryPresence();
@@ -3218,6 +3669,7 @@ checkPreflightAuditContract();
 checkOrchestratedReviewContract();
 checkHitlDurableContract();
 checkRoutingDeclarativoContract();
+checkBlockedCloseoutLanguage();
 checkRetryPoliciesContract();
 checkShellExportGuardContract();
 checkRuntimePermissionPolicy();

@@ -84,8 +84,9 @@ before the `Task Contract`:
 - `affected_files`: estimated files or areas.
 - `suggested_phases`: if `estimated_scope` is `large`, suggested bounded phases; otherwise `none`.
 
-This is a heuristic. Do not invent precision. Use it so `lead` can ask before
-delegating a large change to `developer`.
+This is a heuristic. Do not invent precision. Use it so `lead` closes with
+`status: blocked` and `blocking_questions` before delegating a large change to
+`developer`.
 
 ## Required Task Contract
 
@@ -99,7 +100,7 @@ Every spec or handoff to `developer` or `reviewer` must include a compact
 - `open_questions`: open questions or `none`.
 - `accepted_tradeoffs`: accepted tradeoffs or `none`.
 - `validation`: expected commands, tests, or evidence.
-- `ask_abort_triggers`: conditions that require asking or stopping.
+- `ask_abort_triggers`: conditions for closing blocked or stopping the task.
 
 For long or multi-agent work, add a `handoff_packet` with current objective,
 decisions made, files read/touched, validation state, blockers, and next action.
@@ -113,8 +114,12 @@ When closing a non-trivial spec, add a compact `Result Contract`:
 - `summary`: spec/tasks created or blocking issue found.
 - `artifacts`: relevant specs, tasks, files, or notes.
 - `next_recommended`: next agent or human decision.
+- `suggested_next_steps`: ordered next actions, even when the spec is complete.
 - `risks`: open risks or `none`.
 - `skill_resolution`: skills used, skills skipped, and fallback if applicable.
+
+If a critical decision blocks the spec, close with `status: blocked` and a
+`blocking_questions` list instead of leaving an open question in prose.
 
 ## Markers
 

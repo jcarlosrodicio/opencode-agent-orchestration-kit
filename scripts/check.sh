@@ -52,6 +52,10 @@ opencode/.gitignore
 opencode/package.json
 opencode/package-lock.json
 opencode/plugins/token-tree-usage.tsx
+opencode/runtime/v1/token-tree-usage-core.mjs
+opencode/runtime/v1/token-tree-usage-core.d.mts
+opencode/scripts/token-tree-usage-core.test.mjs
+opencode/scripts/token-tree-usage.test.mjs
 opencode/plugins/oak-tui/server.ts
 opencode/plugins/oak-tui/tui.tsx
 opencode/runtime/v2/token-usage.mjs
@@ -65,6 +69,9 @@ opencode/scripts/shell-export-guard-core.d.mts
 opencode/scripts/shell-export-guard-core.test.mjs
 opencode/scripts/session-sources.mjs
 opencode/scripts/session-sources.d.mts
+opencode/scripts/session-evidence-storage.mjs
+opencode/scripts/session-evidence-storage.d.mts
+opencode/scripts/session-evidence-storage.test.mjs
 typecheck/v2/package.json
 typecheck/v2/package-lock.json
 typecheck/v2/tsconfig.json
@@ -79,9 +86,19 @@ opencode/tools/open_design.ts
 opencode/tools/open-design-http.mjs
 opencode/tools/open-design-tools.mjs
 opencode/tools/open-design-tools.d.mts
+opencode/tools/open-design-url-policy.mjs
+opencode/tools/open-design-url-policy.d.mts
 opencode/runtime/v2/open-design.ts
 opencode/plugins/open-design.ts
 scripts/open-design-tools.test.mjs
+scripts/open-design-http.test.mjs
+scripts/open-design-url-policy.test.mjs
+scripts/open-design-auth-gateway.test.mjs
+scripts/open-design-entrypoint.test.mjs
+scripts/check-open-design-compose.mjs
+scripts/check-open-design-compose.test.mjs
+scripts/check-public-boundary.mjs
+scripts/check-public-boundary.test.mjs
 opencode/tools/open-design-http.d.mts
 opencode/scripts/check-harness.mjs
 opencode/scripts/mission-runtime-observer.mjs
@@ -121,6 +138,8 @@ opencode/docs/ai/evolution/benchmarks/router-scenarios.jsonl
 docker/open-design/Dockerfile
 docker/open-design/docker-compose.yml
 docker/open-design/.env.example
+docker/open-design/auth-gateway.mjs
+docker/open-design/entrypoint.mjs
 docker/open-design/opencode-od/opencode.json
 docs/supply-chain.md
 docs/performance/native-tools-benchmark.md
@@ -218,7 +237,17 @@ grep -q 'mode: all' opencode/agents/developer.md
 grep -q 'Direct mode without slash commands' opencode/agents/developer.md
 grep -q 'Default behavior without slash commands' opencode/agents/lead.md
 grep -q 'fast router' opencode/agents/lead.md
-grep -q 'Ask the user' opencode/agents/lead.md
+# W3 replaced "Ask the user" prose with the blocked closeout contract: a root
+# agent that cannot proceed closes with `status: blocked` plus `blocking_questions`.
+grep -q 'status: blocked' opencode/agents/lead.md
+grep -q 'blocking_questions' opencode/agents/lead.md
+node -e "
+const text = require('fs').readFileSync('opencode/agents/lead.md','utf8').replace(/\s+/g,' ')
+if (!/status: blocked\`[\s\S]{0,120}blocking_questions/.test(text)) {
+  console.error('agents/lead.md must close blocked with status: blocked + blocking_questions')
+  process.exit(1)
+}
+"
 grep -q 'edit: deny' opencode/agents/lead.md
 grep -Fq '"cd *": allow' opencode/agents/lead.md
 grep -Fq '"which *": allow' opencode/agents/lead.md
@@ -243,7 +272,7 @@ grep -q 'evaluator' opencode/commands/evolve.md
 grep -q 'debugger' opencode/commands/evolve.md
 grep -q 'evolver' opencode/commands/evolve.md
 
-grep -q 'OPEN_DESIGN_URL' opencode/tools/open-design-tools.mjs
+grep -q 'OPEN_DESIGN_URL' opencode/tools/open-design-url-policy.mjs
 grep -q 'baseUrl: "optional"' opencode/tools/open-design-tools.mjs
 ! grep -q 'randomUUID' opencode/tools/open-design-tools.mjs opencode/tools/open_design.ts
 ! grep -q 'from "node:crypto"' opencode/tools/open-design-tools.mjs opencode/tools/open_design.ts
@@ -281,6 +310,7 @@ grep -q 'Subagents' opencode/plugins/oak-tui/tui.tsx
 grep -q 'setup() {}' opencode/plugins/token-tree-usage.tsx
 
 node scripts/check-public-boundary.mjs
+node scripts/check-open-design-compose.mjs
 
 grep -q 'Apache License' LICENSE
 grep -q 'OpenCode' NOTICE.md

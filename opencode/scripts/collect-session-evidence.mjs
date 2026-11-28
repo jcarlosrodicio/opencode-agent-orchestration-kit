@@ -6,6 +6,18 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { SESSION_TABLES_SQL, pickSessionSchemas, sessionQueries } from "./session-sources.mjs";
+import {
+  EVIDENCE_LIMITS,
+  EvidenceLimitError,
+  assertFileSizeWithin,
+  assertOutputLocation,
+  ensurePrivateDir,
+  repositoryRootFor,
+  resolveEvidenceLimits,
+  resolveEvidenceRoot,
+  sanitizeForPublic,
+  writeFileAtomicSecure,
+} from "./session-evidence-storage.mjs";
 
 function fail(message) {
   console.error(message);
@@ -14,53 +26,68 @@ function fail(message) {
 
 /**
  * Stream sqlite3 JSON output via spawn, collecting stdout chunks incrementally.
- * This avoids the 208MB+ buffer accumulation from spawnSync.
+ * This avoids the 208MB+ buffer accumulation from spawnSync, and the
+ * deterministic byte cap stops an unbounded buffer from becoming an OOM.
  */
-function streamSqliteJson(dbPath, sql, timeoutMs = 0) {
+function streamSqliteJson(dbPath, sql, timeoutMs = 0, { maxStdoutBytes = EVIDENCE_LIMITS.max_stdout_bytes } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn("sqlite3", ["-json", dbPath, sql], { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
+    let stdoutBytes = 0;
     let stderr = "";
     let timer = null;
+    let settled = false;
+
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      fn(value);
+    };
 
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
         child.kill("SIGTERM");
-        reject(new Error(`sqlite3 timeout for ${dbPath} after ${timeoutMs}ms`));
+        settle(reject, new Error(`sqlite3 timeout for ${dbPath} after ${timeoutMs}ms`));
       }, timeoutMs);
     }
 
     child.stdout.on("data", (chunk) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > maxStdoutBytes) {
+        child.kill("SIGTERM");
+        settle(reject, new EvidenceLimitError(maxStdoutBytes, `sqlite3 stdout for ${path.basename(dbPath)}`, stdoutBytes));
+        return;
+      }
       stdout += chunk;
     });
 
     child.stderr.on("data", (chunk) => {
-      stderr += chunk;
+      if (stderr.length < 64 * 1024) stderr += chunk;
     });
 
     child.on("error", (error) => {
-      if (timer) clearTimeout(timer);
-      reject(new Error(`sqlite3 spawn error for ${dbPath}: ${error.message}`));
+      settle(reject, new Error(`sqlite3 spawn error for ${dbPath}: ${error.message}`));
     });
 
     child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
+      if (settled) return;
       if (code !== 0) {
         const details = stderr.trim() || stdout.trim() || `sqlite3 failed for ${dbPath}`;
-        reject(new Error(`sqlite3 runtime error for ${dbPath}: ${details}`));
+        settle(reject, new Error(`sqlite3 runtime error for ${dbPath}: ${details}`));
         return;
       }
       try {
-        resolve(JSON.parse(stdout || "[]"));
+        settle(resolve, JSON.parse(stdout || "[]"));
       } catch (error) {
-        reject(new Error(`sqlite3 JSON parse error for ${dbPath}: ${error.message}`));
+        settle(reject, new Error(`sqlite3 JSON parse error for ${dbPath}: ${error.message}`));
       }
     });
   });
 }
 
 function parseArgs(argv) {
-  const args = { sources: [], fullRescan: false };
+  const args = { sources: [], fullRescan: false, allowRepoOutput: false };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token === "--iteration") {
@@ -71,6 +98,8 @@ function parseArgs(argv) {
       args.sources.push(argv[++i]);
     } else if (token === "--full-rescan") {
       args.fullRescan = true;
+    } else if (token === "--allow-repo-output") {
+      args.allowRepoOutput = true;
     } else if (token === "--run") {
       args.run = argv[++i];
       if (!args.run) fail("--run requires a run-summary.json path");
@@ -83,7 +112,8 @@ function parseArgs(argv) {
 
 // A run summary lists the sessions the mission-runtime plugin recorded while
 // the run was open; trees containing any of them belong to that run.
-function loadRunSessions(summaryPath) {
+function loadRunSessions(summaryPath, limits = EVIDENCE_LIMITS) {
+  assertFileSizeWithin(summaryPath, limits.max_input_bytes, "run summary");
   const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
   if (summary?.schema !== "oak.run.summary/1" || typeof summary.run?.run_id !== "string") {
     fail(`--run must reference an oak.run.summary/1 file: ${summaryPath}`);
@@ -99,25 +129,36 @@ function loadRunSessions(summaryPath) {
 function defaultSources() {
   const home = os.homedir();
   const sources = [path.join(home, ".local", "share", "opencode", "opencode.db")];
+  // Raw exports are opt-in: no machine-specific fallback path is baked in.
   const envRaw = process.env.RAW_SESSIONS_DIR;
-  const localRaw = "/Volumes/ingestion/raw-sessions/opencode";
-  const fallbackRaw = "/raw-sessions";
   if (envRaw && fs.existsSync(envRaw)) {
-    sources.push(envRaw);
-  } else if (fs.existsSync(localRaw)) {
-    sources.push(localRaw);
-  } else if (fs.existsSync(fallbackRaw)) {
-    sources.push(fallbackRaw);
+    sources.push(path.resolve(envRaw));
   }
   return sources;
 }
 
-function resolveOutputDir(args) {
-  if (args.outputDir) return path.resolve(args.outputDir);
-  if (args.iteration) {
-    return path.resolve("docs/ai/evolution/runs", args.iteration, "raw");
+/**
+ * Resolve the evidence root. `--iteration` writes to the private state
+ * directory; `--output-dir` is honoured but must not be a git working tree
+ * unless `--allow-repo-output` says so. Raw artifacts go to `<root>/raw` and
+ * the sanitized artifact to `<root>/public`.
+ */
+function resolveEvidenceOutput(args) {
+  let root;
+  if (args.outputDir) {
+    root = assertOutputLocation({
+      outputDir: args.outputDir,
+      allowRepoOutput: args.allowRepoOutput,
+    });
+  } else if (args.iteration) {
+    root = assertOutputLocation({
+      outputDir: resolveEvidenceRoot({ iteration: args.iteration }),
+      allowRepoOutput: args.allowRepoOutput,
+    });
+  } else {
+    fail("Pass --output-dir or --iteration.");
   }
-  fail("Pass --output-dir or --iteration.");
+  return { root, rawDir: path.join(root, "raw"), publicDir: path.join(root, "public") };
 }
 
 function detectSource(sourcePath) {
@@ -173,6 +214,7 @@ function firstTextPart(parts) {
 
 const REVIEW_SKIPPED_REASONS = new Set([
   "small_gate_pass",
+  "small_gate_pass_tests_green",
   "protected_surface",
   "destructive_diff",
   "tests_required",
@@ -297,19 +339,18 @@ function measureDiffSize(directory) {
 }
 
 
-function loadPreviousCursor(iteration, outputDir) {
+function loadPreviousCursor(iteration, evidenceRoot) {
   if (!iteration) return null;
-  const runsDir = path.dirname(path.dirname(outputDir));
-  if (!fs.existsSync(runsDir)) return null;
+  if (!fs.existsSync(evidenceRoot)) return null;
   const priorIterations = fs
-    .readdirSync(runsDir, { withFileTypes: true })
+    .readdirSync(evidenceRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name.startsWith("iteration-") && entry.name < iteration)
     .map((entry) => entry.name)
     .sort()
     .reverse();
 
   for (const candidate of priorIterations) {
-    const cursorPath = path.join(runsDir, candidate, "raw", "cursor.json");
+    const cursorPath = path.join(evidenceRoot, candidate, "raw", "cursor.json");
     if (!fs.existsSync(cursorPath)) continue;
     const parsed = parseJson(fs.readFileSync(cursorPath, "utf8"));
     if (!parsed.ok) continue;
@@ -325,11 +366,12 @@ function loadPreviousCursor(iteration, outputDir) {
   return null;
 }
 
-async function summarizeSqlite(dbPath, previousCursor, fullRescan) {
+async function summarizeSqlite(dbPath, previousCursor, fullRescan, limits = EVIDENCE_LIMITS) {
   const cutoff = !fullRescan && previousCursor ? previousCursor.cursor_end_time_updated_max : null;
   const cutoffFilter = cutoff ? `AND time_created > ${Number(cutoff)}` : "";
+  const streamOptions = { maxStdoutBytes: limits.max_stdout_bytes };
 
-  const schemas = pickSessionSchemas(await streamSqliteJson(dbPath, SESSION_TABLES_SQL, 300_000)).map((schema) => ({
+  const schemas = pickSessionSchemas(await streamSqliteJson(dbPath, SESSION_TABLES_SQL, 300_000, streamOptions)).map((schema) => ({
     schema,
     queries: sessionQueries(schema, { cutoffFilter }),
   }));
@@ -340,7 +382,7 @@ async function summarizeSqlite(dbPath, previousCursor, fullRescan) {
   // updated copy owns the session; on a tie the earlier schema (OpenCode 2) wins.
   const owners = new Map();
   for (const { schema, queries } of schemas) {
-    for (const row of await streamSqliteJson(dbPath, queries.sessions, 300_000)) {
+    for (const row of await streamSqliteJson(dbPath, queries.sessions, 300_000, streamOptions)) {
       const owner = owners.get(row.id);
       if (!owner || (row.time_updated ?? 0) > (owner.row.time_updated ?? 0)) owners.set(row.id, { schema, row });
     }
@@ -359,10 +401,10 @@ async function summarizeSqlite(dbPath, previousCursor, fullRescan) {
 
     // Message query: extract only role from JSON data (reduces output from ~31MB to ~200KB)
     // Apply time cutoff when not in full-rescan mode
-    for (const row of await streamSqliteJson(dbPath, queries.messages, 300_000)) if (owned(row)) messages.push(row);
+    for (const row of await streamSqliteJson(dbPath, queries.messages, 300_000, streamOptions)) if (owned(row)) messages.push(row);
 
     // Part query: text parts only, with the time cutoff when not in full-rescan mode
-    for (const row of await streamSqliteJson(dbPath, queries.parts, 300_000)) if (owned(row)) parts.push(row);
+    for (const row of await streamSqliteJson(dbPath, queries.parts, 300_000, streamOptions)) if (owned(row)) parts.push(row);
   }
 
   const messagesBySession = new Map();
@@ -475,7 +517,7 @@ async function summarizeSqlite(dbPath, previousCursor, fullRescan) {
   };
 }
 
-function summarizeRawDir(dirPath) {
+function summarizeRawDir(dirPath, limits = EVIDENCE_LIMITS) {
   const files = fs
     .readdirSync(dirPath)
     .filter((file) => file.startsWith("ses_") && file.endsWith(".json"))
@@ -487,6 +529,8 @@ function summarizeRawDir(dirPath) {
 
   for (const file of files) {
     const fullPath = path.join(dirPath, file);
+    // Bound the read before it happens: a raw export is an external input.
+    assertFileSizeWithin(fullPath, limits.max_input_bytes, `raw export ${file}`);
     const text = fs.readFileSync(fullPath, "utf8");
     const parsed = parseJson(text);
     if (!parsed.ok) {
@@ -755,8 +799,17 @@ function makeCursor(previousCursor, treeSummary, trees, supplementalRawSummary, 
 
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  const outputDir = resolveOutputDir(args);
-  fs.mkdirSync(outputDir, { recursive: true });
+  const limits = resolveEvidenceLimits();
+  const { root, rawDir, publicDir } = resolveEvidenceOutput(args);
+  if (args.allowRepoOutput && repositoryRootFor(root)) {
+    const canonical = /(?:^|[\\/])docs[\\/]ai[\\/]evolution[\\/]runs[\\/][^\\/]+[\\/]?$/.test(root);
+    if (!canonical) {
+      console.warn(
+        "warning: --allow-repo-output writes inside a git working tree; only the canonical " +
+          "docs/ai/evolution/runs/<iteration> layout is covered by the kit .gitignore, so make sure this destination is ignored",
+      );
+    }
+  }
 
   const sourcePaths = args.sources.length > 0 ? args.sources.map((item) => path.resolve(item)) : defaultSources();
   const summaries = [];
@@ -764,17 +817,17 @@ export async function main(argv = process.argv.slice(2)) {
   let rawRows = [];
   let userTurnTimesBySession = null;
 
-  const previousCursor = args.fullRescan ? null : loadPreviousCursor(args.iteration, outputDir);
+  const previousCursor = args.fullRescan ? null : loadPreviousCursor(args.iteration, path.dirname(root));
 
   for (const sourcePath of sourcePaths) {
     if (!fs.existsSync(sourcePath)) continue;
     const kind = detectSource(sourcePath);
     let result;
     if (kind === "opencode-sqlite") {
-      result = await summarizeSqlite(sourcePath, previousCursor, args.fullRescan);
+      result = await summarizeSqlite(sourcePath, previousCursor, args.fullRescan, limits);
     } else {
       result = { source: null, normalized: [] };
-      const rawResult = summarizeRawDir(sourcePath);
+      const rawResult = summarizeRawDir(sourcePath, limits);
       result.source = rawResult.source;
       result.normalized = rawResult.normalized;
       result.userTurnTimesBySession = new Map();
@@ -792,7 +845,14 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const built = buildExecutionTrees(sqliteRows, rawRows, previousCursor, args.fullRescan, userTurnTimesBySession);
-  const runSessions = args.run ? loadRunSessions(path.resolve(args.run)) : null;
+  if (built.trees.length > limits.max_trees) {
+    throw new EvidenceLimitError(limits.max_trees, "execution trees", built.trees.length);
+  }
+  const totalSessions = sqliteRows.length + rawRows.length;
+  if (totalSessions > limits.max_sessions) {
+    throw new EvidenceLimitError(limits.max_sessions, "sessions", totalSessions);
+  }
+  const runSessions = args.run ? loadRunSessions(path.resolve(args.run), limits) : null;
   for (const tree of built.trees) {
     tree.telemetry.diff_size = measureDiffSize(tree.root_directory);
     if (runSessions) {
@@ -803,23 +863,38 @@ export async function main(argv = process.argv.slice(2)) {
   const filteredSessionRows = sortSessions(sqliteRows.filter((row) => acceptedSessionIds.has(row.session_id)));
   const cursor = makeCursor(previousCursor, built.treeSummary, built.trees, built.supplementalRawSummary, args.fullRescan);
 
-  fs.writeFileSync(
-    path.join(outputDir, "session-sources.summary.json"),
-    JSON.stringify({ sources: summaries }, null, 2),
-    "utf8",
-  );
-  fs.writeFileSync(
-    path.join(outputDir, "normalized-sessions.jsonl"),
-    `${filteredSessionRows.map((row) => JSON.stringify(row)).join("\n")}${filteredSessionRows.length ? "\n" : ""}`,
-    "utf8",
-  );
-  fs.writeFileSync(
-    path.join(outputDir, "execution-trees.jsonl"),
-    `${built.trees.map((tree) => JSON.stringify(tree)).join("\n")}${built.trees.length ? "\n" : ""}`,
-    "utf8",
-  );
-  fs.writeFileSync(path.join(outputDir, "cursor.json"), JSON.stringify(cursor, null, 2), "utf8");
+  // Raw evidence stays private: absolute paths, models and prompts are kept for
+  // local analysis only. The public artifact is derived from the same trees with
+  // those fields removed and session identifiers hashed.
+  const artifacts = {
+    "session-sources.summary.json": `${JSON.stringify({ sources: summaries }, null, 2)}\n`,
+    "normalized-sessions.jsonl": `${filteredSessionRows.map((row) => JSON.stringify(row)).join("\n")}${filteredSessionRows.length ? "\n" : ""}`,
+    "execution-trees.jsonl": `${built.trees.map((tree) => JSON.stringify(tree)).join("\n")}${built.trees.length ? "\n" : ""}`,
+    "cursor.json": `${JSON.stringify(cursor, null, 2)}\n`,
+  };
+  const publicArtifact = {
+    schema: "oak.session-evidence.public/1",
+    sources: sanitizeForPublic(summaries),
+    execution_trees: built.trees.map((tree) => sanitizeForPublic(tree)),
+  };
+  const publicText = `${JSON.stringify(publicArtifact, null, 2)}\n`;
+  const rawBytes = Object.values(artifacts).reduce((total, text) => total + Buffer.byteLength(text), 0);
+  const publicBytes = Buffer.byteLength(publicText);
+  if (rawBytes + publicBytes > limits.max_output_bytes) {
+    throw new EvidenceLimitError(limits.max_output_bytes, "output bytes", rawBytes + publicBytes);
+  }
+
+  // Everything is serialized and bounded before the first byte is written, so a
+  // limit failure cannot leave a half-written iteration behind.
+  ensurePrivateDir(root);
+  ensurePrivateDir(rawDir);
+  ensurePrivateDir(publicDir);
+  for (const [name, text] of Object.entries(artifacts)) {
+    writeFileAtomicSecure(path.join(rawDir, name), text);
+  }
+  writeFileAtomicSecure(path.join(publicDir, "execution-evidence.json"), publicText);
   console.log(`Collected ${built.trees.length} execution trees from ${summaries.length} sources.`);
+  console.log(`Evidence root: ${root}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

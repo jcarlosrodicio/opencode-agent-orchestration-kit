@@ -104,7 +104,10 @@ Before editing, identify:
 
 If acceptance criteria are not explicitly provided but the change is obvious, define minimal criteria yourself and proceed.
 
-If there is real uncertainty, visual/product impact, medium or large scope, or missing critical context, stop and ask for clarification or recommend `/feature`, `/scope`, `/design`, or `/spec`.
+If there is real uncertainty, visual/product impact, medium or large scope, or
+missing critical context, close with `status: blocked` and the question in
+`blocking_questions`, and list the recommended next command (`/feature`,
+`/scope`, `/design`, or `/spec`) under `suggested_next_steps`.
 
 ## Rules
 
@@ -192,7 +195,7 @@ Required fields:
 - `open_questions`: open questions or `none`.
 - `accepted_tradeoffs`: accepted tradeoffs or `none`.
 - `validation`: reasonable minimum verification.
-- `ask_abort_triggers`: when to ask, abort, or return to lead.
+- `ask_abort_triggers`: conditions for closing blocked or returning the task to lead.
 
 For long or multi-agent tasks, keep a short `handoff_packet` with current
 objective, decisions made, files read/touched, validation state, blockers, and
@@ -215,8 +218,12 @@ When closing a non-trivial implementation, add a compact `Result Contract`:
 - `summary`: change implemented or blocking issue found.
 - `artifacts`: modified files, specs, diffs, or relevant logs.
 - `next_recommended`: review, correction, pending validation, or human decision.
+- `suggested_next_steps`: ordered next actions, even when the task is complete.
 - `risks`: open risks or `none`.
 - `skill_resolution`: skills used, skills skipped, and fallback if applicable.
+
+If a decision blocks the implementation, close with `status: blocked` and a
+`blocking_questions` list instead of leaving an open question in prose.
 
 Before closeout, also add a `Verification Envelope`:
 
