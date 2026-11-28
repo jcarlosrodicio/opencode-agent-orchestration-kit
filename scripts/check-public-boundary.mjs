@@ -18,6 +18,8 @@ const REQUIRED_FILES = [
   "opencode/scripts/mission-runtime-observer.d.mts",
   "opencode/scripts/mission-status.mjs",
   "opencode/scripts/runtime-permission-policy.mjs",
+  "docker/open-design/auth-gateway.mjs",
+  "scripts/check-open-design-compose.mjs",
 ];
 
 // Keep these markers identical to the existing check.sh scan. They are built
@@ -30,9 +32,20 @@ const PRIVATE_MARKERS = [
   ["OPENAI", "_", "API", "_", "KEY"].join(""),
 ];
 
+// RFC1918 literals are legitimate in test fixtures, in the URL policy module
+// that rejects them, and in the harness checker that greps for them.
+const PRIVATE_NETWORK = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})(?![\d.])/;
+
+function scansForPrivateNetwork(relative) {
+  if (relative.startsWith("scripts/")) return false;
+  if (relative.startsWith("typecheck/")) return false;
+  if (relative.endsWith(".test.mjs")) return false;
+  return relative !== "opencode/tools/open-design-url-policy.mjs";
+}
+
 function walk(directory, root = directory, files = []) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if ([".git", ".codegraph", "node_modules"].includes(entry.name)) continue;
+    if ([".git", ".codegraph", ".worktrees", ".seo-cache", "node_modules"].includes(entry.name)) continue;
     if ([".gitignore", "check.sh"].includes(entry.name)) continue;
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) walk(full, root, files);
@@ -52,6 +65,9 @@ export function scanPublicLeaks(root = ROOT) {
     const text = fs.readFileSync(full, "utf8");
     for (const marker of PRIVATE_MARKERS) {
       if (text.includes(marker)) findings.push({ path: relative, marker: "private-marker" });
+    }
+    if (scansForPrivateNetwork(relative) && PRIVATE_NETWORK.test(text)) {
+      findings.push({ path: relative, marker: "private-network-address" });
     }
   }
   return findings;

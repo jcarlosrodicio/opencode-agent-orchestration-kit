@@ -42,3 +42,30 @@ test("missing boundary documentation fails closed", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("the boundary scan reports a private network literal without echoing it", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "public-boundary-rfc1918-"));
+  try {
+    const address = ["192", "168", "10", "20"].join(".");
+    fs.writeFileSync(path.join(root, "endpoint.md"), `http://${address}:7456`);
+    assert.deepEqual(scanPublicLeaks(root), [
+      { path: "endpoint.md", marker: "private-network-address" },
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the boundary scan skips test fixtures and the URL policy module", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "public-boundary-exempt-"));
+  try {
+    const address = ["10", "20", "30", "40"].join(".");
+    fs.mkdirSync(path.join(root, "scripts"));
+    fs.mkdirSync(path.join(root, "opencode", "tools"), { recursive: true });
+    fs.writeFileSync(path.join(root, "scripts", "fixture.test.mjs"), address);
+    fs.writeFileSync(path.join(root, "opencode", "tools", "open-design-url-policy.mjs"), address);
+    assert.deepEqual(scanPublicLeaks(root), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -723,10 +723,10 @@ Set `OPEN_DESIGN_URL` to the base URL of your Open Design workbench:
 export OPEN_DESIGN_URL="https://open-design.example.com"
 ```
 
-A local or LAN URL is also valid:
+A local URL on the same machine is also valid:
 
 ```bash
-export OPEN_DESIGN_URL="http://192.168.1.50:7456"
+export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
 
 Do not use a project page or file URL:
@@ -761,8 +761,24 @@ exit
 Then configure the Open Design base URL:
 
 ```bash
-export OPEN_DESIGN_URL="http://192.168.1.50:7456"
+export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
+
+The default compose service publishes the daemon on `127.0.0.1` only. If you
+need access from another machine, opt into the authenticated LAN profile
+instead of changing the default mapping:
+
+```bash
+cd docker/open-design
+printf 'OD_LAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
+docker compose --profile lan up -d
+```
+
+The LAN profile keeps the daemon on loopback inside the container, never
+mounts `opencode-auth`, and puts a gateway in front of it that requires
+`Authorization: Bearer <OD_LAN_TOKEN>` on every request. Plain browsers cannot
+add that header, so LAN use is meant for clients or a reverse proxy that
+injects it; the gateway refuses to start when the token is empty.
 
 ### [Impeccable](https://github.com/pbakaus/impeccable)
 
@@ -957,8 +973,10 @@ Security recommendations:
 - Do not commit `.env`, authentication files, sessions, logs, or provider credentials.
 - Do not commit private `PRODUCT.md` or `DESIGN.md` files unless intended.
 - Treat Open Design as a privileged local tool because it can run local agent CLIs and write files inside project workspaces.
+- Keep the Docker default on loopback. For LAN access use the opt-in `lan`
+  profile, which requires `OD_LAN_TOKEN` and does not share container auth.
 - Do not expose Open Design directly to the Internet without authentication.
-- Prefer localhost, LAN, VPN, Tailscale, WireGuard, or authenticated HTTPS through a reverse proxy.
+- Prefer localhost, VPN, Tailscale, WireGuard, or authenticated HTTPS through a reverse proxy.
 
 ## Troubleshooting
 
@@ -967,7 +985,7 @@ Security recommendations:
 Set the base URL only:
 
 ```bash
-export OPEN_DESIGN_URL="http://192.168.1.50:7456"
+export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
 
 Do not use a project-specific path.

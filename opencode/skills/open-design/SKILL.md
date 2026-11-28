@@ -33,7 +33,7 @@ The workbench URL is configured with `OPEN_DESIGN_URL`.
 Valid examples:
 
 - `https://open-design.example.com`
-- `http://192.168.1.50:7456`
+- `http://127.0.0.1:7456`
 
 Invalid examples:
 

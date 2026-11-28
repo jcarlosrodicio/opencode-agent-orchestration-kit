@@ -20,26 +20,17 @@ RUN corepack enable \
   && pnpm install --frozen-lockfile \
   && npm install -g "opencode-ai@$OPENCODE_AI_VERSION"
 
-# Make the daemon listen on OD_HOST when upstream exposes host/port constants.
-# This is intentionally best-effort because upstream may change file layout.
-RUN node - <<'NODE'
-const fs = require('fs')
-const candidates = ['apps/daemon/cli.js', 'apps/daemon/server.js', 'daemon/cli.js', 'daemon/server.js']
-for (const file of candidates) {
-  if (!fs.existsSync(file)) continue
-  let text = fs.readFileSync(file, 'utf8')
-  text = text.replace(/127\.0\.0\.1/g, "process.env.OD_HOST || '0.0.0.0'")
-  text = text.replace(/localhost/g, "process.env.OD_HOST || '0.0.0.0'")
-  fs.writeFileSync(file, text)
-}
-NODE
-
 RUN pnpm --filter @open-design/daemon build \
   && (pnpm build || pnpm -r build)
 
 COPY entrypoint.mjs /usr/local/bin/open-design-entrypoint.mjs
+COPY auth-gateway.mjs /usr/local/bin/auth-gateway.mjs
 
-ENV OD_HOST=0.0.0.0
+# The upstream daemon reads OD_HOST when it exposes host constants. It is
+# pinned to loopback on purpose: the compose file only publishes host ports on
+# 127.0.0.1, and the opt-in LAN profile puts an authenticated gateway in front
+# of this loopback listener instead of rewriting upstream bind addresses.
+ENV OD_HOST=127.0.0.1
 ENV OD_PORT=7456
 ENV OPENCODE_CONFIG_DIR=/home/opencode/.config/opencode
 
@@ -47,6 +38,6 @@ RUN mkdir -p /home/opencode/.config/opencode /home/opencode/.local/share/opencod
   && chown -R opencode:opencode /home/opencode /app/open-design
 
 USER opencode
-EXPOSE 7456
+EXPOSE 7456 7457
 
 ENTRYPOINT ["node", "/usr/local/bin/open-design-entrypoint.mjs"]

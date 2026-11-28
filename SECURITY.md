@@ -5,6 +5,7 @@ This kit configures coding agents and an optional Open Design workbench. Treat b
 ## Supported use
 
 - Use Open Design on localhost, a trusted LAN, VPN, Tailscale, WireGuard, or behind an authenticated reverse proxy.
+- The Docker default publishes Open Design on `127.0.0.1` only. The opt-in `lan` profile requires `OD_LAN_TOKEN`, keeps the daemon on loopback inside the container, and does not mount container auth.
 - Do not expose Open Design directly to the public Internet without authentication and network controls.
 - Keep OpenCode auth files, provider credentials, sessions, logs, and `.env` files out of git.
 

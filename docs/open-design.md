@@ -11,20 +11,24 @@ registers the same `open_design_*` tools from `opencode/plugins/open-design.ts`.
 Use the base URL:
 
 - `https://open-design.example.com`
-- `http://192.168.1.50:7456`
+- `http://127.0.0.1:7456` (Docker default, loopback only)
 
 Do not use project or file URLs.
 
 ## Deployment options
 
 - localhost
-- Docker local
-- Docker on a NAS
+- Docker local (loopback published by default)
+- Docker LAN profile with token authentication
 - HTTPS reverse proxy
 
 ## Security
 
-Do not expose Open Design directly to the Internet without authentication, VPN, Tailscale, WireGuard, or a secure reverse proxy.
+Do not expose Open Design directly to the Internet without authentication,
+VPN, Tailscale, WireGuard, or a secure reverse proxy. The Docker default
+publishes the daemon on `127.0.0.1`; LAN exposure is an explicit `lan` profile
+that requires `OD_LAN_TOKEN`, keeps the daemon on loopback inside the
+container, and never mounts `opencode-auth`.
 
 ## Runtime budgets
 

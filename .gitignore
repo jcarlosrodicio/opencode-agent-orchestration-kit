@@ -7,6 +7,7 @@ opencode-auth/
 sessions/
 logs/
 docker/open-design/data/
+docker/open-design/data-lan/
 docker/open-design/opencode-auth/
 node_modules/
 .worktrees/

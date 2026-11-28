@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { daemonArguments, parsePort } from "../docker/open-design/entrypoint.mjs";
+import { daemonArguments, lanMode, parsePort } from "../docker/open-design/entrypoint.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ENTRYPOINT = path.join(ROOT, "docker/open-design/entrypoint.mjs");
@@ -49,6 +49,20 @@ test("[OD004] a shell metacharacter fails before any daemon can start", () => {
 test("[OD005] Docker uses an exec-form Node entrypoint without shell interpolation", () => {
   const dockerfile = fs.readFileSync(DOCKERFILE, "utf8");
   assert.match(dockerfile, /COPY entrypoint\.mjs \/usr\/local\/bin\/open-design-entrypoint\.mjs/);
+  assert.match(dockerfile, /COPY auth-gateway\.mjs \/usr\/local\/bin\/auth-gateway\.mjs/);
   assert.match(dockerfile, /ENTRYPOINT \["node", "\/usr\/local\/bin\/open-design-entrypoint\.mjs"\]/);
   assert.doesNotMatch(dockerfile, /sh\s+-lc|\$\{OD_PORT/);
+});
+
+test("[OD006] the LAN gateway mode is opt-in through a non-empty token", () => {
+  assert.equal(lanMode({}), false);
+  assert.equal(lanMode({ OD_LAN_TOKEN: "" }), false);
+  assert.equal(lanMode({ OD_LAN_TOKEN: "   " }), false);
+  assert.equal(lanMode({ OD_LAN_TOKEN: "secret" }), true);
+});
+
+test("[OD007] the image no longer rewrites upstream loopback hosts", () => {
+  const dockerfile = fs.readFileSync(DOCKERFILE, "utf8");
+  assert.doesNotMatch(dockerfile, /0\.0\.0\.0/);
+  assert.match(dockerfile, /ENV OD_HOST=127\.0\.0\.1/);
 });

@@ -82,6 +82,12 @@ opencode/tools/open-design-tools.d.mts
 opencode/runtime/v2/open-design.ts
 opencode/plugins/open-design.ts
 scripts/open-design-tools.test.mjs
+scripts/open-design-auth-gateway.test.mjs
+scripts/open-design-entrypoint.test.mjs
+scripts/check-open-design-compose.mjs
+scripts/check-open-design-compose.test.mjs
+scripts/check-public-boundary.mjs
+scripts/check-public-boundary.test.mjs
 opencode/tools/open-design-http.d.mts
 opencode/scripts/check-harness.mjs
 opencode/scripts/mission-runtime-observer.mjs
@@ -121,6 +127,8 @@ opencode/docs/ai/evolution/benchmarks/router-scenarios.jsonl
 docker/open-design/Dockerfile
 docker/open-design/docker-compose.yml
 docker/open-design/.env.example
+docker/open-design/auth-gateway.mjs
+docker/open-design/entrypoint.mjs
 docker/open-design/opencode-od/opencode.json
 docs/supply-chain.md
 docs/performance/native-tools-benchmark.md
@@ -281,6 +289,7 @@ grep -q 'Subagents' opencode/plugins/oak-tui/tui.tsx
 grep -q 'setup() {}' opencode/plugins/token-tree-usage.tsx
 
 node scripts/check-public-boundary.mjs
+node scripts/check-open-design-compose.mjs
 
 grep -q 'Apache License' LICENSE
 grep -q 'OpenCode' NOTICE.md
