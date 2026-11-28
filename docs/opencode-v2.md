@@ -55,7 +55,8 @@ One repository and one installed payload serve both lines.
   fails with `Database is not empty and has no session table`.
 - Run `oak doctor` after switching. On an OpenCode 2 release inside the
   supported range it reports `info` for `opencode-version` and
-  `compatibility`.
+  `compatibility`, and `plugin-entries` checks that every OpenCode 2 plugin
+  entry exposes `setup` or `server`.
 - To try OpenCode 2 without touching your setup, isolate it: point
   `OPENCODE_CONFIG_DIR` and the XDG directories (`XDG_CONFIG_HOME`,
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`) at temporary

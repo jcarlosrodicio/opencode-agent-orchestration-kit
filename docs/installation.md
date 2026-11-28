@@ -141,14 +141,20 @@ Ordinary `doctor` is lock-free and read-only. Exit codes are:
   locks, interrupted transactions, rollback conflicts, or cleanup residue;
 - `2`: invalid invocation, corrupt/unknown state, unsafe path/symlink, structural collision, or a filesystem error that prevents safe analysis.
 
-The human-readable report has a deterministic headline, twelve ordered checks,
+The human-readable report has a deterministic headline, thirteen ordered checks,
 an immediate action beneath every `action-required` finding, and a final
 summary. Check statuses are `pass`, `info`, `action-required`, or
 `not-applicable`. The stable check order is `opencode-version`,
 `node-version`, `dependencies`, `installed-files`, `file-drift`,
-`required-configuration`, `optional-plugins`, `permissions`,
+`required-configuration`, `optional-plugins`, `plugin-entries`, `permissions`,
 `executable-scripts`, `skill-registry`, `compatibility`, and
 `legacy-residue`.
+
+`plugin-entries` is `not-applicable` outside OpenCode 2. On OpenCode 2 it
+inspects, without executing them, the local `./...` plugin references and the
+`plugins/` entry files that OpenCode 2 will load, and reports a file whose
+default export has neither `setup` nor `server` as `action-required`. Findings
+name the file's visible name, never its absolute path or contents.
 
 External pinned plugins are reported as `info` when they cannot be verified
 offline; missing local plugin files are actionable. Ordinary doctor does not
