@@ -1649,6 +1649,83 @@ test("harness rejects invalid router scenario canonical schema records", async (
   });
 });
 
+test("harness rejects the tested small-gate token without executed-test evidence", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/agents.md";
+    const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(docs.includes("exit 0"), "canonical docs lost the exit 0 condition");
+    write(rel, docs.replace("exit 0", "a green suite"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted the tested token without executed test evidence",
+    );
+    assert.match(
+      result.stderr,
+      /docs\/ai\/harness\/agents\.md: missing small-gate token/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a lead doc that drops the tested small-gate token", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/lead.md";
+    const lead = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(lead.includes("small_gate_pass_tests_green"), "canonical lead lost the token");
+    write(
+      rel,
+      lead.replaceAll("small_gate_pass_tests_green", "small_gate_pass"),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted a lead doc without the tested small-gate token",
+    );
+    assert.match(
+      result.stderr,
+      /agents\/lead\.md: missing small-gate token small_gate_pass_tests_green/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a session-evidence enum without the tested small-gate token", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "scripts/collect-session-evidence.mjs";
+    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(source.includes('"small_gate_pass_tests_green"'), "canonical enum lost the token");
+    write(
+      rel,
+      source.replace('  "small_gate_pass_tests_green",\n', ""),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted a session-evidence enum without the tested token",
+    );
+    assert.match(
+      result.stderr,
+      /scripts\/collect-session-evidence\.mjs: review_skipped_reason enum missing small_gate_pass_tests_green/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("skill registry file exists and has correct header", () => {
   const cwd = makeFixture();
   try {

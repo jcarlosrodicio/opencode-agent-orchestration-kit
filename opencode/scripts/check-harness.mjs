@@ -1440,6 +1440,48 @@ function checkLeadRouterContract() {
   ], "docs/ai/harness/commands.md semantic invariant");
 }
 
+/**
+ * Validate the small-gate closeout contract introduced by #46. The tested
+ * variant is a single definition in `agents.md`, mirrored by `lead.md`, and its
+ * token must exist in the session-evidence enum. Recording the token without
+ * executed-test evidence is a static failure, not a valid closeout.
+ */
+function checkSmallGateContract() {
+  const normalize = (text) => text.replace(/\s+/g, " ");
+  const greenToken = "small_gate_pass_tests_green";
+  const evidenceCondition =
+    "test command actually executed for this change with exit 0";
+  const redRule = "red, missing, skipped, or `not_run` test";
+
+  const docsRel = "docs/ai/harness/agents.md";
+  const docs = normalize(read(docsRel));
+  for (const token of [greenToken, evidenceCondition, redRule]) {
+    if (!docs.includes(token)) {
+      fail(`${docsRel}: missing small-gate token ${token}`);
+    }
+  }
+
+  const leadRel = "agents/lead.md";
+  const lead = normalize(read(leadRel));
+  for (const token of [greenToken, "exit 0", "`not_run`"]) {
+    if (!lead.includes(token)) {
+      fail(`${leadRel}: missing small-gate token ${token}`);
+    }
+  }
+  if (
+    !lead.includes(
+      `\`${greenToken}\` only when the closeout shows the test command executed`,
+    )
+  ) {
+    fail(`${leadRel}: ${greenToken} must require executed test evidence`);
+  }
+
+  const evidenceRel = "scripts/collect-session-evidence.mjs";
+  if (!read(evidenceRel).includes(`"${greenToken}"`)) {
+    fail(`${evidenceRel}: review_skipped_reason enum missing ${greenToken}`);
+  }
+}
+
 function checkFeatureContract() {
   const text = read("commands/feature.md");
   const requiredFlow =
@@ -3221,6 +3263,7 @@ checkCommandDocsCoverage();
 checkLoopContract();
 checkAutonomousContract();
 checkLeadRouterContract();
+checkSmallGateContract();
 checkFeatureContract();
 checkPlanContract();
 checkHarnessDocs();

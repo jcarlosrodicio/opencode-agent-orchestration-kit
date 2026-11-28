@@ -115,13 +115,26 @@ ONLY when every condition is true:
    `docs/ai/evolution/benchmarks/**`, `skills/**`).
 4. Diff is not destructive: no mass deletes, no reverts of others' work, no
    permission or security-config changes.
-5. The touched surface does not require new or mandatory tests.
+5. The touched surface does not require new or mandatory tests, unless the
+   change touched testable behavior and the Result Contract / Verification
+   Envelope records the test command actually executed for this change with
+   exit 0.
+6. A red, missing, skipped, or `not_run` test is never green: it forces a
+   `review_stage: final` with `reviewer`, even inside a two-file diff.
 
 Point-3 exclusions beat any size or prompt-length heuristic. When closing
-through this gate, `lead` records `review_skipped_reason: small_gate_pass`.
-The closed enum is: `small_gate_pass | protected_surface | destructive_diff |
-tests_required | scope_not_small | human_decision`; the other values document
-why the fast path did not apply, or an explicit human decision.
+through this gate, `lead` records the reason that applies:
+
+- `review_skipped_reason: small_gate_pass` when the change involves no new or
+  mandatory tests;
+- `review_skipped_reason: small_gate_pass_tests_green` only when a testable
+  behavior changed and the closeout shows the executed test command with
+  exit 0 for this same change.
+
+The closed enum is: `small_gate_pass | small_gate_pass_tests_green |
+protected_surface | destructive_diff | tests_required | scope_not_small |
+human_decision`; the other values document why the fast path did not apply, or
+an explicit human decision.
 
 This gate does not reduce `reviewer` authority: medium/large work and every
 sensitive surface keep a full `review_stage: final` with a single final

@@ -173,6 +173,7 @@ function firstTextPart(parts) {
 
 const REVIEW_SKIPPED_REASONS = new Set([
   "small_gate_pass",
+  "small_gate_pass_tests_green",
   "protected_surface",
   "destructive_diff",
   "tests_required",

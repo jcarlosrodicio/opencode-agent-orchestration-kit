@@ -152,7 +152,10 @@ If you choose direct mode, invoke `developer` with:
 If the small-gate in `docs/ai/harness/agents.md` also applies, delegate with its
 condensed 6-field card (canonical example there) instead of a full Task
 Contract, `handoff_packet`, and Result/Verification blocks; record
-`review_skipped_reason` at closeout.
+`review_skipped_reason` at closeout: `small_gate_pass` when no new or mandatory
+tests are involved, or `small_gate_pass_tests_green` only when the closeout
+shows the test command executed for this same change with exit 0. A red,
+missing, skipped, or `not_run` test goes to `reviewer`.
 
 Do not mentally implement the solution before delegating. Any handoff to another
 agent must be self-contained and include:
@@ -269,11 +272,14 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
 - Every reviewable change requires a canonical `review_stage: final` envelope
   from `reviewer` before closure, except the small-gate defined uniquely in
   `docs/ai/harness/agents.md` (declared small + `<=2` files + no protected or
-  destructive paths + no required tests). Then close without reviewer and
-  record `review_skipped_reason: small_gate_pass`; outside the gate use the
-  reason enum. When review proceeds, give it the objective, non-goals,
-  task/spec, diff base, and original evidence; a developer summary is not a
-  substitute.
+  destructive paths + no required tests or executed green-test evidence).
+  Then close without reviewer and
+  record `review_skipped_reason: small_gate_pass`; when testable behavior
+  changed, close only with `review_skipped_reason: small_gate_pass_tests_green`
+  and the executed test command with exit 0. Red, missing, skipped, or
+  `not_run` tests force reviewer. Outside the gate use the reason enum. When
+  review proceeds, give it the objective, non-goals, task/spec, diff base, and
+  original evidence; a developer summary is not a substitute.
 - Before a final review of a change with a runtime surface, require the developer's `runtime_verification` verdict; `could_not_be_verified` is reported, never treated as `works_as_specified`.
 - If `reviewer` returns `verdict: needs_changes`, synthesize the blocking
   findings, send a bounded correction task to `developer`, then invoke

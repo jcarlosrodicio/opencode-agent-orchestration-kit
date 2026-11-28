@@ -688,6 +688,14 @@ test("phase-0 telemetry captures enum-valid review_skipped_reason and rejects un
 
     run("sqlite3", [
       dbPath,
+      `update part set data = json_object('type','text','text','Closed with review skipped and green tests. review_skipped_reason: small_gate_pass_tests_green')
+       where id = 'prt_assistant_root_1';`,
+    ]);
+    const testedTree = await collectExecutionTreeByRoot(dbPath, "ses_root_1");
+    assert.equal(testedTree.telemetry.review_skipped_reason, "small_gate_pass_tests_green");
+
+    run("sqlite3", [
+      dbPath,
       `update part set data = json_object('type','text','text','review_skipped_reason: because_i_said_so')
        where id = 'prt_assistant_root_1';`,
     ]);
