@@ -1,14 +1,15 @@
 // Runtime-neutral Open Design tool definitions. OpenCode 1 wraps them in
 // tools/open_design.ts; OpenCode 2 registers them from runtime/v2/open-design.ts.
 import { requestJson, streamOpenDesignChat } from "./open-design-http.mjs";
+import { resolveAllowedBaseUrl } from "./open-design-url-policy.mjs";
 
 function runtime() {
   return globalThis;
 }
 
-function getEnv(name) {
+function environment() {
   const g = runtime();
-  return g.process?.env?.[name] ?? g.Bun?.env?.[name];
+  return g.process?.env ?? g.Bun?.env ?? {};
 }
 
 function randomId(length = 8) {
@@ -28,18 +29,8 @@ function randomId(length = 8) {
     .slice(0, length);
 }
 
-function baseUrl(input) {
-  const raw = input || getEnv("OPEN_DESIGN_URL");
-  if (!raw) {
-    throw new Error("OPEN_DESIGN_URL is not set. Example: export OPEN_DESIGN_URL='https://open-design.example.com'");
-  }
-
-  const url = raw.replace(/\/+$/, "");
-  if (/\/projects(?:\/|$)/.test(url)) {
-    throw new Error("OPEN_DESIGN_URL must be the Open Design base URL, not a project or file URL.");
-  }
-
-  return url;
+async function baseUrl(input) {
+  return resolveAllowedBaseUrl(input, environment());
 }
 
 function safeSlug(input) {
@@ -107,7 +98,7 @@ export const OPEN_DESIGN_TOOLS = Object.freeze([
     description: "Check whether the Open Design workbench is reachable.",
     args: { baseUrl: "optional" },
     async execute(args) {
-      const base = baseUrl(args.baseUrl);
+      const base = await baseUrl(args.baseUrl);
       const data = await requestJson(base, "/api/health");
       return JSON.stringify({ baseUrl: base, health: data }, null, 2);
     },
@@ -117,7 +108,7 @@ export const OPEN_DESIGN_TOOLS = Object.freeze([
     description: "List local agent CLIs detected by Open Design.",
     args: { baseUrl: "optional" },
     async execute(args) {
-      const base = baseUrl(args.baseUrl);
+      const base = await baseUrl(args.baseUrl);
       const data = await requestJson(base, "/api/agents");
       return JSON.stringify(data, null, 2);
     },
@@ -127,7 +118,7 @@ export const OPEN_DESIGN_TOOLS = Object.freeze([
     description: "List Open Design skills available in the workbench.",
     args: { baseUrl: "optional" },
     async execute(args) {
-      const base = baseUrl(args.baseUrl);
+      const base = await baseUrl(args.baseUrl);
       const data = await requestJson(base, "/api/skills");
       return JSON.stringify(data, null, 2);
     },
@@ -137,7 +128,7 @@ export const OPEN_DESIGN_TOOLS = Object.freeze([
     description: "List Open Design design systems available in the workbench.",
     args: { baseUrl: "optional" },
     async execute(args) {
-      const base = baseUrl(args.baseUrl);
+      const base = await baseUrl(args.baseUrl);
       const data = await requestJson(base, "/api/design-systems");
       return JSON.stringify(data, null, 2);
     },
@@ -155,7 +146,7 @@ export const OPEN_DESIGN_TOOLS = Object.freeze([
       fidelity: "optional",
     },
     async execute(args) {
-      const base = baseUrl(args.baseUrl);
+      const base = await baseUrl(args.baseUrl);
       const projectId = `${safeSlug(args.name)}-${randomId(8)}`;
       const body = {
         id: projectId,
@@ -188,7 +179,7 @@ export const OPEN_DESIGN_TOOLS = Object.freeze([
       fidelity: "optional",
     },
     async execute(args) {
-      const base = baseUrl(args.baseUrl);
+      const base = await baseUrl(args.baseUrl);
       const projectId = `${safeSlug(args.name)}-${randomId(8)}`;
 
       await requestJson(base, "/api/projects", {

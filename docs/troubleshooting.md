@@ -34,7 +34,18 @@ Verify `opencode/skills/open-design/SKILL.md` exists and `OPEN_DESIGN_URL` is se
 
 ## tool accepts invented URL
 
-It should not. `open_design.ts` must not expose URL arguments and must read only `OPEN_DESIGN_URL`.
+It should not by default. `open_design.ts` reads `OPEN_DESIGN_URL` and exposes an
+optional per-call `baseUrl` only for explicit overrides. A per-call value is
+rejected unless `OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` and its origin is listed
+in `OPEN_DESIGN_ALLOWED_BASE_URLS`.
+
+## Open Design redirects to a private address
+
+The HTTP client follows at most five redirects and revalidates every
+`Location`. Loopback, link-local, metadata, and private targets are rejected
+with a bounded diagnostic. If you run Open Design behind a proxy that redirects
+to another host, add that host to your own infrastructure instead of weakening
+the client policy.
 
 ## Plugin shows as failed on OpenCode 2
 

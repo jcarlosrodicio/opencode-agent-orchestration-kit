@@ -40,6 +40,13 @@ Invalid examples:
 - `https://open-design.example.com/projects/my-project`
 - `https://open-design.example.com/projects/my-project/files/index.html`
 
+`OPEN_DESIGN_URL` is trusted operator configuration. A per-call `baseUrl` is
+untrusted input: passing the configured value is accepted, and any other URL
+fails closed unless `OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` and its origin is
+listed in `OPEN_DESIGN_ALLOWED_BASE_URLS`. Loopback, link-local, metadata, and
+private address ranges are rejected for untrusted URLs and for redirect
+targets.
+
 Resolve the tool `baseUrl` from approved configuration or explicit user/lead-provided context before calling Open Design tools. Do not invent, guess, or hardcode a URL. If no approved `baseUrl` is available, stop and ask for the missing configuration/context instead of trying a fallback.
 
 ## PRODUCT.md and DESIGN.md

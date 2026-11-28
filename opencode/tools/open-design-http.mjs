@@ -1,3 +1,5 @@
+import { assertSafeRedirect, OPEN_DESIGN_URL_POLICY_LIMITS } from "./open-design-url-policy.mjs";
+
 const DEFAULT_LIMITS = Object.freeze({
   connectTimeoutMs: 5_000,
   totalTimeoutMs: 120_000,
@@ -123,6 +125,12 @@ function createBudget(limits) {
   };
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+function isRedirect(status) {
+  return REDIRECT_STATUSES.has(status);
+}
+
 async function fetchWithBudget(url, init, options) {
   const limits = resolveLimits(options);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -131,14 +139,50 @@ async function fetchWithBudget(url, init, options) {
   }
 
   const budget = createBudget(limits);
+  const maxRedirects = options.maxRedirects ?? OPEN_DESIGN_URL_POLICY_LIMITS.maxRedirects;
+  let currentUrl = url;
+  let currentInit = { ...init, redirect: "manual" };
+
   try {
-    const response = await Promise.race([
-      Promise.resolve().then(() => fetchImpl(url, { ...init, signal: budget.signal })),
-      budget.connectTimeout,
-      budget.totalTimeout,
-    ]);
-    budget.markHeadersReceived();
-    return { response, budget, limits };
+    for (let hop = 0; ; hop += 1) {
+      const response = await Promise.race([
+        Promise.resolve().then(() => fetchImpl(currentUrl, { ...currentInit, signal: budget.signal })),
+        budget.connectTimeout,
+        budget.totalTimeout,
+      ]);
+      budget.markHeadersReceived();
+
+      if (!isRedirect(response.status)) {
+        return { response, budget, limits };
+      }
+
+      const location = response.headers?.get?.("location");
+      await cancelResponseBody(response);
+      if (!location) {
+        throw new Error(`Open Design request failed (${response.status}): redirect without a Location header`);
+      }
+      if (hop >= maxRedirects) {
+        throw new Error(`Open Design request exceeded ${maxRedirects} redirects`);
+      }
+
+      const next = await assertSafeRedirect(currentUrl, location, { lookup: options.lookup });
+      const method = String(currentInit.method ?? "GET").toUpperCase();
+      const downgrade = response.status === 303
+        || ((response.status === 301 || response.status === 302) && method !== "GET" && method !== "HEAD");
+      currentInit = downgrade
+        ? { ...currentInit, method: "GET", body: undefined }
+        : { ...currentInit };
+      if (downgrade && currentInit.headers) {
+        const headers = { ...currentInit.headers };
+        for (const name of Object.keys(headers)) {
+          if (name.toLowerCase() === "content-type" || name.toLowerCase() === "content-length") {
+            delete headers[name];
+          }
+        }
+        currentInit.headers = headers;
+      }
+      currentUrl = next;
+    }
   } catch (error) {
     const failure = budget.errorOr(error);
     budget.dispose();

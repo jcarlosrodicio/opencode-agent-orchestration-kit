@@ -11,6 +11,11 @@ operational guidance.
 - The Docker default publishes Open Design on loopback only. LAN access is an
   explicit `lan` profile that requires `OD_LAN_TOKEN`, keeps the daemon on
   loopback inside the container, and never mounts `opencode-auth`.
+- Open Design base URLs from configuration are trusted; per-call `baseUrl`
+  values and HTTP redirects are treated as untrusted and validated against
+  loopback, link-local, metadata, and private address ranges. Per-call
+  overrides also require `OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` plus an origin
+  in `OPEN_DESIGN_ALLOWED_BASE_URLS`.
 - Prefer localhost, VPN, Tailscale, WireGuard, or authenticated HTTPS reverse proxy.
 - Review generated files before copying them into application code.
 - Keep shipped npm manifests together and use `npm ci --ignore-scripts` for

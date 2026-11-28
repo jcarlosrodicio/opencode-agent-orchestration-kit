@@ -729,6 +729,14 @@ A local URL on the same machine is also valid:
 export OPEN_DESIGN_URL="http://127.0.0.1:7456"
 ```
 
+`OPEN_DESIGN_URL` is trusted operator configuration. A per-call `baseUrl`
+argument is treated as untrusted input: passing the configured value is fine,
+but any other origin is rejected unless you explicitly opt in with
+`OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` and list that origin in
+`OPEN_DESIGN_ALLOWED_BASE_URLS`. Per-call URLs and HTTP redirects are checked
+against loopback, link-local, metadata, and private address ranges to reduce
+SSRF risk.
+
 Do not use a project page or file URL:
 
 ```bash

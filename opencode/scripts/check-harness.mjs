@@ -3020,25 +3020,57 @@ function checkRuntimePermissionPolicy() {
 function checkOpenDesignToolContract() {
   const rel = "tools/open_design.ts";
   const sharedRel = "tools/open-design-tools.mjs";
-  const surfaces = [rel, sharedRel, "runtime/v2/open-design.ts", "plugins/open-design.ts"];
+  const policyRel = "tools/open-design-url-policy.mjs";
+  const httpRel = "tools/open-design-http.mjs";
+  const surfaces = [
+    rel,
+    sharedRel,
+    policyRel,
+    httpRel,
+    "runtime/v2/open-design.ts",
+    "plugins/open-design.ts",
+  ];
   for (const surface of surfaces) {
     if (!exists(surface)) fail(`${surface}: missing Open Design tool`);
   }
   if (!surfaces.every(exists)) return;
 
   const shared = read(sharedRel);
-  for (const [label, present] of [
-    ["base URL environment", shared.includes("OPEN_DESIGN_URL")],
-    ["base URL argument", shared.includes('baseUrl: "optional"')],
-    ["trailing slash normalization", shared.includes('raw.replace(/\\/+$/, "")')],
-    ["project-path guard", shared.includes("projects(?:\\/|$)")],
+  const policy = read(policyRel);
+  const http = read(httpRel);
+  for (const [label, file, present] of [
+    ["base URL environment", policyRel, policy.includes("OPEN_DESIGN_URL")],
+    ["base URL argument", sharedRel, shared.includes('baseUrl: "optional"')],
+    ["base URL policy import", sharedRel, shared.includes('"./open-design-url-policy.mjs"')],
+    ["project-path guard", policyRel, /PROJECT_PATH\.test\(url\.pathname\)/.test(policy)],
+    [
+      "address denylist",
+      policyRel,
+      policy.includes("export function isDeniedAddress") && policy.includes("169.254.169.254"),
+    ],
+    [
+      "per-call override allowlist",
+      policyRel,
+      policy.includes("OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE")
+        && policy.includes("OPEN_DESIGN_ALLOWED_BASE_URLS"),
+    ],
+    ["manual redirect handling", httpRel, http.includes('redirect: "manual"')],
+    [
+      "redirect revalidation",
+      httpRel,
+      http.includes('"./open-design-url-policy.mjs"') && http.includes("assertSafeRedirect"),
+    ],
   ]) {
-    if (!present) fail(`${sharedRel}: missing Open Design ${label}`);
+    if (!present) fail(`${file}: missing Open Design ${label}`);
   }
 
-  const source = `${read(rel)}\n${shared}`;
+  const source = `${read(rel)}\n${shared}\n${policy}\n${http}`;
   if (/randomUUID|node:crypto/.test(source)) {
     fail(`${sharedRel}: Open Design tool must not depend on randomUUID or node:crypto`);
+  }
+  const rfc1918 = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b/;
+  if (rfc1918.test(shared) || rfc1918.test(http)) {
+    fail(`${sharedRel}: Open Design transport must not hardcode a private network address`);
   }
   const privateHostMarker = ["juancan", "as"].join("");
   const nasVendorMarker = ["syn", "ology"].join("");

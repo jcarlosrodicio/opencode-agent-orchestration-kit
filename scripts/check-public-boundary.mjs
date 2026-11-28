@@ -18,8 +18,11 @@ const REQUIRED_FILES = [
   "opencode/scripts/mission-runtime-observer.d.mts",
   "opencode/scripts/mission-status.mjs",
   "opencode/scripts/runtime-permission-policy.mjs",
+  "opencode/tools/open-design-url-policy.mjs",
+  "opencode/tools/open-design-url-policy.d.mts",
   "docker/open-design/auth-gateway.mjs",
   "scripts/check-open-design-compose.mjs",
+  "scripts/open-design-url-policy.test.mjs",
 ];
 
 // Keep these markers identical to the existing check.sh scan. They are built

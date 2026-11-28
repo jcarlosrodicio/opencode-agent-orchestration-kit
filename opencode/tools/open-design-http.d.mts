@@ -1,3 +1,5 @@
+import type { OpenDesignLookup } from "./open-design-url-policy.mjs"
+
 export type OpenDesignHttpOptions = {
   fetchImpl?: typeof fetch
   connectTimeoutMs?: number
@@ -8,6 +10,8 @@ export type OpenDesignHttpOptions = {
   maxOutputBytes?: number
   maxEvents?: number
   maxDiagnosticBytes?: number
+  maxRedirects?: number
+  lookup?: OpenDesignLookup | null
 }
 
 export const OPEN_DESIGN_HTTP_LIMITS: Readonly<{

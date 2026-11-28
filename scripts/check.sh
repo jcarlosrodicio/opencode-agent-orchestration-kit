@@ -79,9 +79,13 @@ opencode/tools/open_design.ts
 opencode/tools/open-design-http.mjs
 opencode/tools/open-design-tools.mjs
 opencode/tools/open-design-tools.d.mts
+opencode/tools/open-design-url-policy.mjs
+opencode/tools/open-design-url-policy.d.mts
 opencode/runtime/v2/open-design.ts
 opencode/plugins/open-design.ts
 scripts/open-design-tools.test.mjs
+scripts/open-design-http.test.mjs
+scripts/open-design-url-policy.test.mjs
 scripts/open-design-auth-gateway.test.mjs
 scripts/open-design-entrypoint.test.mjs
 scripts/check-open-design-compose.mjs
@@ -251,7 +255,7 @@ grep -q 'evaluator' opencode/commands/evolve.md
 grep -q 'debugger' opencode/commands/evolve.md
 grep -q 'evolver' opencode/commands/evolve.md
 
-grep -q 'OPEN_DESIGN_URL' opencode/tools/open-design-tools.mjs
+grep -q 'OPEN_DESIGN_URL' opencode/tools/open-design-url-policy.mjs
 grep -q 'baseUrl: "optional"' opencode/tools/open-design-tools.mjs
 ! grep -q 'randomUUID' opencode/tools/open-design-tools.mjs opencode/tools/open_design.ts
 ! grep -q 'from "node:crypto"' opencode/tools/open-design-tools.mjs opencode/tools/open_design.ts

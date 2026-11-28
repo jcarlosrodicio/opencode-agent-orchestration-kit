@@ -169,22 +169,25 @@ test("shell export guard OpenCode 2 adapter is required", () => {
   }
 });
 
-for (const [label, mutate, diagnostic] of [
+for (const [label, rel, mutate, diagnostic] of [
   [
     "missing the Open Design project URL guard",
+    "tools/open-design-url-policy.mjs",
     (source) => source.replace(
-      'if (/\\/projects(?:\\/|$)/.test(url)) {',
+      "if (PROJECT_PATH.test(url.pathname)) {",
       "if (false) {",
     ),
-    /tools\/open-design-tools\.mjs: missing Open Design project-path guard/,
+    /tools\/open-design-url-policy\.mjs: missing Open Design project-path guard/,
   ],
   [
     "using randomUUID",
+    "tools/open-design-tools.mjs",
     (source) => `${source}\nconst randomUUID = true\n`,
     /tools\/open-design-tools\.mjs: Open Design tool must not depend on randomUUID/,
   ],
   [
     "containing a private endpoint",
+    "tools/open-design-tools.mjs",
     (source) => `${source}\nconst endpoint = "https://private.synology.example"\n`,
     /tools\/open-design-tools\.mjs: Open Design tool contains a private endpoint or local path/,
   ],
@@ -192,7 +195,6 @@ for (const [label, mutate, diagnostic] of [
   test(`Open Design contract rejects ${label}`, () => {
     const cwd = makeFixture();
     try {
-      const rel = "tools/open-design-tools.mjs";
       const source = fs.readFileSync(path.join(cwd, rel), "utf8");
       write(rel, mutate(source), cwd);
 

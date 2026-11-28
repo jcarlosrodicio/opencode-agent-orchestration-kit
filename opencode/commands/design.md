@@ -24,4 +24,4 @@ Mandatory flow:
 11. Otherwise use `open_design_create_project` with the resolved `baseUrl` for an editable workbench project.
 12. Return project URL, prompt, decisions, assumptions, risks, visual acceptance criteria, and developer handoff.
 
-Never invent URLs or hardcode `baseUrl`; it must come from approved configuration/context.
+Never invent URLs or hardcode `baseUrl`; it must come from approved configuration/context, and a per-call override needs the operator's explicit opt-in.

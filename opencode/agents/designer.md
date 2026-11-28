@@ -78,7 +78,7 @@ Use Open Design through `OPEN_DESIGN_URL` and the provided tools only:
 9. Use `open_design_run_design` with the resolved `baseUrl` only when the user explicitly asks to generate files.
 10. Return the project URL.
 
-Never invent URLs or hardcode `baseUrl`. Never try localhost or guessed ports yourself.
+Never invent URLs or hardcode `baseUrl`. Never try localhost or guessed ports yourself. The value must be the configured `OPEN_DESIGN_URL`, or an origin the operator has explicitly allowlisted for per-call overrides.
 
 ## Handoff
 

@@ -15,6 +15,39 @@ Use the base URL:
 
 Do not use project or file URLs.
 
+## Base URL policy
+
+`OPEN_DESIGN_URL` is trusted operator configuration and is validated for
+structure only: `http` or `https`, no embedded credentials, no fragment, and no
+project or file path. Loopback and private deployments are legitimate when the
+operator configures them.
+
+A per-call `baseUrl` argument is model or user input, so it is fail-closed:
+
+- passing the same value as `OPEN_DESIGN_URL` is accepted;
+- any other value is rejected unless `OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` is set;
+- the requested origin must also appear in `OPEN_DESIGN_ALLOWED_BASE_URLS`
+  (comma-separated list of origins);
+- without those, the call fails before any network request.
+
+The policy module `opencode/tools/open-design-url-policy.mjs` also rejects
+loopback, link-local, cloud metadata, RFC1918, CGNAT, ULA, and IPv4-mapped
+addresses for untrusted URLs, normalizes decimal, hexadecimal, octal, and
+trailing-dot host forms, and resolves hostnames through DNS before accepting
+them. A name that cannot be resolved, or that resolves to a denied address,
+fails closed. A name that is not an IP and has no resolver also fails closed.
+
+HTTP redirects are never followed blindly: `requestJson` and
+`streamOpenDesignChat` use `redirect: "manual"`, follow at most five hops,
+revalidate every `Location` with the same policy, and cancel the redirect body
+when a hop is rejected.
+
+Residual risk, accepted: validation resolves a name and the request later
+connects by hostname, so a DNS answer can change between the two steps
+(rebinding). Closing that gap needs a custom transport or dispatcher, which
+this kit deliberately avoids. Keep the allowlist narrow and use the
+authenticated LAN profile or a VPN for remote access.
+
 ## Deployment options
 
 - localhost

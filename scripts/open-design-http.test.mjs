@@ -209,3 +209,79 @@ test("streamOpenDesignChat cancels the reader on an agent error event", async ()
   );
   assert.equal(state.cancelled, true);
 });
+
+function redirectResponse(location, status = 302) {
+  const state = {};
+  const headers = location === undefined ? {} : { location };
+  const body = new ReadableStream({
+    pull() {
+      return new Promise(() => {});
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  const response = new Response(body, { status, headers });
+  return { response, state };
+}
+
+test("requestJson follows a same-origin redirect and requests manual redirects", async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push({ url: String(url), redirect: init?.redirect });
+    if (seen.length === 1) return redirectResponse("/api/agents").response;
+    return new Response(JSON.stringify({ agents: [] }), { status: 200 });
+  };
+
+  const data = await requestJson("https://open-design.example.com", "/api/health", {}, options(fetchImpl));
+  assert.deepEqual(data, { agents: [] });
+  assert.deepEqual(seen.map((entry) => entry.redirect), ["manual", "manual"]);
+  assert.equal(seen[1].url, "https://open-design.example.com/api/agents");
+});
+
+test("requestJson rejects a redirect to a metadata address and cancels its body", async () => {
+  const { response, state } = redirectResponse("http://169.254.169.254/latest/meta-data");
+  await assert.rejects(
+    requestJson("https://open-design.example.com", "/api/health", {}, options(async () => response)),
+    /disallowed/,
+  );
+  assert.equal(state.cancelled, true);
+});
+
+test("requestJson rejects a redirect to an RFC1918 address", async () => {
+  const { response } = redirectResponse("http://192.168.1.50:7456/api/agents");
+  await assert.rejects(
+    requestJson("https://open-design.example.com", "/api/health", {}, options(async () => response)),
+    /not allowed|disallowed/,
+  );
+});
+
+test("requestJson fails after more than five redirects", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return redirectResponse(`/hop-${calls}`).response;
+  };
+
+  await assert.rejects(
+    requestJson("https://open-design.example.com", "/api/health", {}, options(fetchImpl)),
+    /exceeded 5 redirects/,
+  );
+  assert.equal(calls, 6);
+});
+
+test("requestJson rejects a redirect without a Location header", async () => {
+  const { response } = redirectResponse(undefined, 302);
+  await assert.rejects(
+    requestJson("https://open-design.example.com", "/api/health", {}, options(async () => response)),
+    /redirect without a Location header/,
+  );
+});
+
+test("streamOpenDesignChat surfaces an unsafe redirect instead of following it", async () => {
+  const { response } = redirectResponse("http://[::ffff:127.0.0.1]/api/chat", 307);
+  await assert.rejects(
+    streamOpenDesignChat("https://open-design.example.com", { prompt: "x" }, options(async () => response)),
+    /not allowed|disallowed/,
+  );
+});
