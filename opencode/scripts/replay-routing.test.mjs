@@ -1151,7 +1151,7 @@ const verdictCases = [
     reasonCode: "unexpected-stop-condition",
     mutate(copy) {
       mutateFixture(copy, this.scenarioId, (fixture) => {
-        fixture.events.at(-1).condition = "clarification-required";
+        fixture.events.at(-1).condition = "blocked";
       });
     },
   },
@@ -1182,7 +1182,7 @@ test("multiple stops report the first wrong stop before an expected stop", () =>
       fixture.events.splice(expectedIndex, 0, {
         sequence: 0,
         type: "stop_observed",
-        condition: "clarification-required",
+        condition: "blocked",
       });
       resequence(fixture.events);
     });
@@ -1195,7 +1195,7 @@ test("multiple stops report the first wrong stop before an expected stop", () =>
     const stopAssertion = scenario.assertions.find(
       (assertion) => assertion.id === "stop-condition",
     );
-    assert.equal(scenario.observed_stop_condition, "clarification-required");
+    assert.equal(scenario.observed_stop_condition, "blocked");
     assert.equal(stopAssertion.status, "fail");
     assert.equal(stopAssertion.reason_code, "unexpected-stop-condition");
     assert.deepEqual(stopAssertion.evidence_sequences, [4]);
@@ -1208,7 +1208,7 @@ test("multiple stops report the first expected stop before a later wrong stop", 
       fixture.events.push({
         sequence: 0,
         type: "stop_observed",
-        condition: "clarification-required",
+        condition: "blocked",
       });
       resequence(fixture.events);
     });

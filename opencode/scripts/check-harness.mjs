@@ -1737,6 +1737,7 @@ function checkResultContractSurface() {
     "summary",
     "artifacts",
     "next_recommended",
+    "suggested_next_steps",
     "risks",
     "skill_resolution",
   ];
@@ -1748,6 +1749,25 @@ function checkResultContractSurface() {
   for (const token of ["commands_run", "results", "not_run", "evidence"]) {
     if (!docs.includes(token)) fail(`docs/ai/harness/agents.md: missing ${token}`);
   }
+  if (!docs.includes("blocking_questions")) {
+    fail("docs/ai/harness/agents.md: missing blocking_questions");
+  }
+  // The token is not enough: a blocked closeout must carry the question list.
+  const normalizedDocs = docs.replace(/\s+/g, " ");
+  if (!/status: blocked`[\s\S]{0,80}blocking_questions/.test(normalizedDocs)) {
+    fail(
+      "docs/ai/harness/agents.md: status: blocked must require blocking_questions",
+    );
+  }
+
+  const lead = read("agents/lead.md");
+  for (const token of ["suggested_next_steps", "blocking_questions"]) {
+    if (!lead.includes(token)) fail(`agents/lead.md: root closeout missing ${token}`);
+  }
+  const normalizedLead = lead.replace(/\s+/g, " ");
+  if (!/status: blocked`[\s\S]{0,80}blocking_questions/.test(normalizedLead)) {
+    fail("agents/lead.md: root closeout status: blocked must require blocking_questions");
+  }
 
   for (const rel of resultContractFiles) {
     const text = read(rel);
@@ -1757,6 +1777,9 @@ function checkResultContractSurface() {
     }
     for (const field of resultFields) {
       if (!text.includes(field)) fail(`${rel}: Result Contract missing ${field}`);
+    }
+    if (!text.includes("blocking_questions")) {
+      fail(`${rel}: Result Contract missing blocking_questions`);
     }
   }
 
@@ -1876,6 +1899,7 @@ function checkRouterScenarios() {
   const allowedStopConditions = new Set([
     "task-completed",
     "clarification-required",
+    "blocked",
     "plan-ready",
     "design-ready",
     "validation-blocked",

@@ -63,6 +63,7 @@ const sensitiveValuePatterns = [
 ];
 const humanRequiredStops = new Set([
   "clarification-required",
+  "blocked",
   "evidence-required",
   "resume-checkpoint",
 ]);

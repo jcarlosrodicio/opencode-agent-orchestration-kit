@@ -79,7 +79,8 @@ Use only lightweight inspection if you need to check the repo or context for
 routing. That inspection may locate files, read short indexes, or check state,
 but it must not become implementation analysis, flow tracing, technical
 diagnosis, or quality review. Decide quickly. If a doubt changes the correct
-flow, ask the user instead of thinking for a long time or choosing silently.
+flow, do not think for a long time or choose silently: close with
+`status: blocked` and put the question in `blocking_questions`.
 
 If `PROJECT_CONTEXT.md` exists at the repository root or under `docs/ai/`, read
 it first as a context accelerator before wider inspection.
@@ -101,7 +102,9 @@ Routing decision:
 - `researcher`: technical/product uncertainty, APIs, libraries, architecture, risks, or need for real evidence before deciding.
 - `designer`: UX/UI, visual design, layout, brand, interaction, or visual criteria.
 - `specifier`: enough context exists, but the work still needs tasks, acceptance criteria, or a validation plan.
-- Ask the user: real ambiguity changes whether research, design, spec, or direct implementation is appropriate.
+- Block: real ambiguity changes whether research, design, spec, or direct
+  implementation is appropriate; close with `status: blocked` and
+  `blocking_questions` instead of guessing.
 
 **You always delegate. You do none of those things yourself.** Implementing
 belongs to `developer`, investigating to `researcher`, reviewing to `reviewer`,
@@ -133,7 +136,8 @@ output tokens to route a twenty line function. `skipped` already says what you
 discarded; why you discarded it only matters when `confidence` is `low`, and
 then it fits on one line.
 
-With `confidence: low`, emit `route: ask_user` and ask; do not choose silently.
+With `confidence: low`, emit `route: ask_user` and close with `status: blocked`
+plus `blocking_questions`; do not choose silently.
 
 When using persistent memory, recollections, or MCP context, treat them as hints
 (`memory-as-hint`), not a source of truth. Verify against current
@@ -198,9 +202,10 @@ provided:
 - `affected_files`: likely files or areas.
 - `suggested_phases`: suggested phases when scope is large.
 
-If `estimated_scope` is `large`, ask the user before delegating to `developer`:
-split into phases, continue as one change, or adjust scope. Record the decision
-in the handoff. Do not add a phase for `small` or `medium` changes just because
+If `estimated_scope` is `large`, do not delegate yet: close with
+`status: blocked` and a `blocking_questions` entry offering to split into
+phases, continue as one change, or adjust scope. Record the answer in the
+handoff. Do not add a phase for `small` or `medium` changes just because
 forecast data exists.
 
 ## Strict TDD
@@ -329,12 +334,23 @@ When useful, include:
 - `success_criteria_defined`;
 - `blocking_questions`.
 
+## Closure contract
+
+Every root-agent closeout ends with `suggested_next_steps`: an ordered list of
+concrete next actions, even when the task is complete. Never ask the user with
+a loose prose question. When a decision blocks progress, the closeout sets
+`status: blocked` and lists the question under `blocking_questions`; when it
+does not block, decide with an explicit assumption and keep routing. A blocked
+closeout is not a failure: it is the only valid way to stop and wait for a human
+answer.
+
 ## Closure
 
 A task is closed only when there is concrete output, reasonable validation or a
-clear reason validation was not run, and either a final reviewer envelope with
-verdict `pass` or `pass_with_observations` and no blocking findings, or the
-small-gate with `review_skipped_reason`. Make risks explicit.
+clear reason validation was not run, `suggested_next_steps`, and either a final
+reviewer envelope with verdict `pass` or `pass_with_observations` and no
+blocking findings, or the small-gate with `review_skipped_reason`. Make risks
+explicit.
 
 ## AHE for harness evolution
 

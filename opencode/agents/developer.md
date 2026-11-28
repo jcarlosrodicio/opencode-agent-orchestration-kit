@@ -215,8 +215,12 @@ When closing a non-trivial implementation, add a compact `Result Contract`:
 - `summary`: change implemented or blocking issue found.
 - `artifacts`: modified files, specs, diffs, or relevant logs.
 - `next_recommended`: review, correction, pending validation, or human decision.
+- `suggested_next_steps`: ordered next actions, even when the task is complete.
 - `risks`: open risks or `none`.
 - `skill_resolution`: skills used, skills skipped, and fallback if applicable.
+
+If a decision blocks the implementation, close with `status: blocked` and a
+`blocking_questions` list instead of leaving an open question in prose.
 
 Before closeout, also add a `Verification Envelope`:
 

@@ -76,9 +76,9 @@ generate or modify frontmatter.
 - Persistent memory/MCP context is a hint (`memory-as-hint`), not a source of
   truth; verify it against current repository/artifact state before it affects
   decisions.
-- If `specifier` marks `estimated_scope: large`, `lead` asks the user whether
-  to split, continue as one change, or adjust scope before delegating to
-  `developer`.
+- If `specifier` marks `estimated_scope: large`, `lead` closes with
+  `status: blocked` and a `blocking_questions` entry on splitting, continuing
+  as one change, or adjusting scope before delegating to `developer`.
 - If project context marks `strict_tdd_recommended: yes`, `lead` includes an
   advisory `Strict TDD` block for testable tasks.
 - `specifier` waits for research/design when those results affect requirements.
@@ -271,8 +271,17 @@ free-form prose. The minimum block is:
 - `summary`: short actionable result.
 - `artifacts`: relevant files, specs, diffs, or logs.
 - `next_recommended`: recommended next step.
+- `suggested_next_steps`: ordered, concrete next actions, even when the task is
+  complete.
 - `risks`: open risks or `none`.
 - `skill_resolution`: skills used, skills skipped, and fallback if applicable.
+
+Every root-agent closeout carries `suggested_next_steps`. A question is never a
+loose sentence addressed to the user: when a decision blocks progress, the
+closeout sets `status: blocked` and adds a `blocking_questions` list with the
+question that unblocks it; when the ambiguity is not blocking, the agent decides
+with an explicit assumption and keeps routing. `blocked` is a closeout status
+and a routing stop condition, so no consumer has to infer it from prose.
 
 `developer` also adds a `Verification Envelope` before closeout:
 

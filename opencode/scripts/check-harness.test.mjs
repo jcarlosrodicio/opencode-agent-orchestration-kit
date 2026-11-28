@@ -1315,6 +1315,78 @@ test("harness rejects developer prompt missing Verification Envelope", () => {
   }
 });
 
+test("harness rejects phase prompts missing suggested next steps", async (t) => {
+  for (const rel of ["agents/specifier.md", "agents/developer.md", "agents/reviewer.md"]) {
+    await t.test(rel, () => {
+      const cwd = makeFixture();
+      try {
+        const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+        assert.ok(source.includes("suggested_next_steps"), `${rel} lost its canonical field`);
+        write(rel, source.replaceAll("suggested_next_steps", "next_recommended"), cwd);
+
+        const result = runHarness(cwd);
+        assert.notEqual(
+          result.status,
+          0,
+          `checker accepted ${rel} without suggested_next_steps`,
+        );
+        assert.match(result.stderr, /missing suggested_next_steps/);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects a blocked closeout without blocking questions", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/agents.md";
+    const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(docs.includes("blocking_questions"), "canonical docs lost blocking_questions");
+    write(rel, docs.replaceAll("blocking_questions", "pending_notes"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a blocked closeout without questions");
+    assert.match(result.stderr, /docs\/ai\/harness\/agents\.md: missing blocking_questions/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a lead root closeout without suggested next steps", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/lead.md";
+    const lead = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(lead.includes("suggested_next_steps"), "canonical lead lost suggested_next_steps");
+    write(rel, lead.replaceAll("suggested_next_steps", "next_recommended"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a lead root closeout without next steps");
+    assert.match(result.stderr, /agents\/lead\.md: root closeout missing suggested_next_steps/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness accepts a blocked stop condition in the router corpus", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/evolution/benchmarks/router-scenarios.jsonl";
+    const corpus = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(
+      corpus.includes('"expected_stop_condition":"blocked"'),
+      "canonical corpus lost the blocked ambiguity scenario",
+    );
+
+    const result = runHarness(cwd);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("harness rejects plan command without clarifications and acceptance checklist", () => {
   const cwd = makeFixture();
   try {

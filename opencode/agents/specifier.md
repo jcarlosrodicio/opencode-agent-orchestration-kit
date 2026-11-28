@@ -113,8 +113,12 @@ When closing a non-trivial spec, add a compact `Result Contract`:
 - `summary`: spec/tasks created or blocking issue found.
 - `artifacts`: relevant specs, tasks, files, or notes.
 - `next_recommended`: next agent or human decision.
+- `suggested_next_steps`: ordered next actions, even when the spec is complete.
 - `risks`: open risks or `none`.
 - `skill_resolution`: skills used, skills skipped, and fallback if applicable.
+
+If a critical decision blocks the spec, close with `status: blocked` and a
+`blocking_questions` list instead of leaving an open question in prose.
 
 ## Markers
 

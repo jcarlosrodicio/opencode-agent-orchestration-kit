@@ -23,7 +23,9 @@ Criteria:
 - If enough context exists but tasks, criteria, or a plan are missing, delegate to `specifier`.
 - If there is a diff, implementation, or reviewable plan, delegate review to
   `reviewer` instead of reviewing it as `lead`.
-- If ambiguity changes the correct flow, ask the user before delegating.
+- If ambiguity changes the correct flow, do not delegate yet: close with
+  `status: blocked` and the question under `blocking_questions` (`ask_user`
+  route).
 
 ### Declarative routing
 
@@ -81,9 +83,10 @@ Criteria:
 - `designer` and `researcher` may run in parallel only if their results are
   independent.
 - `developer` does not act without acceptance criteria.
-- If `specifier` marks `estimated_scope: large`, `lead` asks the user whether to
-  split, continue as one change, or adjust scope before delegating to
-  `developer`, and persists the approval in a durable `handoff_packet`
+- If `specifier` marks `estimated_scope: large`, `lead` closes with
+  `status: blocked` and a `blocking_questions` entry on splitting, continuing
+  as one change, or adjusting scope before delegating to `developer`, and
+  persists the approval in a durable `handoff_packet`
   (`.opencode/handoffs/<slug>.md` with `approval_status`) so the approval state
   survives session restarts.
 - `reviewer` does not act without a reviewable diff.
@@ -229,8 +232,8 @@ General retry policy per agent. The limits are contractual: the LLM (scheduler)
 must respect them; there is no automatic temporal backoff (no runtime).
 
 - **`developer`**: maximum 2 attempts per delegated task. If validation fails
-  twice, `lead` escalates to `reviewer` or asks the user instead of retrying
-  indefinitely.
+  twice, `lead` escalates to `reviewer` or closes with `status: blocked` and
+  `blocking_questions` instead of retrying indefinitely.
 - **`reviewer`**: maximum 2 rounds (generalizes the "1 pass" of `/plan`).
   After the second round, `lead` delivers the state with risks or declares it
   blocked.
