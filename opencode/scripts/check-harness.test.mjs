@@ -1455,7 +1455,57 @@ test("harness rejects a routing table without the ask_user route token", () => {
 
     const result = runHarness(cwd);
     assert.notEqual(result.status, 0, "checker accepted a routing table without the route token");
-    assert.match(result.stderr, /missing declarative routing token ask_user/);
+    assert.match(result.stderr, /ambiguity row must target ask_user/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a stale ask-the-user cell while the route token survives", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/commands.md";
+    const commands = fs.readFileSync(path.join(cwd, rel), "utf8");
+    const canonicalRow =
+      "| ambiguity that changes the correct flow | blocked closeout (`ask_user` route) |";
+    assert.ok(commands.includes(canonicalRow), "canonical table row changed");
+    write(
+      rel,
+      commands.replace(
+        canonicalRow,
+        "| ambiguity that changes the correct flow | ask the user |",
+      ),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a stale ambiguity row");
+    assert.match(result.stderr, /ambiguity row must target ask_user, found ask the user/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects the old prose question next to the blocked closeout", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/commands.md";
+    const commands = fs.readFileSync(path.join(cwd, rel), "utf8");
+    const canonicalRow =
+      "| ambiguity that changes the correct flow | blocked closeout (`ask_user` route) |";
+    assert.ok(commands.includes(canonicalRow), "canonical table row changed");
+    write(
+      rel,
+      commands.replace(
+        canonicalRow,
+        "| ambiguity that changes the correct flow | blocked closeout (`ask_user` route), or ask the user |",
+      ),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted the old prose question");
+    assert.match(result.stderr, /closeout must not ask in prose \(forbidden: ask the user\)/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -2335,8 +2385,7 @@ test("harness rejects commands.md without declarative routing table", () => {
     write(
       "docs/ai/harness/commands.md",
       fs.readFileSync(path.join(cwd, "docs/ai/harness/commands.md"), "utf8")
-        .replace(/Declarative routing/g, "Implicit routing")
-        .replace(/ask the user/g, "consult the user"),
+        .replace(/Declarative routing/g, "Implicit routing"),
       cwd,
     );
 

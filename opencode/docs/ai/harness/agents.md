@@ -193,7 +193,7 @@ when the change is not trivial. The minimum block is:
 - `open_questions`: open questions or `none`.
 - `accepted_tradeoffs`: accepted tradeoffs or `none`.
 - `validation`: commands, tests, or evidence.
-- `ask_abort_triggers`: conditions for asking, blocking, or returning work.
+- `ask_abort_triggers`: conditions for closing blocked or returning work without completion.
 
 ### Condensed card for small scope
 

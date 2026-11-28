@@ -74,7 +74,7 @@ STACK DETECTED:
 → Fetching official docs for the relevant patterns.
 ```
 
-If versions are missing or ambiguous, **ask the user**. Don't guess — the version determines which patterns are correct.
+If versions are missing or ambiguous, close with `status: blocked` and record the version question under `blocking_questions`. Don't guess — the version determines which patterns are correct.
 
 ### Step 2: Fetch Official Documentation
 

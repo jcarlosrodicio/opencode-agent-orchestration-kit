@@ -100,7 +100,7 @@ Every spec or handoff to `developer` or `reviewer` must include a compact
 - `open_questions`: open questions or `none`.
 - `accepted_tradeoffs`: accepted tradeoffs or `none`.
 - `validation`: expected commands, tests, or evidence.
-- `ask_abort_triggers`: conditions that require asking or stopping.
+- `ask_abort_triggers`: conditions for closing blocked or stopping the task.
 
 For long or multi-agent work, add a `handoff_packet` with current objective,
 decisions made, files read/touched, validation state, blockers, and next action.

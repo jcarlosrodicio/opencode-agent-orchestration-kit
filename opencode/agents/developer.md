@@ -195,7 +195,7 @@ Required fields:
 - `open_questions`: open questions or `none`.
 - `accepted_tradeoffs`: accepted tradeoffs or `none`.
 - `validation`: reasonable minimum verification.
-- `ask_abort_triggers`: when to ask, abort, or return to lead.
+- `ask_abort_triggers`: conditions for closing blocked or returning the task to lead.
 
 For long or multi-agent tasks, keep a short `handoff_packet` with current
 objective, decisions made, files read/touched, validation state, blockers, and

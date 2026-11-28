@@ -15,7 +15,8 @@ Mandatory flow:
 2. If either is missing, load `impeccable` and create or propose the missing document(s).
 3. Load `open-design`.
 4. Resolve `baseUrl` from approved safe configuration or explicit user/lead context.
-5. If `baseUrl` is missing, stop and ask; do not guess or hardcode URLs.
+5. If `baseUrl` is missing, close with `status: blocked` and put the missing
+   `baseUrl` question in `blocking_questions`; do not guess or hardcode URLs.
 6. Check `open_design_health` with the resolved `baseUrl`.
 7. Check `open_design_list_agents` with the resolved `baseUrl`.
 8. Choose the best Open Design `skillId`.

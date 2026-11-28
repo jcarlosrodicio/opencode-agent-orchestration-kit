@@ -2932,16 +2932,33 @@ function checkRoutingDeclarativoContract() {
     "ask-user",
   ];
   for (const target of routingTargets) {
-    if (target === "ask-user") {
-      // The table names the route, not a prose question: `ask_user` and
-      // `ask-user` are both accepted spellings of the same routing target.
-      if (!/`?ask[-_]user`?/i.test(freeSection)) {
-        fail("docs/ai/harness/commands.md: missing declarative routing token ask_user");
-      }
-      continue;
-    }
+    if (target === "ask-user") continue;
     if (!freeSection.includes(`\`${target}\``)) {
       fail(`docs/ai/harness/commands.md: missing declarative routing token \`${target}\``);
+    }
+  }
+
+  // The ambiguity row names the route in its target cell. Checking the whole
+  // section is not enough: a stale "ask the user" cell next to a fresh route
+  // mention elsewhere would pass. `ask_user` and `ask-user` are both accepted
+  // spellings of the same routing target.
+  const routingTable = freeSection.split("### Declarative routing")[1] ?? "";
+  const ambiguityRow = routingTable
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => /^\|/.test(line) && /ambiguity|correct\s+flow/i.test(line));
+  if (ambiguityRow === undefined) {
+    fail("docs/ai/harness/commands.md: missing ambiguity row in the declarative routing table");
+  } else {
+    const targetCell = ambiguityRow
+      .split("|")
+      .map((cell) => cell.trim())
+      .filter((cell) => cell.length > 0)
+      .at(-1);
+    if (!/`?ask[-_]user`?/i.test(targetCell ?? "")) {
+      fail(
+        `docs/ai/harness/commands.md: ambiguity row must target ask_user, found ${targetCell}`,
+      );
     }
   }
 
@@ -2952,6 +2969,41 @@ function checkRoutingDeclarativoContract() {
   const featureCommand = read("commands/feature.md");
   if (!featureCommand.includes("Declarative routing")) {
     fail("commands/feature.md: missing declarative routing token Declarative routing");
+  }
+}
+
+/**
+ * Validate the blocked-closeout language. A closeout surface must carry
+ * `status: blocked` + `blocking_questions` and must not keep asking in prose:
+ * a stale "ask the user", "stop and ask", or "numbered list of questions"
+ * contradicts the contract even when the new closeout is also present.
+ */
+function checkBlockedCloseoutLanguage() {
+  const closeoutSurfaces = [
+    "agents/lead.md",
+    "agents/developer.md",
+    "agents/specifier.md",
+    "agents/designer.md",
+    "commands/design.md",
+    "docs/ai/harness/commands.md",
+    "commands/autonomous.md",
+  ];
+  const forbiddenPhrases = [
+    "ask the user",
+    "asks the user",
+    "numbered list of questions",
+    "stop and ask",
+  ];
+  for (const rel of closeoutSurfaces) {
+    const text = read(rel).replace(/\s+/g, " ").toLowerCase();
+    for (const phrase of forbiddenPhrases) {
+      if (text.includes(phrase)) {
+        fail(`${rel}: closeout must not ask in prose (forbidden: ${phrase})`);
+      }
+    }
+    if (!text.includes("status: blocked") || !text.includes("blocking_questions")) {
+      fail(`${rel}: closeout must carry status: blocked and blocking_questions`);
+    }
   }
 }
 
@@ -3334,6 +3386,7 @@ checkPreflightAuditContract();
 checkOrchestratedReviewContract();
 checkHitlDurableContract();
 checkRoutingDeclarativoContract();
+checkBlockedCloseoutLanguage();
 checkRetryPoliciesContract();
 checkShellExportGuardContract();
 checkRuntimePermissionPolicy();
