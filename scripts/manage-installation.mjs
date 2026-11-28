@@ -1588,26 +1588,39 @@ export function createInstallationManager(options) {
           : "the OpenCode runtime is not established",
       );
     }
-    const candidates = new Set();
+    const referenced = new Set();
     const configProblems = [];
     for (const configFile of ["opencode.json", "tui.json", "cli.json"]) {
       let config;
       try {
         config = readTargetJson(targetRoot, configFile);
-      } catch {
+      } catch (error) {
+        // Only unreadable or invalid JSON degrades to a finding; structural and
+        // unsafe states keep the documented exit 2.
+        if (!/ is invalid JSON$/.test(String(error?.message ?? ""))) throw error;
         configProblems.push(configFile);
         continue;
       }
-      if (!Array.isArray(config?.plugin)) continue;
-      for (const reference of config.plugin) {
-        if (typeof reference !== "string" || !reference.startsWith("./")) continue;
-        try {
-          candidates.add(normalizeManagedPath(reference.slice(2)));
-        } catch {
-          // Unsafe references are already actionable in optional-plugins.
+      // `plugins` is the native OpenCode 2 key; `plugin` remains valid and is
+      // deprecated. An entry is a string or a `[reference, options]` tuple.
+      for (const key of ["plugin", "plugins"]) {
+        if (!Array.isArray(config?.[key])) continue;
+        for (const entry of config[key]) {
+          const reference = typeof entry === "string"
+            ? entry
+            : Array.isArray(entry) && typeof entry[0] === "string"
+              ? entry[0]
+              : null;
+          if (reference === null || !reference.startsWith("./")) continue;
+          try {
+            referenced.add(normalizeManagedPath(reference.slice(2)));
+          } catch {
+            // Unsafe references are already actionable in optional-plugins.
+          }
         }
       }
     }
+    const scanned = new Set();
     const walk = (directory, nested) => {
       let names;
       try {
@@ -1630,22 +1643,32 @@ export function createInstallationManager(options) {
         // A plugin directory is one plugin whose entry is server.* or index.*;
         // its other files are support files for that entry.
         if (nested && !PLUGIN_ENTRY_NAMES.has(path.basename(name, extension))) continue;
-        candidates.add(relative);
+        scanned.add(relative);
       }
     };
     walk("plugins", false);
-    if (candidates.size === 0 && configProblems.length === 0) {
+    if (referenced.size === 0 && scanned.size === 0 && configProblems.length === 0) {
       return doctorCheck("plugin-entries", "not-applicable", "no plugin entry files are installed");
     }
     const absent = [];
     const incomplete = [];
+    const directories = [];
     const unreadable = [];
     let inspected = 0;
-    for (const relative of [...candidates].sort()) {
+    for (const relative of [...new Set([...referenced, ...scanned])].sort()) {
       let text;
       try {
-        if (inspectTargetPath(targetRoot, relative, fsOps).kind !== "file") {
+        const state = inspectTargetPath(targetRoot, relative, fsOps);
+        if (state.kind === "absent") {
           absent.push(relative);
+          continue;
+        }
+        if (state.kind === "directory") {
+          // A covered directory is already checked through its scanned entry;
+          // an unsearched directory cannot be verified as an entry file.
+          if (![...scanned].some((candidate) => candidate.startsWith(`${relative}/`))) {
+            directories.push(relative);
+          }
           continue;
         }
         text = fsOps.readFileSync(path.join(targetRoot, relative), "utf8");
@@ -1674,15 +1697,19 @@ export function createInstallationManager(options) {
         `review ${unreadable[0]}`,
       );
     }
-    if (absent.length > 0 || incomplete.length > 0) {
-      const attention = absent.length + incomplete.length;
+    const faults = [
+      ...absent.map((relative) => `restore ${relative}`),
+      ...directories.map((relative) => `point ${relative} at a plugin entry file`),
+      ...incomplete.map((relative) => `add setup or server to ${relative}`),
+    ];
+    if (faults.length > 0) {
       return doctorCheck(
         "plugin-entries",
         "action-required",
-        attention === 1
+        faults.length === 1
           ? "1 plugin entry requires attention"
-          : `${attention} plugin entries require attention`,
-        absent.length > 0 ? `restore ${absent[0]}` : `add setup or server to ${incomplete[0]}`,
+          : `${faults.length} plugin entries require attention`,
+        faults[0],
       );
     }
     return doctorCheck(
