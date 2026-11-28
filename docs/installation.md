@@ -151,17 +151,20 @@ summary. Check statuses are `pass`, `info`, `action-required`, or
 `legacy-residue`.
 
 `plugin-entries` is `not-applicable` outside OpenCode 2. On OpenCode 2 it
-inspects, without executing them, the local `./...` plugin references from the
-`plugin` and `plugins` keys of `opencode.json`, `tui.json` and `cli.json`, and
-the `plugins/` entry files that OpenCode 2 will load. A reference is a string or
-a `[reference, options]` tuple. The check reports a file whose default export
-has neither `setup` nor `server`, a missing reference, or a directory that is
-not a scanned plugin entry, as `action-required`. Findings name the entry's
+inspects, without executing them, the local `./...` plugin references from
+`opencode.json`, `tui.json` and `cli.json`, and the `plugins/` entry files that
+OpenCode 2 will load. The legacy `plugin` key holds reference strings only; the
+native OpenCode 2 `plugins` key holds reference strings or
+`[reference, options]` tuples. The check reports a file whose default export has
+neither `setup` nor `server`, a missing reference, or a directory that is not a
+scanned plugin entry, as `action-required`. Findings name the entry's
 repository-relative path, never an absolute path or its contents.
 
-An unreadable or invalid-JSON configuration file is an actionable finding
-(exit `1`); unsafe structural state such as a symlinked `cli.json` keeps the
-documented exit `2`.
+Exit codes follow the same split as the rest of this section. An invalid-JSON
+`cli.json` becomes an actionable finding and the report still renders with exit
+`1`. An invalid `opencode.json` or `tui.json`, a tuple under the legacy `plugin`
+key, and filesystem errors (permission denied, symlink, non-regular file) for
+any of these files stop the analysis with exit `2` and no report.
 
 External pinned plugins are reported as `info` when they cannot be verified
 offline; missing local plugin files are actionable. Ordinary doctor does not

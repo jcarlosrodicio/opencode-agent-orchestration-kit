@@ -99,6 +99,19 @@ function pluginEntryExposesRuntime(text) {
   return object !== null && PLUGIN_ENTRY_RUNTIME_EXPORT.test(object);
 }
 
+// Keep filesystem failures actionable without echoing absolute paths: the
+// plugin entry check names the configuration file relative to the target.
+function pluginConfigReadError(relative, error) {
+  if (error?.code === "INVALID_INVOCATION") return error;
+  const reason = {
+    EACCES: "permission denied",
+    EPERM: "permission denied",
+    ENOENT: "missing",
+    EISDIR: "not a regular file",
+  }[error?.code] ?? "unreadable";
+  return invalid(`${relative} cannot be read: ${reason}`);
+}
+
 function renderDoctorReport(report) {
   const actions = {
     "not-installed": "run install --dry-run",
@@ -1532,12 +1545,29 @@ export function createInstallationManager(options) {
         "set default_agent to an installed regular agent file",
       );
     const references = [];
-    for (const value of [config.plugin, tui?.plugin]) {
+    // The legacy `plugin` key holds strings only; the native OpenCode 2
+    // `plugins` key also accepts `[reference, options]` tuples.
+    for (const [key, value, allowsTuples] of [
+      ["plugin", config.plugin, false],
+      ["plugins", config.plugins, true],
+      ["plugin", tui?.plugin, false],
+      ["plugins", tui?.plugins, true],
+    ]) {
       if (value === undefined) continue;
-      if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string" || entry.length === 0)) {
-        throw invalid("plugin configuration must be an array of non-empty strings");
+      if (!Array.isArray(value)) throw invalid(`${key} configuration must be an array`);
+      for (const entry of value) {
+        if (typeof entry === "string" && entry.length > 0) {
+          references.push(entry);
+          continue;
+        }
+        if (allowsTuples && Array.isArray(entry) && typeof entry[0] === "string" && entry[0].length > 0) {
+          references.push(entry[0]);
+          continue;
+        }
+        throw invalid(allowsTuples
+          ? "plugins configuration must use non-empty reference strings or [reference, options] tuples"
+          : "plugin configuration must be an array of non-empty reference strings");
       }
-      references.push(...value);
     }
     if (references.length === 0) {
       return {
@@ -1595,20 +1625,22 @@ export function createInstallationManager(options) {
       try {
         config = readTargetJson(targetRoot, configFile);
       } catch (error) {
-        // Only unreadable or invalid JSON degrades to a finding; structural and
-        // unsafe states keep the documented exit 2.
-        if (!/ is invalid JSON$/.test(String(error?.message ?? ""))) throw error;
-        configProblems.push(configFile);
-        continue;
+        // Only invalid JSON degrades to a finding; structural and filesystem
+        // failures keep exit 2 with a relative-path message.
+        if (/ is invalid JSON$/.test(String(error?.message ?? ""))) {
+          configProblems.push(configFile);
+          continue;
+        }
+        throw pluginConfigReadError(configFile, error);
       }
-      // `plugins` is the native OpenCode 2 key; `plugin` remains valid and is
-      // deprecated. An entry is a string or a `[reference, options]` tuple.
-      for (const key of ["plugin", "plugins"]) {
+      // `plugins` is the native OpenCode 2 key and accepts tuples; the legacy
+      // `plugin` key holds reference strings only.
+      for (const [key, allowsTuples] of [["plugin", false], ["plugins", true]]) {
         if (!Array.isArray(config?.[key])) continue;
         for (const entry of config[key]) {
           const reference = typeof entry === "string"
             ? entry
-            : Array.isArray(entry) && typeof entry[0] === "string"
+            : allowsTuples && Array.isArray(entry) && typeof entry[0] === "string"
               ? entry[0]
               : null;
           if (reference === null || !reference.startsWith("./")) continue;

@@ -647,6 +647,98 @@ test("[D027] doctor diagnostic plugin-entries keeps an unsafe cli.json at exit 2
   assert.ok(result.error);
 });
 
+test("[D028] doctor diagnostic plugin-entries keeps invalid opencode.json and tui.json at exit 2", async (t) => {
+  for (const configFile of ["opencode.json", "tui.json"]) {
+    await t.test(configFile, async (child) => {
+      const fixture = await installedDoctorFixture(child);
+      put(fixture.targetRoot, configFile, "{bad\n");
+      const result = await fixture.manager.run("doctor", { targetRoot: fixture.targetRoot });
+      assert.equal(result.exitCode, 2);
+      assert.ok(result.error);
+      assert.equal(result.report?.checks ?? undefined, undefined);
+    });
+  }
+});
+
+test("[D029] doctor diagnostic optional-plugins accepts native plugin tuples but not legacy ones", async (t) => {
+  const accepted = await installedDoctorFixture(t);
+  put(accepted.targetRoot, "opencode.json", `${JSON.stringify({
+    default_agent: "lead",
+    plugins: [["./plugins/token-tree-usage.tsx", {}]],
+  })}\n`);
+  const acceptedResult = await accepted.manager.run("doctor", { targetRoot: accepted.targetRoot });
+  assert.equal(acceptedResult.report.checks.find((entry) => entry.id === "optional-plugins").status, "pass");
+
+  for (const configFile of ["opencode.json", "tui.json"]) {
+    await t.test(configFile, async (child) => {
+      const fixture = await installedDoctorFixture(child);
+      if (configFile === "opencode.json") {
+        put(fixture.targetRoot, configFile, `${JSON.stringify({
+          default_agent: "lead",
+          plugin: [["./plugins/token-tree-usage.tsx", {}]],
+        })}\n`);
+      } else {
+        put(fixture.targetRoot, configFile, `${JSON.stringify({
+          plugin: [["./plugins/token-tree-usage.tsx", {}]],
+        })}\n`);
+      }
+      const result = await fixture.manager.run("doctor", { targetRoot: fixture.targetRoot });
+      assert.equal(result.exitCode, 2);
+      assert.ok(result.error);
+    });
+  }
+});
+
+test("[D030] doctor diagnostic plugin-entries sanitizes filesystem errors", async (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("root bypasses file permission checks");
+    return;
+  }
+  const fixture = await installedDoctorFixture(t);
+  const cliPath = path.join(fixture.targetRoot, "cli.json");
+  put(fixture.targetRoot, "cli.json", "{}\n");
+  fs.chmodSync(cliPath, 0o000);
+  t.after(() => { try { fs.chmodSync(cliPath, 0o600); } catch { /* fixture cleanup */ } });
+
+  const stdout = capture();
+  const stderr = capture();
+  const exitCode = await main(["doctor", "--target", fixture.targetRoot], {
+    sourceRoot: fixture.sourceRoot,
+    versionProvider: () => "1.0.27",
+    compatibilityProvider: () => doctorCompatibility(),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+    nodeVersionProvider: () => "v24.14.1",
+    stdout: stdout.stream,
+    stderr: stderr.stream,
+  });
+  assert.equal(exitCode, 2);
+  assert.match(stderr.read(), /cli\.json cannot be read: permission denied/);
+  assert.equal(stderr.read().includes(fixture.targetRoot), false);
+  assert.equal(stdout.read(), "");
+});
+
+test("[D031] doctor diagnostic optional-plugins pins native plugin references", async (t) => {
+  const unpinned = await installedDoctorFixture(t);
+  put(unpinned.targetRoot, "opencode.json", `${JSON.stringify({
+    default_agent: "lead",
+    plugins: ["pkg@git+https://github.com/example/x.git"],
+  })}\n`);
+  const unpinnedResult = await unpinned.manager.run("doctor", { targetRoot: unpinned.targetRoot });
+  assert.equal(unpinnedResult.report.checks.find((entry) => entry.id === "optional-plugins").status, "action-required");
+
+  const pinned = await installedDoctorFixture(t);
+  put(pinned.targetRoot, "opencode.json", `${JSON.stringify({
+    default_agent: "lead",
+    plugins: [`pkg@git+https://github.com/example/x.git#${"a".repeat(40)}`],
+  })}\n`);
+  const pinnedResult = await pinned.manager.run("doctor", { targetRoot: pinned.targetRoot });
+  assert.equal(pinnedResult.report.checks.find((entry) => entry.id === "optional-plugins").status, "info");
+  assert.equal(
+    pinnedResult.report.checks.some((entry) => entry.id === "optional-plugins" && entry.status === "action-required"),
+    false,
+  );
+});
+
 test("[D007] doctor diagnostic installed-files and file-drift preserve lifecycle evidence", async (t) => {
   const fixture = await installedDoctorFixture(t);
   const passing = await fixture.manager.run("doctor", { targetRoot: fixture.targetRoot });
