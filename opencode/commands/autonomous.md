@@ -192,9 +192,10 @@ interrupted, not finished.
 ## How to stop
 
 Finish everything that does not depend on the answer and commit what is
-verified. Do not call `oak deliver`: no push and no pull request. Send one
-message with a numbered list of questions, each with its candidate answers and
-the one you prefer.
+verified. Do not call `oak deliver`: no push and no pull request. Close with
+`status: blocked` and one `blocking_questions` entry per open question, each
+with its candidate answers and the preferred one. The autonomy log below is the
+durable record; do not replace it with a loose numbered list in prose.
 
 ## Autonomy log
 

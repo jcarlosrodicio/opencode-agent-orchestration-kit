@@ -131,6 +131,11 @@ through this gate, `lead` records the reason that applies:
   behavior changed and the closeout shows the executed test command with
   exit 0 for this same change.
 
+`small_gate_pass_tests_green` is prompt-level conformance: `lead` and
+`developer` follow it in the Result Contract / Verification Envelope they
+write, and the harness checks that the contract is documented. It does not
+enforce runtime exit codes and never injects telemetry into handoffs.
+
 The closed enum is: `small_gate_pass | small_gate_pass_tests_green |
 protected_surface | destructive_diff | tests_required | scope_not_small |
 human_decision`; the other values document why the fast path did not apply, or

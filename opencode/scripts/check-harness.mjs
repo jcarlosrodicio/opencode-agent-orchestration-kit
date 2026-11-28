@@ -1374,8 +1374,8 @@ function checkLeadRouterContract() {
   checkSemantic(text, [
     // C1: fast router
     /\b(fast|quick|rapid|agile|lightweight)\s+router\b/i,
-    // B11: ask the user
-    /\b(ask|consult)\s+the\s+user\b/i,
+    // B11: blocking ambiguity closes with status: blocked + blocking_questions
+    /\bclose(?:s|d|out|ing)?\b[^.]{0,140}\bstatus:\s*blocked\b[^.]{0,160}\bblocking_questions\b/i,
     // C2: real ambiguity
     /\b(real|genuine|material|meaningful)\s+ambiguity\b/i,
     // B1: Do not edit code
@@ -1455,7 +1455,12 @@ function checkSmallGateContract() {
 
   const docsRel = "docs/ai/harness/agents.md";
   const docs = normalize(read(docsRel));
-  for (const token of [greenToken, evidenceCondition, redRule]) {
+  for (const token of [
+    greenToken,
+    evidenceCondition,
+    redRule,
+    "prompt-level conformance",
+  ]) {
     if (!docs.includes(token)) {
       fail(`${docsRel}: missing small-gate token ${token}`);
     }
@@ -1780,6 +1785,10 @@ function checkResultContractSurface() {
     }
     if (!text.includes("blocking_questions")) {
       fail(`${rel}: Result Contract missing blocking_questions`);
+    }
+    const normalized = text.replace(/\s+/g, " ");
+    if (!/status: blocked`[\s\S]{0,80}blocking_questions/.test(normalized)) {
+      fail(`${rel}: status: blocked must require blocking_questions`);
     }
   }
 
@@ -2914,17 +2923,25 @@ function checkRoutingDeclarativoContract() {
     fail("docs/ai/harness/commands.md: missing declarative routing token Declarative routing");
   }
 
-  const routingTokens = (orchestrationCatalog?.routingTargets ?? [
+  const routingTargets = orchestrationCatalog?.routingTargets ?? [
     "researcher",
     "reviewer",
     "designer",
     "specifier",
     "developer",
     "ask-user",
-  ]).map((target) => target === "ask-user" ? "ask the user" : `\`${target}\``);
-  for (const token of routingTokens) {
-    if (!freeSection.includes(token)) {
-      fail(`docs/ai/harness/commands.md: missing declarative routing token ${token}`);
+  ];
+  for (const target of routingTargets) {
+    if (target === "ask-user") {
+      // The table names the route, not a prose question: `ask_user` and
+      // `ask-user` are both accepted spellings of the same routing target.
+      if (!/`?ask[-_]user`?/i.test(freeSection)) {
+        fail("docs/ai/harness/commands.md: missing declarative routing token ask_user");
+      }
+      continue;
+    }
+    if (!freeSection.includes(`\`${target}\``)) {
+      fail(`docs/ai/harness/commands.md: missing declarative routing token \`${target}\``);
     }
   }
 

@@ -250,9 +250,15 @@ Use the smallest useful flow:
 A declared `small` change of at most two files may skip final review when it
 does not touch protected surfaces (auth, secrets, public API, migrations, CI,
 or the harness itself), is not destructive, and does not require new tests.
-`lead` then records `review_skipped_reason: small_gate_pass`. Medium and large
-work, and any sensitive surface, still get a full `reviewer` verdict. The
-unique gate definition lives in `opencode/docs/ai/harness/agents.md`.
+`lead` then records `review_skipped_reason: small_gate_pass`. When the change
+does touch testable behavior, the same gate closes with
+`review_skipped_reason: small_gate_pass_tests_green` only if the Result Contract
+shows the test command executed for that change with exit 0; red, missing,
+skipped, or `not_run` tests force a `reviewer` pass. This is prompt-level
+conformance: the harness checks the documented contract, not runtime exit
+codes. Medium and large work, and any sensitive surface, still get a full
+`reviewer` verdict. The unique gate definition lives in
+`opencode/docs/ai/harness/agents.md`.
 
 ## Included agents
 

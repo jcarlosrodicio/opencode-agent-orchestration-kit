@@ -1387,6 +1387,80 @@ test("harness accepts a blocked stop condition in the router corpus", () => {
   }
 });
 
+test("harness rejects a lead doc without a positive blocked closeout", async (t) => {
+  const mutations = [
+    ["status replaced", (lead) => lead.replaceAll("status: blocked", "status: needs_changes")],
+    ["negation only", (lead) => lead.replaceAll("status: blocked", "never ask the user")],
+  ];
+  for (const [label, mutate] of mutations) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        const rel = "agents/lead.md";
+        const lead = fs.readFileSync(path.join(cwd, rel), "utf8");
+        assert.ok(lead.includes("status: blocked"), "canonical lead lost the blocked closeout");
+        write(rel, mutate(lead), cwd);
+
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${label}`);
+        assert.match(result.stderr, /agents\/lead\.md semantic invariant/);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects result contracts without the blocked closeout", async (t) => {
+  const mutations = [
+    [
+      "blocked closeout removed",
+      (source) => source.replaceAll("status: blocked", "status: needs_changes"),
+      /status: blocked must require blocking_questions/,
+    ],
+    [
+      "blocking questions removed",
+      (source) => source.replaceAll("blocking_questions", "pending_notes"),
+      /Result Contract missing blocking_questions/,
+    ],
+  ];
+  for (const rel of ["agents/developer.md", "agents/specifier.md"]) {
+    for (const [label, mutate, diagnostic] of mutations) {
+      await t.test(`${rel} ${label}`, () => {
+        const cwd = makeFixture();
+        try {
+          const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+          assert.ok(source.includes("status: blocked"), `${rel} lost its blocked closeout`);
+          assert.ok(source.includes("blocking_questions"), `${rel} lost its question list`);
+          write(rel, mutate(source), cwd);
+
+          const result = runHarness(cwd);
+          assert.notEqual(result.status, 0, `checker accepted ${rel} with ${label}`);
+          assert.match(result.stderr, diagnostic);
+        } finally {
+          fs.rmSync(cwd, { recursive: true, force: true });
+        }
+      });
+    }
+  }
+});
+
+test("harness rejects a routing table without the ask_user route token", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/commands.md";
+    const commands = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(commands.includes("`ask_user`"), "canonical commands lost the ask_user route");
+    write(rel, commands.replaceAll("`ask_user`", "`manual review`"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a routing table without the route token");
+    assert.match(result.stderr, /missing declarative routing token ask_user/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("harness rejects plan command without clarifications and acceptance checklist", () => {
   const cwd = makeFixture();
   try {
@@ -1738,6 +1812,33 @@ test("harness rejects the tested small-gate token without executed-test evidence
     assert.match(
       result.stderr,
       /docs\/ai\/harness\/agents\.md: missing small-gate token/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects small-gate docs that promise runtime enforcement", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "docs/ai/harness/agents.md";
+    const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
+    assert.ok(docs.includes("prompt-level conformance"), "canonical docs lost the conformance note");
+    write(
+      rel,
+      docs.replace("prompt-level conformance", "runtime enforcement"),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(
+      result.status,
+      0,
+      "checker accepted small-gate docs without the prompt-conformance boundary",
+    );
+    assert.match(
+      result.stderr,
+      /docs\/ai\/harness\/agents\.md: missing small-gate token prompt-level conformance/,
     );
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });

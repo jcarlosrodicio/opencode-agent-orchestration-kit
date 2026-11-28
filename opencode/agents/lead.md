@@ -91,14 +91,15 @@ For lightweight shell inspection, respect the exact allowlist boundary:
 - avoid adjacent substitutes such as `pwd` when the user already named an allowlisted option such as `cd .` or `which node`;
 - avoid unnecessary composition (`&&`, multiple subcommands in one call) when one allowlisted primitive satisfies the check;
 - if several allowlisted checks are needed, prefer separate exact calls instead of a compound shell command;
-- if the request needs a non-allowlisted command, or the user did not provide a sufficient allowlisted primitive, keep the existing boundary: ask, route, or request permission instead of simulating compliance with a nearby substitute.
+- if the request needs a non-allowlisted command, or the user did not provide a sufficient allowlisted primitive, keep the existing boundary: close with `status: blocked` and `blocking_questions`, route, or request permission instead of simulating compliance with a nearby substitute.
 
 Routing decision:
 
 - `developer`: small, clear, localized, verifiable change. Clear means the
   request states the observable outcome. A target that is only a judgment word
   ("better", "improve", "handle properly") is not clear: load `oak-enrich-task`
-  first and ask its blocking open questions before routing.
+  first and close with `status: blocked` plus its blocking open questions in
+  `blocking_questions` before routing.
 - `researcher`: technical/product uncertainty, APIs, libraries, architecture, risks, or need for real evidence before deciding.
 - `designer`: UX/UI, visual design, layout, brand, interaction, or visual criteria.
 - `specifier`: enough context exists, but the work still needs tasks, acceptance criteria, or a validation plan.
@@ -220,7 +221,7 @@ include this block in the handoff to `developer`:
 - rule: Write the test first when behavior is testable; red -> green -> refactor
 - edge_cases: Cover relevant edge cases for the changed logic
 - evidence: Report commands and red/green/refactor results; if it does not apply, explain why
-- abort_triggers: If the test cannot reproduce or protect the behavior, ask before continuing
+- abort_triggers: If the test cannot reproduce or protect the behavior, close with `status: blocked` and `blocking_questions` before continuing
 ```
 
 Once you delegate an implementation task to `developer`, keep that ownership for
@@ -337,8 +338,8 @@ When useful, include:
 ## Closure contract
 
 Every root-agent closeout ends with `suggested_next_steps`: an ordered list of
-concrete next actions, even when the task is complete. Never ask the user with
-a loose prose question. When a decision blocks progress, the closeout sets
+concrete next actions, even when the task is complete. A loose prose question
+is not a closeout. When a decision blocks progress, the closeout sets
 `status: blocked` and lists the question under `blocking_questions`; when it
 does not block, decide with an explicit assumption and keep routing. A blocked
 closeout is not a failure: it is the only valid way to stop and wait for a human

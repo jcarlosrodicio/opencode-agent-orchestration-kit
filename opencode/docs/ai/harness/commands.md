@@ -40,7 +40,7 @@ the adaptive flexibility of `lead`.
 | UX/UI, brand, layout, interaction, or visual criteria | `designer` |
 | enough context but missing plan, criteria, or tasks | `specifier` |
 | small, clear, low-risk change | `developer` |
-| ambiguity that changes the correct flow | ask the user |
+| ambiguity that changes the correct flow | blocked closeout (`ask_user` route) |
 
 Adaptive fallback: the table is declarative but not exhaustive. `lead`
 retains authority to route outside the table when context justifies it,

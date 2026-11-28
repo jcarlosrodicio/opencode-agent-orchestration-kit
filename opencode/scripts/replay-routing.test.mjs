@@ -1457,9 +1457,62 @@ test("missing stop evidence is inconclusive", () => {
 });
 
 test("small-gate pass and fail branches replay green with one fixture each", () => {
+  // The replay schema observes tool events, not exit codes: it can assert that
+  // a test command ran and where it sits relative to the fix and the review,
+  // but it cannot assert the command's status. Test-green evidence therefore
+  // lives in the closeout prompt, as documented in agents.md.
+  const fixtures = readJsonl(fixturesPath);
+
+  const greenEvents = fixtureFor(
+    fixtures,
+    "freeform-tiny-gate-pass-tests-green",
+  ).events;
+  const greenWrite = greenEvents.find(
+    (event) => event.type === "tool_call_completed" && event.mutation === "write",
+  );
+  const greenTest = greenEvents.find(
+    (event) => event.type === "tool_call_completed" && event.tool === "bash",
+  );
+  assert.ok(greenWrite, "tested-green fixture must record the change");
+  assert.ok(greenTest, "tested-green fixture must record the executed test command");
+  assert.equal(greenTest.mutation, "read");
+  assert.ok(
+    greenWrite.sequence < greenTest.sequence,
+    "tested-green fixture must run the test after the change",
+  );
+  assert.ok(
+    !greenEvents.some((event) => event.type === "review_completed"),
+    "tested-green fixture must not carry a review",
+  );
+
+  const redEvents = fixtureFor(
+    fixtures,
+    "freeform-tiny-gate-fail-tests-red",
+  ).events;
+  const redTest = redEvents.find(
+    (event) => event.type === "tool_call_completed" && event.tool === "bash",
+  );
+  const redFix = redEvents.find(
+    (event) => event.type === "tool_call_completed" && event.mutation === "write",
+  );
+  const redReviewEvent = redEvents.find(
+    (event) => event.type === "review_completed",
+  );
+  assert.ok(redTest, "red-tests fixture must record the failing test command");
+  assert.ok(redFix, "red-tests fixture must record the fix");
+  assert.ok(redReviewEvent, "red-tests fixture must record the review");
+  assert.ok(
+    redTest.sequence < redFix.sequence,
+    "red-tests fixture must fix after observing the failing test",
+  );
+  assert.ok(
+    redFix.sequence < redReviewEvent.sequence,
+    "red-tests fixture must review after the fix",
+  );
+
   const report = evaluateReplay({
     scenarios: readJsonl(corpusPath),
-    observations: readJsonl(fixturesPath),
+    observations: fixtures,
     mode: "deterministic",
   });
   assert.equal(report.operational_status, "ok");

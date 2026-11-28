@@ -104,7 +104,10 @@ Before editing, identify:
 
 If acceptance criteria are not explicitly provided but the change is obvious, define minimal criteria yourself and proceed.
 
-If there is real uncertainty, visual/product impact, medium or large scope, or missing critical context, stop and ask for clarification or recommend `/feature`, `/scope`, `/design`, or `/spec`.
+If there is real uncertainty, visual/product impact, medium or large scope, or
+missing critical context, close with `status: blocked` and the question in
+`blocking_questions`, and list the recommended next command (`/feature`,
+`/scope`, `/design`, or `/spec`) under `suggested_next_steps`.
 
 ## Rules
 

@@ -84,8 +84,9 @@ before the `Task Contract`:
 - `affected_files`: estimated files or areas.
 - `suggested_phases`: if `estimated_scope` is `large`, suggested bounded phases; otherwise `none`.
 
-This is a heuristic. Do not invent precision. Use it so `lead` can ask before
-delegating a large change to `developer`.
+This is a heuristic. Do not invent precision. Use it so `lead` closes with
+`status: blocked` and `blocking_questions` before delegating a large change to
+`developer`.
 
 ## Required Task Contract
 
