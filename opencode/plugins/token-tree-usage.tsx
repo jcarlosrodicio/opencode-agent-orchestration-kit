@@ -2,8 +2,8 @@
 // oak:v1-only — whole file
 import type { TuiPlugin, TuiPluginApi, TuiTheme } from '@opencode-ai/plugin/tui';
 import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
-import { createUsageCache, sumMessages } from './token-tree-usage-core.mjs';
-import type { UsageSnapshot } from './token-tree-usage-core.mjs';
+import { createUsageCache, sumMessages } from '../runtime/v1/token-tree-usage-core.mjs';
+import type { UsageSnapshot } from '../runtime/v1/token-tree-usage-core.mjs';
 
 const id = 'token-tree-usage' as const;
 
@@ -38,6 +38,13 @@ function SidebarUsage(props: SidebarUsageProps) {
   const cache = createUsageCache({
     children: (input, options) => props.api.client.session.children(input, options),
     messages: (input, options) => props.api.client.session.messages(input, options),
+    // One line per session and invalidation, not one per five-second tick.
+    report: failure => {
+      console.warn(
+        `[token-tree-usage] ${failure.operation} failed for session ${failure.sessionID}`,
+        failure.error
+      );
+    },
   });
 
   const leadTokens = createMemo(() => {
@@ -64,10 +71,11 @@ function SidebarUsage(props: SidebarUsageProps) {
       });
       if (currentRequest !== requestId) return;
       setChildUsage(usage);
-    } catch (error) {
+    } catch {
       if (currentRequest !== requestId) return;
       if (current.controller.signal.aborted) return;
-      console.error('[token-tree-usage] Failed to load child usage:', error);
+      // The cache already traced the failing fetch once; here we only mark the
+      // total as partial so a broken session does not spam the sidebar log.
       setChildUsage(previous => ({ ...previous, partial: true }));
     } finally {
       if (currentRequest === requestId) setLoading(false);

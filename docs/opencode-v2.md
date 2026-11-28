@@ -84,7 +84,6 @@ opencode/
     open-design.ts             entry: { id, server: no-op (v1 uses tools/), setup: v2 }
     mission-runtime.ts         entry: { id, server: v1, setup: v2 }
     token-tree-usage.tsx       OpenCode 1 CLI plugin (loaded through tui.json); no-op setup
-    token-tree-usage-core.mjs  tested session-tree usage cache behind that sidebar
     oak-tui/                   OpenCode 2 CLI plugin package (OpenCode 1 ignores directories)
       server.ts                { id: "oak.tui", setup() {} }, required so OpenCode 2 loads the tui entry
       tui.tsx                  token sidebar and mission toasts
@@ -92,6 +91,7 @@ opencode/
     v1/                        OpenCode 1 adapters only
       shell-export-guard.ts
       mission-runtime.ts
+      token-tree-usage-core.mjs  session-tree usage cache behind the TUI sidebar
     v2/                        OpenCode 2 adapters and their runtime-neutral helpers
       shell-export-guard.ts
       open-design.ts
@@ -113,6 +113,9 @@ Rules:
   `oak:v1-only` on the line or at the top of the file.
 - Unit-tested behavior lives in `.mjs` files with a sibling `.d.mts`. The
   `.ts` and `.tsx` files stay thin adapters.
+- Support modules never sit at the top of `plugins/`: the OpenCode 2 doctor
+  scans `plugins/*.{ts,tsx,js,mjs}` for a `setup` or `server` export, so a
+  helper module there is reported as a broken plugin entry.
 - The OpenCode 2 core adapters use `import type` only, so the harness ships no
   OpenCode 2 dependency. The CLI plugin `oak-tui/tui.tsx` imports `solid-js`
   and the `@opentui/solid` JSX runtime at runtime. They resolve from the
@@ -122,9 +125,9 @@ Rules:
 
 ## Retiring OpenCode 1 (checklist)
 
-1. Delete `opencode/runtime/v1/`, `opencode/plugins/token-tree-usage.tsx`,
-   `opencode/plugins/token-tree-usage-core.mjs` with its `.d.mts` and tests,
-   `opencode/tui.json` and `opencode/tools/open_design.ts`.
+1. Delete `opencode/runtime/v1/` (with the token usage cache it hosts),
+   `opencode/plugins/token-tree-usage.tsx`, `opencode/tui.json` and
+   `opencode/tools/open_design.ts`.
 2. Remove every line marked `oak:v1-only`, and every block between
    `oak:v1-only — start` and `oak:v1-only — end`: `rg -n "oak:v1-only"`. This
    drops the `server` keys from the plugin entries, the OpenCode 1 branch in

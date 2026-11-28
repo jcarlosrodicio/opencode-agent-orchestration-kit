@@ -5,7 +5,7 @@ import {
   createUsageCache,
   messageTokens,
   sumMessages,
-} from "../plugins/token-tree-usage-core.mjs";
+} from "../runtime/v1/token-tree-usage-core.mjs";
 
 const assistant = tokens => ({ role: "assistant", tokens });
 
@@ -187,6 +187,80 @@ test("a tree deeper than maxDepth reports partial without descending", async () 
   assert.deepEqual(mock.calls.children, ["root", "a", "b"]);
   assert.deepEqual(mock.calls.messages, ["a", "b"]);
   assert.equal(cache.peek("b").partial, true);
+});
+
+test("an abort keeps queued fetchers from running", async () => {
+  const gate = deferred();
+  const mock = createMockClient({
+    tree: { root: ["a", "b"] },
+    messages: { a: [assistant({ input: 10 })], b: [assistant({ input: 10 })] },
+    hold: { a: gate },
+  });
+  const reports = [];
+  const cache = createCache(mock, {
+    maxConcurrency: 1,
+    report: failure => reports.push(failure),
+  });
+  const controller = new AbortController();
+
+  const pending = cache.get("root", { signal: controller.signal });
+  // The permit is held by the first child, so the second one is still queued.
+  await nextTurn();
+  controller.abort();
+  gate.resolve();
+
+  await assert.rejects(pending, error => error.name === "AbortError");
+  await nextTurn();
+
+  assert.deepEqual(mock.calls.messages, ["a"]);
+  assert.deepEqual(mock.calls.children, ["root"]);
+  assert.deepEqual(reports, []);
+});
+
+test("one aborted subscriber does not cancel the shared traversal", async () => {
+  const gate = deferred();
+  const mock = createMockClient({
+    tree: { root: ["a"], a: [] },
+    messages: { a: [assistant({ input: 10 })] },
+    hold: { root: gate },
+  });
+  const cache = createCache(mock);
+  const abandoned = new AbortController();
+  const kept = new AbortController();
+
+  const rejected = cache.get("root", { signal: abandoned.signal });
+  const shared = cache.get("root", { signal: kept.signal });
+  await nextTurn();
+  abandoned.abort();
+  gate.resolve();
+
+  await assert.rejects(rejected, error => error.name === "AbortError");
+  assert.deepEqual(await shared, { tokens: 10, sessions: 1, partial: false });
+  assert.deepEqual(mock.calls.children, ["root", "a"]);
+  assert.deepEqual(mock.calls.messages, ["a"]);
+});
+
+test("a persistently failing fetch reports once per session and generation", async () => {
+  const mock = createMockClient({
+    tree: { root: ["a"], a: [] },
+    messages: { a: [assistant({ input: 10 })] },
+    fail: { a: true },
+  });
+  const reports = [];
+  const cache = createCache(mock, { report: failure => reports.push(failure) });
+
+  for (let tick = 0; tick < 3; tick += 1) await cache.get("root");
+
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].sessionID, "a");
+  assert.equal(reports[0].generation, 0);
+  assert.equal(reports[0].operation, "messages");
+
+  cache.invalidate("a");
+  await cache.get("root");
+
+  assert.equal(reports.length, 2);
+  assert.equal(reports[1].generation, 1);
 });
 
 test("a session cycle terminates", { timeout: 2000 }, async () => {

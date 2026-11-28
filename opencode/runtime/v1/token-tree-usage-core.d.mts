@@ -38,12 +38,20 @@ export interface UsageSnapshot {
   partial: boolean;
 }
 
+export interface UsageFetchFailure {
+  sessionID: string;
+  generation: number;
+  operation: "children" | "messages";
+  error: unknown;
+}
+
 export interface UsageCacheOptions {
   children: UsageFetcher;
   messages: UsageFetcher;
   maxDepth?: number;
   maxConcurrency?: number;
   now?: () => number;
+  report?: (failure: UsageFetchFailure) => void;
 }
 
 export interface UsageCache {

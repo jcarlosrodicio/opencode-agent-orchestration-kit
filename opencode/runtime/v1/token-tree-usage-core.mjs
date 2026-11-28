@@ -1,6 +1,7 @@
 // Session-tree token usage for the TUI sidebar. Framework-free on purpose: the
 // plugin passes the OpenCode client in, so `node --test` can drive the cache
-// with mock fetchers.
+// with mock fetchers. It lives in runtime/v1/ rather than plugins/, because the
+// OpenCode 2 doctor reports every top-level plugins/*.mjs as a plugin entry.
 //
 // Before this module the sidebar walked every descendant on each message
 // event, status event and five-second tick, and a discarded request kept
@@ -120,6 +121,7 @@ export function createUsageCache(options = {}) {
   }
 
   const now = typeof options.now === "function" ? options.now : Date.now;
+  const report = typeof options.report === "function" ? options.report : undefined;
 
   // sessionID -> { tokens, childIds, partial, fetchedAt }
   //   tokens:    own assistant tokens, null while unknown
@@ -129,6 +131,9 @@ export function createUsageCache(options = {}) {
   const entries = new Map();
   const generations = new Map();
   const inflight = new Map();
+  // sessionID -> generation already reported, so a persistently failing fetch
+  // traces once instead of once per five-second tick.
+  const reported = new Map();
   let disposed = false;
 
   function entryFor(sessionID) {
@@ -146,6 +151,17 @@ export function createUsageCache(options = {}) {
 
   function bumpGeneration(sessionID) {
     generations.set(sessionID, generationOf(sessionID) + 1);
+    reported.delete(sessionID);
+  }
+
+  function reportFailure(sessionID, operation, error) {
+    if (!report) return;
+
+    const generation = generationOf(sessionID);
+    if (reported.get(sessionID) === generation) return;
+
+    reported.set(sessionID, generation);
+    report({ sessionID, generation, operation, error });
   }
 
   async function ensureChildIds(sessionID, signal, run) {
@@ -153,10 +169,21 @@ export function createUsageCache(options = {}) {
     if (entry.childIds !== null) return entry.childIds;
 
     const generation = generationOf(sessionID);
-    const list = await run(() => children({ sessionID }, { signal }));
-    throwIfAborted(signal);
+    let ids;
+    try {
+      const list = await run(() => {
+        // A task that waited for a permit must not reach the fetcher once the
+        // traversal was aborted.
+        throwIfAborted(signal);
+        return children({ sessionID }, { signal });
+      });
+      throwIfAborted(signal);
+      ids = childIdsFrom(readList(list));
+    } catch (error) {
+      if (!signal?.aborted) reportFailure(sessionID, "children", error);
+      throw error;
+    }
 
-    const ids = childIdsFrom(readList(list));
     // The session was invalidated while its child list was in flight: return
     // the fresh answer to this caller but never resurrect it into the cache.
     if (generationOf(sessionID) !== generation) return ids;
@@ -171,10 +198,19 @@ export function createUsageCache(options = {}) {
     if (entry.tokens !== null) return;
 
     const generation = generationOf(sessionID);
-    const result = await run(() => messages({ sessionID }, { signal }));
-    throwIfAborted(signal);
+    let tokens;
+    try {
+      const result = await run(() => {
+        throwIfAborted(signal);
+        return messages({ sessionID }, { signal });
+      });
+      throwIfAborted(signal);
+      tokens = sumMessages(readList(result));
+    } catch (error) {
+      if (!signal?.aborted) reportFailure(sessionID, "messages", error);
+      throw error;
+    }
 
-    const tokens = sumMessages(readList(result));
     if (generationOf(sessionID) !== generation) return;
 
     entry.tokens = tokens;
@@ -386,6 +422,7 @@ export function createUsageCache(options = {}) {
     inflight.clear();
     entries.clear();
     generations.clear();
+    reported.clear();
   }
 
   return { get, invalidate, peek, dispose };

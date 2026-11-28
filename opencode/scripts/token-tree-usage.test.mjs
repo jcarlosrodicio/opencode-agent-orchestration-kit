@@ -4,13 +4,13 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { createUsageCache, sumMessages } from "../plugins/token-tree-usage-core.mjs";
+import { createUsageCache, sumMessages } from "../runtime/v1/token-tree-usage-core.mjs";
 
 const opencodeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pluginSource = fs.readFileSync(path.join(opencodeRoot, "plugins/token-tree-usage.tsx"), "utf8");
 
 test("the plugin delegates the traversal to the usage cache core", () => {
-  assert.match(pluginSource, /from '\.\/token-tree-usage-core\.mjs'/);
+  assert.match(pluginSource, /from '\.\.\/runtime\/v1\/token-tree-usage-core\.mjs'/);
   assert.match(pluginSource, /createUsageCache\(/);
   assert.match(pluginSource, /cache\.get\(current\.sessionId, \{/);
   assert.match(pluginSource, /signal: current\.controller\.signal/);

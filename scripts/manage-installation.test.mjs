@@ -739,6 +739,27 @@ test("[D031] doctor diagnostic optional-plugins pins native plugin references", 
   );
 });
 
+test("[D032] doctor diagnostic plugin-entries ignores support modules outside plugins", async (t) => {
+  const clean = await installedDoctorFixture(t);
+  put(clean.targetRoot, "runtime/v1/token-tree-usage-core.mjs", "export function createUsageCache() { return {} }\n");
+  put(clean.targetRoot, "runtime/v1/token-tree-usage-core.d.mts", "export function createUsageCache(): unknown;\n");
+  const cleanManager = managerFixture(clean.sourceRoot, {
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+  });
+  const cleanResult = await cleanManager.run("doctor", { targetRoot: clean.targetRoot });
+  assert.equal(cleanResult.report.checks.find((entry) => entry.id === "plugin-entries").status, "pass");
+
+  const broken = await installedDoctorFixture(t);
+  put(broken.targetRoot, "plugins/token-tree-usage-core.mjs", "export function createUsageCache() { return {} }\n");
+  const brokenManager = managerFixture(broken.sourceRoot, {
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+  });
+  const brokenResult = await brokenManager.run("doctor", { targetRoot: broken.targetRoot });
+  const entries = brokenResult.report.checks.find((entry) => entry.id === "plugin-entries");
+  assert.equal(entries.status, "action-required");
+  assert.match(entries.action, /plugins\/token-tree-usage-core\.mjs/);
+});
+
 test("[D007] doctor diagnostic installed-files and file-drift preserve lifecycle evidence", async (t) => {
   const fixture = await installedDoctorFixture(t);
   const passing = await fixture.manager.run("doctor", { targetRoot: fixture.targetRoot });
