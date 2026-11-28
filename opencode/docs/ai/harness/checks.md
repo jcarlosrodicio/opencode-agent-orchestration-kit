@@ -135,6 +135,22 @@ The harness check validates:
   allows ordinary setup such as `PATH` and `NODE_ENV`, never logs commands or
   values, is not a sandbox, and keeps its rule IDs aligned with the derived Pi
   extension;
+- that shell guard filters exports, not filesystem access, and nothing else here
+  sandboxes the workspace. Runtime verification evidence therefore stays inside
+  the workspace by design, under `<repo>/.oak/evidence/<run>/`, which is
+  writable while `external_directory: deny` holds. The checker fails when the
+  runtime-verification skill orders a write outside the repository or names a
+  path the repository does not ignore, when a versioned workspace does not
+  ignore `.oak/`, and when `agents/developer.md` drops `external_directory:
+  deny` or a workspace `opencode.json` sets it to anything else. An installed
+  target keeps the user's own `opencode.json` and `.gitignore`, so there the
+  skill's instruction to ignore `.oak/` is the contract;
+- session evidence is private by default:
+  `scripts/collect-session-evidence.mjs --iteration` writes to
+  `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<iteration>/` with
+  `0700` directories and `0600` files, only `public/execution-evidence.json` is
+  sanitized for publication, `--output-dir` inside a git working tree requires
+  `--allow-repo-output`, and `runs/*/raw/` stays ignored as defense in depth;
 - presence of `docs/ai/harness/skill_registry.md` (soft check; warns when missing);
 - `agents/lead.md` contains `Skill Resolution` or a registry reference;
 - `developer`, `researcher`, `specifier`, `reviewer`, `designer`, and `scoper`

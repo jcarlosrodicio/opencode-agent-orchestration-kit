@@ -2474,6 +2474,60 @@ function gitignoreCovers(rel, directory) {
 }
 
 /**
+ * Runtime verification evidence has to be writable under the permission profile
+ * the agents actually have. `external_directory: deny` in `opencode.json` and
+ * `agents/developer.md` makes any "write it outside the repository" order
+ * impossible to follow, and an in-repository path is only acceptable when the
+ * repository ignores it. Both halves are static and machine-checkable, so a
+ * future edit that moves the evidence back outside cannot land unnoticed.
+ */
+function checkRuntimeEvidenceLocation() {
+  const skillRel = "skills/oak-runtime-verification/SKILL.md";
+  if (!exists(skillRel)) {
+    fail(`${skillRel}: missing runtime verification skill`);
+    return;
+  }
+  const skill = read(skillRel);
+  const normalized = skill.replace(/\s+/g, " ");
+
+  for (const token of [".oak/evidence/", ".gitignore", "never commit"]) {
+    if (!normalized.includes(token)) {
+      fail(`${skillRel}: runtime evidence must stay in-workspace (missing ${token})`);
+    }
+  }
+
+  // An instruction to write outside the repository cannot be satisfied with
+  // `external_directory: deny`. Negated mentions ("never outside the
+  // repository") are the opposite of an instruction and stay allowed.
+  for (const sentence of normalized.split(/(?<=[.!?])\s+/)) {
+    if (!/\boutside the (?:repository|repo)\b/i.test(sentence)) continue;
+    if (/\b(?:never|not|no)\b/i.test(sentence)) continue;
+    fail(`${skillRel}: orders evidence outside the repository, which external_directory: deny forbids`);
+  }
+  if (/\btemporary directory\b/i.test(normalized) && !/\b(?:never|not|no)\b[^.]{0,60}temporary directory/i.test(normalized)) {
+    fail(`${skillRel}: orders a temporary directory instead of the in-workspace evidence path`);
+  }
+
+  // The kit ships `external_directory: deny`, but an installed target keeps the
+  // user's own `opencode.json`. Only an explicit non-deny value contradicts the
+  // in-workspace evidence rule; an absent key is the user's configuration.
+  const configured = /"external_directory"\s*:\s*"([a-z]+)"/.exec(read("opencode.json"));
+  if (configured && configured[1] !== "deny") {
+    fail("opencode.json: external_directory must stay deny for in-workspace evidence");
+  }
+  if (!read("agents/developer.md").includes("external_directory: deny")) {
+    fail("agents/developer.md: external_directory must stay deny for in-workspace evidence");
+  }
+
+  // An installed target has no `.gitignore` of its own: the skill tells the
+  // developer to add `.oak/` to the host repository instead. Where the
+  // workspace is versioned (this kit), the ignore rule is required.
+  if (exists(".gitignore") && !gitignoreCovers(".gitignore", ".oak")) {
+    fail(".gitignore: runtime evidence path .oak/ must be ignored");
+  }
+}
+
+/**
  * Verify that each semantic invariant documented in
  * docs/ai/harness/agents.md has a semantically equivalent phrase
  * in the corresponding agent prompt (agents/<name>.md).
@@ -3418,6 +3472,7 @@ checkRoutingReplaySurface();
 checkAdversarialHarnessSurface();
 checkEvolveContract();
 checkSessionSourceDocs();
+checkRuntimeEvidenceLocation();
 checkCrossAgentContract();
 checkCommandContracts();
 checkSkillRegistryPresence();

@@ -2520,3 +2520,95 @@ test("developer git permissions reject a deny placed before its allow", () => {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("runtime evidence stays inside .oak and is ignored by the repository", () => {
+  const cwd = makeFixture();
+  try {
+    // Positive: the shipped skill orders an in-workspace path that .gitignore
+    // covers while external_directory stays deny.
+    const accepted = runHarness(cwd);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    const skill = fs.readFileSync(path.join(cwd, "skills/oak-runtime-verification/SKILL.md"), "utf8");
+    assert.match(skill, /\.oak\/evidence\//);
+
+    // Negative: a skill that sends evidence back outside the repository cannot
+    // be followed under external_directory: deny.
+    const rel = "skills/oak-runtime-verification/SKILL.md";
+    write(
+      rel,
+      skill.replace(
+        /Do not record video\.[\s\S]*?never committed\./,
+        "Do not record video. Keep evidence in a temporary directory outside the repository, and never commit it.",
+      ),
+      cwd,
+    );
+    const rejected = runHarness(cwd);
+    assert.notEqual(rejected.status, 0, "checker accepted an out-of-repository evidence order");
+    assert.match(rejected.stderr, /orders a temporary directory|orders evidence outside the repository/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("runtime evidence path must be ignored and external_directory must stay deny", async (t) => {
+  await t.test(".oak/ missing from .gitignore", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, ".gitignore"), "utf8");
+      write(".gitignore", source.replace(/^\.oak\/\s*$/m, ""), cwd);
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /\.gitignore: runtime evidence path \.oak\/ must be ignored/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("external_directory widened in opencode.json", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, "opencode.json"), "utf8");
+      write(
+        "opencode.json",
+        source.replace('"external_directory": "deny"', '"external_directory": "allow"'),
+        cwd,
+      );
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /opencode\.json: external_directory must stay deny/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("skill orders a path the repository does not ignore", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      write(rel, source.replace(".oak/evidence/", ".evidence/"), cwd);
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /missing \.oak\/evidence\//);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("staged raw session evidence not ignored", () => {
+    const cwd = makeFixture();
+    try {
+      const source = fs.readFileSync(path.join(cwd, ".gitignore"), "utf8");
+      write(
+        ".gitignore",
+        source.replace(/^docs\/ai\/evolution\/runs\/\*\/raw\/\s*$/m, ""),
+        cwd,
+      );
+      const result = runHarness(cwd);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /staged raw session evidence must stay ignored/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
