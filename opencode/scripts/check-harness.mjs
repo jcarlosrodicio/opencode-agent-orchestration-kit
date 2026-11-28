@@ -2509,13 +2509,15 @@ function markdownSection(text, heading) {
 
 const ALLOWED_EVIDENCE_PREFIX = "<repo>/.oak/evidence/";
 
-// Start of a token: string start or a delimiter. Used so a path fragment inside
-// a word (`.oak/`, `<run>/`) is not mistaken for an ordered location.
-const EVIDENCE_BOUNDARY = String.raw`(?:^|[\s\`"'()[\]{}=:,])`;
+// Start of a token: string start or a delimiter. Shell redirections and globs,
+// option glue and typographic quotes all separate an ordered location from the
+// prose around it.
+const EVIDENCE_BOUNDARY = String.raw`(?:^|[\s\`"'()[\]{}=:,>|;&*+@#!?^“”‘’«»])`;
 
 /**
- * Out-of-workspace path families in a section, rejected without enumerating any
- * concrete location:
+ * Out-of-workspace path families in a section. This is a coherence guardrail,
+ * not a sandbox: it rejects the shapes a location order takes, and leaves
+ * encoded forms and free prose out of scope.
  *
  * - any backslash, which covers `\opt\`, UNC `\\server\share`, `C:\` and `..\`;
  * - `file:` URIs, which carry an absolute path by construction;
@@ -2523,9 +2525,8 @@ const EVIDENCE_BOUNDARY = String.raw`(?:^|[\s\`"'()[\]{}=:,])`;
  * - environment variables (`$HOME`, `${HOME}`, `$XDG_*`, `%TEMP%`, `%TMP%`),
  *   which expand to a path the agent never sees;
  * - `~` as the start of a token;
- * - a `..` parent traversal (`../../opt`), which leaves the workspace without
- *   ever looking absolute;
- * - a token that starts with `/`.
+ * - `..` followed by a separator, even mid-path (`.oak/../../opt`);
+ * - a slash that continues into a path segment.
  *
  * The canonical `<repo>/.oak/evidence/` prefix is masked out first because it is
  * the only location the skill is allowed to order.
@@ -2533,26 +2534,23 @@ const EVIDENCE_BOUNDARY = String.raw`(?:^|[\s\`"'()[\]{}=:,])`;
 function evidencePathViolations(section) {
   const masked = section.split(ALLOWED_EVIDENCE_PREFIX).join(" ");
   const violations = [];
-  const report = (rule, pattern) => {
-    const match = new RegExp(`${EVIDENCE_BOUNDARY}(${pattern})`).exec(masked);
+  const report = (rule, pattern, { anchored = true } = {}) => {
+    const source = anchored ? `${EVIDENCE_BOUNDARY}(${pattern})` : `(${pattern})`;
+    const match = new RegExp(source).exec(masked);
     if (match) violations.push({ rule, sample: match[1] });
   };
 
-  const backslash = /(\\[^\s`"')]*)/.exec(masked);
-  if (backslash) violations.push({ rule: "backslash path", sample: backslash[1] });
-
-  const fileUri = /\b(file:\S*)/.exec(masked);
-  if (fileUri) violations.push({ rule: "file URI", sample: fileUri[1] });
-
-  report("protocol-relative path", String.raw`//[^\s\`"')]*`);
+  report("backslash path", String.raw`\\[^\s\`"')]*`);
+  report("file URI", String.raw`\bfile:\S*`);
+  report("protocol-relative path", String.raw`//[^\s\`"')]*`, { anchored: false });
   report("environment variable path", String.raw`\$[A-Za-z_{][^\s\`"')]*`);
-
-  const percentVariable = /(%[A-Za-z_][A-Za-z0-9_]*%)/.exec(masked);
-  if (percentVariable) violations.push({ rule: "environment variable path", sample: percentVariable[1] });
-
+  report("environment variable path", String.raw`%[A-Za-z_][A-Za-z0-9_]*%`, { anchored: false });
   report("home-relative path", String.raw`~[^\s\`"')]*`);
-  report("relative parent path", String.raw`\.\.[\\/][^\s\`"')]*`);
-  report("absolute path", String.raw`/[^\s\`"'),;:]*`);
+  report("relative parent path", String.raw`\.\.[\\/][^\s\`"')]*`, { anchored: false });
+  // Matched wherever it appears, not only after a delimiter: `-o/opt/bin` and
+  // `2>/opt/evidence` glue a path to a word or a redirection. A token-final
+  // slash (`<run>/`) ends the token and is not a path segment.
+  report("absolute or path-like segment", String.raw`/[^\s\`"'),;:]+`, { anchored: false });
 
   return violations;
 }

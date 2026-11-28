@@ -2626,7 +2626,7 @@ test("runtime evidence path must be ignored and external_directory must stay den
         ["environment variable path", "%TEMP%"],
         ["backslash path", "\\opt\\"],
         ["backslash path", "\\\\server\\share"],
-        ["backslash path", "..\\..\\opt"],
+        ["relative parent path", "..\\..\\opt"],
         ["relative parent path", "../../opt"],
       ];
       for (const [rule, bad] of cases) {
@@ -2649,6 +2649,38 @@ test("runtime evidence path must be ignored and external_directory must stay den
     }
   });
 
+  await t.test("skill glues evidence to a shell delimiter", () => {
+    const cwd = makeFixture();
+    try {
+      const rel = "skills/oak-runtime-verification/SKILL.md";
+      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+      const cases = [
+        ["cmd 2>/opt/evidence", "redirection"],
+        ["-o/opt/bin", "glued option"],
+        [">>/opt/log", "append redirection"],
+        ["**/opt/evidence**", "glob"],
+        ["\u201C/opt/evidence\u201D", "typographic quotes"],
+        [".oak/../../opt", "mid-path traversal"],
+      ];
+      for (const [bad, label] of cases) {
+        const mutated = source.replace(
+          "Evidence is never committed.",
+          `Store it in \`${bad}\` as well. Evidence is never committed.`,
+        );
+        assert.notEqual(mutated, source, `fixture must actually change for ${label}`);
+        write(rel, mutated, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${bad} (${label})`);
+        assert.match(
+          result.stderr,
+          /Evidence orders an out-of-workspace (?:absolute or path-like segment|relative parent path)/,
+        );
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   await t.test("skill sends evidence to an arbitrary absolute path", () => {
     const cwd = makeFixture();
     try {
@@ -2659,7 +2691,7 @@ test("runtime evidence path must be ignored and external_directory must stay den
         write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
         const result = runHarness(cwd);
         assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
-        assert.match(result.stderr, /out-of-workspace (?:backslash path|absolute path|evidence location)/);
+        assert.match(result.stderr, /out-of-workspace (?:backslash path|absolute or path-like segment|evidence location)/);
       }
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
@@ -2675,7 +2707,7 @@ test("runtime evidence path must be ignored and external_directory must stay den
         write(rel, source.replaceAll("<repo>/.oak/evidence/", replacement), cwd);
         const result = runHarness(cwd);
         assert.notEqual(result.status, 0, `checker accepted ${replacement}`);
-        assert.match(result.stderr, /out-of-workspace evidence location|absolute or temporary path/);
+        assert.match(result.stderr, /out-of-workspace evidence location/);
       }
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });

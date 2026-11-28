@@ -139,19 +139,26 @@ The harness check validates:
   sandboxes the workspace. Runtime verification evidence therefore stays inside
   the workspace by design, under `<repo>/.oak/evidence/<run>/`, which is
   writable while `external_directory: deny` holds. The checker requires the
-  literal `<repo>/.oak/evidence/` path, and inside its Evidence section it
-  rejects every out-of-workspace path family without enumerating locations. With
-  the canonical prefix masked out, the section may not contain: any backslash
-  (which covers `\opt\`, UNC `\\server\share`, `C:\` and `..\..\opt`),
-  `file:` URIs, a protocol-relative `//path`, environment variables
-  (`$HOME`, `${HOME}`, `$XDG_*`, `%TEMP%`, `%TMP%`), `~` at the start of a
-  token, a `..` parent traversal (`../../opt`) or a token that starts with `/`. A path fragment inside a word
-  (`.oak/`, `<run>/`) is not a token and stays allowed, so the skill's own
-  sentence keeps passing. The scan is scoped to the Evidence section because
-  other sections legitimately name things like `/autonomous`; outside Evidence
-  only the document-wide literal list of known temp, home and volume roots
-  applies. The checker also fails when a versioned workspace does not ignore
-  `.oak/`. Both permission forms are parsed: the
+  literal `<repo>/.oak/evidence/` path. Inside its Evidence section, with that
+  prefix masked out, a coherence guardrail rejects these path families:
+  backslash paths (Windows drives, UNC, escaped separators), `file:` URIs,
+  protocol-relative `//path`, `$VAR`/`${VAR}`/`%VAR%` environment variables,
+  `~` at the start of a token, `..` followed by a separator (including mid-path,
+  as in `.oak/../../opt`), and a slash that continues into a path segment. A
+  token-final slash (`<run>/`) or a fragment inside a word (`.oak/`) is not a
+  segment, so the skill's own sentence keeps passing. Shaped tokens are
+  recognised at these delimiters: whitespace, backtick, `"`, `'`, `(`, `[`,
+  `{`, `=`, `:`, `,`, `>`, `|`, `;`, `&`, `*`, `+`, `@`, `#`, `!`, `?`, `^`, and
+  the typographic quotes `“ ” ‘ ’ « »`; the slash rule itself is
+  matched anywhere, so glued forms such as `-o/opt/bin` or `2>/opt/evidence` are
+  covered too. This is a coherence guardrail, not a sandbox: encoded or
+  obfuscated forms, free prose without separators, and paths glued to delimiters
+  outside that list are out of scope. The real write control is
+  `external_directory: deny`, which the checker also enforces. The scan is
+  scoped to the Evidence section because other sections legitimately name things
+  like `/autonomous`; outside Evidence only the document-wide literal list of
+  known temp, home and volume roots applies. A versioned workspace must also
+  ignore `.oak/`. Both permission forms are parsed: the
   `external_directory` decision must resolve to `deny` as a string or as an
   object rule set, in `opencode.json` and in the `agents/developer.md`
   frontmatter, where every occurrence counts and prose cannot mask it. An
