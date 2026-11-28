@@ -2396,7 +2396,6 @@ function checkSessionSourceDocs() {
   for (const token of [
     "opencode.db",
     "RAW_SESSIONS_DIR",
-    "/raw-sessions",
     "collect-session-evidence.mjs",
     "normalized-sessions.jsonl",
     "session-sources.summary.json",
@@ -2413,6 +2412,43 @@ function checkSessionSourceDocs() {
   ]) {
     if (!docs.includes(token)) fail(`docs/ai/evolution/session-sources.md: missing ${token}`);
   }
+  // Private by default: the collector must not steer operators back to the
+  // working tree, and the machine-specific fallback path is gone for good.
+  for (const token of ["XDG_STATE_HOME", "oak/session-evidence", "--allow-repo-output", "public/execution-evidence.json", "EVIDENCE_LIMIT"]) {
+    if (!docs.includes(token)) fail(`docs/ai/evolution/session-sources.md: missing ${token}`);
+  }
+  if (docs.includes("/raw-sessions")) {
+    fail("docs/ai/evolution/session-sources.md: raw exports must be opt-in via RAW_SESSIONS_DIR only");
+  }
+
+  // The collector must follow its own contract: no machine-specific fallback
+  // source, storage through the shared module, and no ad hoc writes.
+  const collector = read("scripts/collect-session-evidence.mjs");
+  if (/\/Volumes\//.test(collector)) {
+    fail("scripts/collect-session-evidence.mjs: machine-specific source path must not be hardcoded");
+  }
+  if (collector.includes('"/raw-sessions"')) {
+    fail("scripts/collect-session-evidence.mjs: /raw-sessions fallback must be removed");
+  }
+  for (const token of [
+    "session-evidence-storage.mjs",
+    "assertOutputLocation",
+    "sanitizeForPublic",
+    "writeFileAtomicSecure",
+    "EvidenceLimitError",
+  ]) {
+    if (!collector.includes(token)) fail(`scripts/collect-session-evidence.mjs: missing ${token}`);
+  }
+  if (!exists("scripts/session-evidence-storage.mjs")) {
+    fail("scripts/session-evidence-storage.mjs: missing evidence storage module");
+  }
+  // npm does not pack `.gitignore` files, so an installed target has none: the
+  // collector writes to the state directory there and the `runs/*/raw/` rule is
+  // defense in depth for this repository, where `scripts/check.sh` requires the
+  // file to exist.
+  if (exists(".gitignore") && !gitignoreCovers(".gitignore", "docs/ai/evolution/runs/*/raw")) {
+    fail(".gitignore: staged raw session evidence must stay ignored as defense in depth");
+  }
 
   const evidence = read("docs/ai/harness/evidence.md");
   for (const token of ["opencode.db", "collect-session-evidence.mjs", "execution-trees.jsonl", "cursor.json", "tree_time_updated_max", "root_session_id", "discovered", "accepted", "skipped", "skip_reasons"]) {
@@ -2423,6 +2459,18 @@ function checkSessionSourceDocs() {
   for (const token of ["session-sources.md", "opencode.db", "collect-session-evidence.mjs", "execution-trees.jsonl", "cursor.json", "parent_id"]) {
     if (!readme.includes(token)) fail(`docs/ai/evolution/README.md: missing session-source token ${token}`);
   }
+}
+
+function gitignoreCovers(rel, directory) {
+  if (!exists(rel)) return false;
+  const target = directory.replace(/\/+$/, "");
+  for (const line of read(rel).split(/\r?\n/)) {
+    const entry = line.replace(/#.*$/, "").trim();
+    if (!entry) continue;
+    const normalized = entry.replace(/^\/+/, "").replace(/\/+$/, "").replace(/^\*\*\//, "");
+    if (normalized === target || normalized === `${target}/**`) return true;
+  }
+  return false;
 }
 
 /**

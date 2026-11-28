@@ -4,10 +4,12 @@
 
 - `$HOME/.local/share/opencode/opencode.db`
 
-Optional secondary raw exports:
+Optional secondary raw exports (opt-in only):
 
 - `RAW_SESSIONS_DIR`
-- `/raw-sessions`
+
+No machine-specific fallback path is built into the collector: if
+`RAW_SESSIONS_DIR` is unset or missing, the raw export is simply skipped.
 
 ## Priority
 
@@ -56,15 +58,46 @@ node scripts/collect-session-evidence.mjs --iteration iteration-XXX
 
 or use `--full-rescan` for audits and recovery.
 
-The collector writes staged artifacts under:
+`--iteration` is private by default: it writes outside any working tree, under
 
-- `docs/ai/evolution/runs/iteration-XXX/raw/session-sources.summary.json`
-- `docs/ai/evolution/runs/iteration-XXX/raw/normalized-sessions.jsonl`
-- `docs/ai/evolution/runs/iteration-XXX/raw/execution-trees.jsonl`
-- `docs/ai/evolution/runs/iteration-XXX/raw/cursor.json`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/session-sources.summary.json`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/normalized-sessions.jsonl`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/execution-trees.jsonl`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/cursor.json`
+
+Directories are created `0700` and files `0600`, and each file is written with a
+temporary file, `fsync` and a rename, so an interrupted run never leaves a
+half-written artifact.
+
+`--output-dir <dir>` redirects the evidence root. If the destination is inside a
+git working tree the collector refuses to run unless `--allow-repo-output` is
+passed; the repository `runs/*/raw/` ignore rule remains as defense in depth.
+Raw artifacts are private working data: they keep models, prompts and absolute
+paths and are never committed.
+
+The sanitized view lives beside them:
+
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/public/execution-evidence.json`
+
+It keeps agents, tokens, durations, `run_id` and `review_skipped_reason`, drops
+models, absolute paths, prompts, session titles and `raw_path`, and replaces
+session ids with a stable hash so trees stay internally consistent.
 
 Sidecars should consume staged artifacts instead of reading external directories
 directly.
+
+## Limits
+
+The collector enforces deterministic caps and fails with `EVIDENCE_LIMIT`
+before writing anything:
+
+- `max_stdout_bytes`: no unbounded `sqlite3` buffer, and no unbounded
+  `JSON.parse` of it;
+- `max_trees` and `max_sessions`: bounded corpus per run;
+- `max_output_bytes`: bounded serialized output.
+
+Overrides use `OAK_EVIDENCE_MAX_STDOUT_BYTES`, `OAK_EVIDENCE_MAX_TREES`,
+`OAK_EVIDENCE_MAX_SESSIONS` and `OAK_EVIDENCE_MAX_OUTPUT_BYTES`.
 
 ## Incremental cursor
 

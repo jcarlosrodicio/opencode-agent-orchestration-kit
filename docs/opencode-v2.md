@@ -197,6 +197,15 @@ an OpenAI-compatible provider model, on OpenCode 2.0.18 and OpenCode 1.18.4:
 | An open task run records `agent_session` events for the root and child sessions | pass | pass |
 | `collect-session-evidence.mjs --run` rebuilds the execution trees from the database | pass (`session_v2`) | covered by unit tests |
 
+Evidence collection itself is version-agnostic but its destination is not: with
+`--iteration iteration-XXX` the collector now writes to the private state
+directory, `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/`
+(`raw/` at `0700`/`0600` plus `public/execution-evidence.json`). `--output-dir`
+redirects that root, and a destination inside a git working tree is refused
+without `--allow-repo-output`. Only the sanitized public artifact is safe to
+publish; the raw artifacts carry models, prompts and absolute paths and are not
+committed.
+
 OpenCode 2 behavior that shaped the smoke:
 
 - `opencode --version` prints `opencode v2.0.18`.

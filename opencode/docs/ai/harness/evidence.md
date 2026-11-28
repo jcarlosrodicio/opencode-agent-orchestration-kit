@@ -82,13 +82,21 @@ Local default source:
 
 - `~/.local/share/opencode/opencode.db`
 
-Optional raw sources:
+Optional raw sources are opt-in only:
 
 - `RAW_SESSIONS_DIR`
-- `/raw-sessions`
 
-The collector should write staged artifacts under `runs/iteration-XXX/raw/` and
-record, per source:
+`--iteration` writes to the private state directory, outside any working tree:
+
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/raw/`
+- `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/public/`
+
+Directories are `0700` and files are `0600`. `--output-dir` is available for
+throwaway runs, but a destination inside a git working tree requires the
+explicit `--allow-repo-output` flag, and even then it is never committed. The
+repository keeps a `runs/*/raw/` ignore rule as defense in depth.
+
+The collector records, per source:
 
 - `discovered`
 - `accepted`
@@ -100,6 +108,12 @@ The primary `/evolve` evidence should be written as execution trees:
 - `execution-trees.jsonl`
 - `cursor.json`
 
+Only the sanitized artifact is meant to travel:
+
+- `public/execution-evidence.json` keeps agents, tokens, durations, `run_id`
+  and `review_skipped_reason`, and drops models, absolute paths, prompts,
+  session titles and raw paths, replacing session ids with a stable hash.
+
 Rules:
 
 - each execution tree groups one root session and all descendants linked by `parent_id`
@@ -107,6 +121,11 @@ Rules:
 - the canonical cursor uses `tree_time_updated_max` and `root_session_id`
 - raw exports are supplemental only and do not advance the cursor
 - a full-rescan mode should remain available for audits and recovery
+- the raw artifacts are private working data and are not committed by default;
+  the sanitized artifact is the only one safe to publish
+- deterministic caps (`max_stdout_bytes`, `max_trees`, `max_sessions`,
+  `max_output_bytes`) fail the run with `EVIDENCE_LIMIT` before anything is
+  written, so a failed collection leaves no partial iteration
 - `debugger` and `evolver` should consume these staged artifacts first rather
   than recalculating mechanical metrics with ad hoc scripting, unless a
   limitation is made explicit

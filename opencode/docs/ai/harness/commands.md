@@ -330,9 +330,16 @@ Init/context policy:
 Session sources:
 
 - Primary source: `~/.local/share/opencode/opencode.db`
-- Optional raw sources: `session_sources` from `RAW_SESSIONS_DIR` or `/raw-sessions`
+- Optional raw source, opt-in only: `RAW_SESSIONS_DIR`
 - Required staging step: `node scripts/collect-session-evidence.mjs --iteration iteration-XXX`
 - Without external raw exports, `/evolve` still runs from `opencode.db`
+- Staged output goes to the private state directory,
+  `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/iteration-XXX/`
+  (`raw/` plus `public/`), with `0700` directories and `0600` files
+- `--output-dir` writes elsewhere; a destination inside a git working tree
+  requires `--allow-repo-output` and is still never committed
+- Only `public/execution-evidence.json` is sanitized enough to publish; it drops
+  models, prompts and absolute paths and hashes session ids
 - Primary evidence is tree-based, not flat-session based
 - `parent_id` links the root session and subagent children
 - Canonical incremental cursor: `tree_time_updated_max` + `root_session_id`

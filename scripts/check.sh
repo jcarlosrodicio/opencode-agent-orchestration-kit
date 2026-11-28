@@ -65,6 +65,9 @@ opencode/scripts/shell-export-guard-core.d.mts
 opencode/scripts/shell-export-guard-core.test.mjs
 opencode/scripts/session-sources.mjs
 opencode/scripts/session-sources.d.mts
+opencode/scripts/session-evidence-storage.mjs
+opencode/scripts/session-evidence-storage.d.mts
+opencode/scripts/session-evidence-storage.test.mjs
 typecheck/v2/package.json
 typecheck/v2/package-lock.json
 typecheck/v2/tsconfig.json
