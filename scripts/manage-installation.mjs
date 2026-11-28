@@ -1589,8 +1589,15 @@ export function createInstallationManager(options) {
       );
     }
     const candidates = new Set();
+    const configProblems = [];
     for (const configFile of ["opencode.json", "tui.json", "cli.json"]) {
-      const config = readTargetJson(targetRoot, configFile);
+      let config;
+      try {
+        config = readTargetJson(targetRoot, configFile);
+      } catch {
+        configProblems.push(configFile);
+        continue;
+      }
       if (!Array.isArray(config?.plugin)) continue;
       for (const reference of config.plugin) {
         if (typeof reference !== "string" || !reference.startsWith("./")) continue;
@@ -1627,21 +1634,37 @@ export function createInstallationManager(options) {
       }
     };
     walk("plugins", false);
-    if (candidates.size === 0) {
+    if (candidates.size === 0 && configProblems.length === 0) {
       return doctorCheck("plugin-entries", "not-applicable", "no plugin entry files are installed");
     }
-    const missing = [];
+    const absent = [];
+    const incomplete = [];
     const unreadable = [];
+    let inspected = 0;
     for (const relative of [...candidates].sort()) {
       let text;
       try {
-        if (inspectTargetPath(targetRoot, relative, fsOps).kind !== "file") continue;
+        if (inspectTargetPath(targetRoot, relative, fsOps).kind !== "file") {
+          absent.push(relative);
+          continue;
+        }
         text = fsOps.readFileSync(path.join(targetRoot, relative), "utf8");
       } catch {
         unreadable.push(relative);
         continue;
       }
-      if (!pluginEntryExposesRuntime(text)) missing.push(relative);
+      inspected += 1;
+      if (!pluginEntryExposesRuntime(text)) incomplete.push(relative);
+    }
+    if (configProblems.length > 0) {
+      return doctorCheck(
+        "plugin-entries",
+        "action-required",
+        configProblems.length === 1
+          ? `${configProblems[0]} cannot be read`
+          : `${configProblems.length} plugin configuration files cannot be read`,
+        `restore or fix ${configProblems[0]}`,
+      );
     }
     if (unreadable.length > 0) {
       return doctorCheck(
@@ -1651,18 +1674,22 @@ export function createInstallationManager(options) {
         `review ${unreadable[0]}`,
       );
     }
-    return missing.length === 0
-      ? doctorCheck(
-        "plugin-entries",
-        "pass",
-        `${candidates.size} plugin entries expose setup or server`,
-      )
-      : doctorCheck(
+    if (absent.length > 0 || incomplete.length > 0) {
+      const attention = absent.length + incomplete.length;
+      return doctorCheck(
         "plugin-entries",
         "action-required",
-        `${missing.length} plugin entries expose neither setup nor server`,
-        `add setup or server to ${missing[0]}`,
+        attention === 1
+          ? "1 plugin entry requires attention"
+          : `${attention} plugin entries require attention`,
+        absent.length > 0 ? `restore ${absent[0]}` : `add setup or server to ${incomplete[0]}`,
       );
+    }
+    return doctorCheck(
+      "plugin-entries",
+      "pass",
+      `${inspected} plugin entries expose setup or server`,
+    );
   }
 
   function ownershipDoctorChecks(targetRoot, inspection, plan) {

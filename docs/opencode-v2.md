@@ -65,8 +65,10 @@ One repository and one installed payload serve both lines.
 - `oc-switch --check-catalog` is a non-interactive check: it resolves the
   OpenCode binary, reads the model catalog and prints `catalog models=<n>`.
   It exits `1` when the catalog is empty, and it never writes `state.json` or
-  shell startup files. The OpenCode 2 default smoke uses it to prove that the
-  catalog is readable before the TUI opens.
+  shell startup files. Only the `default` smoke pinned to
+  `opencode_v2.stable_tested` (currently `2.4.1`) runs it; older OpenCode 2
+  releases do not list models through `opencode models`, so their default
+  smoke stays catalog-free.
 
 ## Layout rules
 
@@ -175,11 +177,12 @@ Results recorded on 2026-09-27 on macOS (arm64) with Node.js 24.14.1.
 - `bash scripts/opencode-compat-smoke.sh core 1.14.41` and `core 1.18.4`: ok.
 
 Recorded again on 2026-11-28 with the pinned `2.4.1` boundary:
-`node scripts/opencode-v2-smoke.mjs default 2.4.1` passed. The default smoke
-also runs `oc-switch --check-catalog` against the same binary and requires a
-non-empty catalog; the step reported `catalog models=12`. The default smoke
-declares one local provider (`oak-catalog`) with no credentials, so the
-catalog check does not depend on a model registry login.
+`node scripts/opencode-v2-smoke.mjs default 2.4.1` passed. That pinned default
+smoke also runs `oc-switch --check-catalog` against the same binary and
+requires a non-empty catalog; the step reported `catalog models=12`. Only this
+`opencode_v2.stable_tested` default smoke runs the catalog step and declares
+the local `oak-catalog` provider (no credentials), so the check does not depend
+on a model registry login and older OpenCode 2 default smokes stay unchanged.
 
 Manual sessions ran in an isolated config installed with `oak install`, with
 an OpenAI-compatible provider model, on OpenCode 2.0.18 and OpenCode 1.18.4:

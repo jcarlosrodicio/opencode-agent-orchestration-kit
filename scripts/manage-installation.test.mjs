@@ -540,6 +540,37 @@ test("[D019] doctor diagnostic plugin-entries reads OpenCode 2 cli.json referenc
   assert.match(entries.action, /tools\/cli-only\.ts/);
 });
 
+test("[D020] doctor diagnostic plugin-entries reports a referenced entry that is missing", async (t) => {
+  const fixture = await installedDoctorFixture(t);
+  put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugin: ["./tools/absent.ts"] })}\n`);
+  const manager = managerFixture(fixture.sourceRoot, {
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+  });
+  const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
+  const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
+  assert.equal(entries.status, "action-required");
+  assert.equal(entries.summary, "1 plugin entry requires attention");
+  assert.match(entries.action, /restore tools\/absent\.ts/);
+  assert.equal(JSON.stringify(result.report).includes(fixture.targetRoot), false);
+});
+
+test("[D021] doctor diagnostic plugin-entries degrades an unreadable cli.json instead of aborting", async (t) => {
+  const fixture = await installedDoctorFixture(t);
+  put(fixture.targetRoot, "cli.json", "{bad\n");
+  const manager = managerFixture(fixture.sourceRoot, {
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.4.1\n", stderr: "" }),
+  });
+  const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
+  const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
+  assert.equal(entries.status, "action-required");
+  assert.equal(entries.summary, "cli.json cannot be read");
+  assert.match(entries.action, /restore or fix cli\.json/);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.report.checks.length, 13);
+  assert.equal(result.report.checks.find((entry) => entry.id === "dependencies").status, "pass");
+  assert.equal(JSON.stringify(result.report).includes(fixture.targetRoot), false);
+});
+
 test("[D007] doctor diagnostic installed-files and file-drift preserve lifecycle evidence", async (t) => {
   const fixture = await installedDoctorFixture(t);
   const passing = await fixture.manager.run("doctor", { targetRoot: fixture.targetRoot });

@@ -155,7 +155,9 @@ inspects, without executing them, the local `./...` plugin references from
 `opencode.json`, `tui.json` and `cli.json`, and the `plugins/` entry files that
 OpenCode 2 will load, and reports a file whose default export has neither
 `setup` nor `server` as `action-required`. Findings name the entry's
-repository-relative path, never an absolute path or its contents.
+repository-relative path, never an absolute path or its contents. A referenced
+entry that is missing or cannot be read, and an unreadable `cli.json`, are
+actionable findings rather than fatal analysis errors.
 
 External pinned plugins are reported as `info` when they cannot be verified
 offline; missing local plugin files are actionable. Ordinary doctor does not

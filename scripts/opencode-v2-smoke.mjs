@@ -133,7 +133,10 @@ async function stop(child) {
 
 async function main() {
   const { mode, request } = parseSmokeArgs(process.argv.slice(2));
-  const verifyCatalog = shouldVerifyCatalog(mode, request, stableTestedBoundary());
+  // Lazy: core and latest runs never read compatibility.json for a catalog
+  // step they do not use.
+  const verifyCatalog = mode === "default"
+    && shouldVerifyCatalog(mode, request, stableTestedBoundary());
   const smokeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "oak-opencode-v2."));
   const privatePaths = [smokeRoot, fs.realpathSync(smokeRoot), ROOT, os.homedir()].filter(Boolean);
   const safe = (text) => privatePaths.reduce((value, hidden) => value.split(hidden).join("<redacted>"), String(text));
