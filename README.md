@@ -760,9 +760,13 @@ A Docker setup is included:
 
 ```bash
 cd docker/open-design
+umask 077
 cp .env.example .env
 docker compose up -d --build
 ```
+
+`umask 077` creates `.env` with mode `0600`, because the LAN profile later adds
+the bearer token to that file.
 
 If Open Design should use OpenCode as a design engine, authenticate inside the container:
 
@@ -785,9 +789,17 @@ instead of changing the default mapping:
 
 ```bash
 cd docker/open-design
+umask 077
+touch .env && chmod 600 .env
 printf 'OD_LAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose --profile lan up -d
 ```
+
+`OD_LAN_BIND` defaults to `127.0.0.1`, so the profile binds the gateway to the
+Docker host loopback. To reach it from another machine, put an encrypted tunnel
+(SSH, WireGuard, Tailscale) or an authenticated HTTPS reverse proxy in front
+instead of publishing the gateway's plain HTTP port. The token step keeps
+existing `.env` content and restricts the file to `0600` before appending.
 
 The LAN profile publishes only the gateway port and never mounts
 `opencode-auth`; every request must send `Authorization: Bearer
@@ -993,9 +1005,12 @@ Security recommendations:
 - Do not commit private `PRODUCT.md` or `DESIGN.md` files unless intended.
 - Treat Open Design as a privileged local tool because it can run local agent CLIs and write files inside project workspaces.
 - Keep the Docker default on loopback. For LAN access use the opt-in `lan`
-  profile, which requires `OD_LAN_TOKEN` and does not share container auth.
+  profile, which requires `OD_LAN_TOKEN`, binds host loopback by default, and
+  does not share container auth.
 - Do not expose Open Design directly to the Internet without authentication.
-- Prefer localhost, VPN, Tailscale, WireGuard, or authenticated HTTPS through a reverse proxy.
+- Prefer localhost, an encrypted tunnel (VPN, Tailscale, WireGuard), or
+  authenticated HTTPS through a reverse proxy; never publish plain HTTP
+  directly.
 
 ## Troubleshooting
 

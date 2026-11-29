@@ -1,0 +1,7 @@
+# Default-deny build context: everything in this directory is excluded and
+# only the inputs the Dockerfile actually copies are let back in. Local data,
+# auth, environment files and docs never reach the Docker daemon.
+*
+!Dockerfile
+!entrypoint.mjs
+!auth-gateway.mjs

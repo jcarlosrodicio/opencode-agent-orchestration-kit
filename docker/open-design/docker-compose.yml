@@ -13,18 +13,22 @@ services:
       - ./data:/app/open-design/.od
       - ./opencode-od:/home/opencode/.config/opencode:ro
       - ./opencode-auth:/home/opencode/.local/share/opencode
+    networks:
+      - od-local
     restart: unless-stopped
 
   # Opt-in LAN exposure. Never mounts opencode-auth: the LAN container keeps
-  # its own credentials. Only the authentication gateway port is published;
-  # the daemon port stays inside the Docker network. Every request must
-  # present OD_LAN_TOKEN, and the container exits when the token is missing.
+  # its own credentials. Only the authentication gateway port is published,
+  # bound to host loopback by default (set OD_LAN_BIND only behind an
+  # encrypted tunnel or HTTPS proxy); the daemon port stays inside the Docker
+  # network. Every request must present OD_LAN_TOKEN, and the container exits
+  # when the token is missing.
   open-design-lan:
     profiles: ["lan"]
     build: .
     container_name: open-design-lan
     ports:
-      - "${OD_LAN_BIND:-0.0.0.0}:${OD_LAN_PORT:-7458}:7457"
+      - "${OD_LAN_BIND:-127.0.0.1}:${OD_LAN_PORT:-7458}:7457"
     environment:
       OD_LAN_MODE: "1"
       OD_PORT: ${OD_PORT:-7456}
@@ -36,4 +40,12 @@ services:
     volumes:
       - ./data-lan:/app/open-design/.od
       - ./opencode-od:/home/opencode/.config/opencode:ro
+    networks:
+      - od-lan
     restart: unless-stopped
+
+# Each profile gets its own network so neither instance can reach the other.
+# They are not internal: both need egress to the model providers.
+networks:
+  od-local:
+  od-lan:

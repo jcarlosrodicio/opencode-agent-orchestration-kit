@@ -14,8 +14,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const COMPOSE = "docker/open-design/docker-compose.yml";
 const ENV_EXAMPLE = "docker/open-design/.env.example";
+const DOCKERIGNORE = "docker/open-design/.dockerignore";
 const GATEWAY = "docker/open-design/auth-gateway.mjs";
 const ENTRYPOINT = "docker/open-design/entrypoint.mjs";
+const BUILD_CONTEXT_FILES = ["Dockerfile", "entrypoint.mjs", "auth-gateway.mjs"];
 const SURFACES = [
   "README.md",
   "docs",
@@ -26,7 +28,10 @@ const SURFACES = [
 ];
 
 const LOOPBACK_PORT = /^127\.0\.0\.1:(?:\$\{OD_PORT:-\d+\}|\d+):\d+$/;
-const LAN_PORT = /:7457$/;
+// The LAN gateway must stay on host loopback unless the operator opts into a
+// different bind address on purpose. An implicit 0.0.0.0 publishes plain HTTP
+// on every host interface.
+const LAN_PORT = /^(?:\$\{OD_LAN_BIND:-127\.0\.0\.1\}|127\.0\.0\.1):(?:\$\{OD_LAN_PORT:-\d+\}|\d+):7457$/;
 // RFC1918 literals are fine inside tests and the URL policy module, which
 // exists precisely to reject them. Every public surface must stay generic.
 const RFC1918 = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})(?![\d.])/;
@@ -74,6 +79,41 @@ export function parseComposeServices(text) {
   return services;
 }
 
+export function parseTopLevelNetworks(text) {
+  const networks = [];
+  let insideNetworks = false;
+
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === "" || /^\s*#/.test(line)) continue;
+    const indent = /^\s*/.exec(line)[0].length;
+    if (indent === 0) {
+      insideNetworks = /^networks:\s*$/.test(line);
+      continue;
+    }
+    if (!insideNetworks || indent !== 2) continue;
+    const name = /^\s*([A-Za-z0-9_.-]+):\s*(?:#.*)?$/.exec(line);
+    if (name) networks.push(name[1]);
+  }
+
+  return networks;
+}
+
+function serviceNetworks(service) {
+  return blockEntries(service, "networks")
+    .map((entry) => {
+      const key = /^([A-Za-z0-9_.-]+)\s*:/.exec(entry);
+      return (key ? key[1] : entry).trim();
+    })
+    .filter(Boolean);
+}
+
+export function parseDockerignore(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+}
+
 function blockEntries(service, block) {
   return (service.blocks[block] ?? []).map((entry) => entry.replace(/^-\s*/, "").replace(/^["']|["']$/g, ""));
 }
@@ -105,6 +145,28 @@ function scanPrivateLiterals(root) {
     }
   }
   return findings;
+}
+
+function validateBuildContext(root) {
+  const patterns = parseDockerignore(readText(root, DOCKERIGNORE));
+  if (patterns.length === 0 || patterns[0] !== "*") {
+    fail(`${DOCKERIGNORE}: must start with a blanket "*" exclusion`);
+  }
+  const extraRules = patterns.filter((pattern) => pattern !== "*" && !pattern.startsWith("!"));
+  if (extraRules.length > 0) {
+    fail(`${DOCKERIGNORE}: must stay default-deny, so it must not add the exclusion "${extraRules[0]}"`);
+  }
+  const exceptions = patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1));
+  for (const name of BUILD_CONTEXT_FILES) {
+    if (!exceptions.includes(name)) {
+      fail(`${DOCKERIGNORE}: must allow the required build file "${name}"`);
+    }
+  }
+  for (const name of exceptions) {
+    if (!BUILD_CONTEXT_FILES.includes(name)) {
+      fail(`${DOCKERIGNORE}: unexpected build-context exception "${name}"`);
+    }
+  }
 }
 
 export function validateOpenDesignCompose(root = ROOT) {
@@ -142,6 +204,10 @@ export function validateOpenDesignCompose(root = ROOT) {
   if (/^OD_HOST=/m.test(envExample) || /^OD_PUBLIC_HOST=/m.test(envExample)) {
     fail(`${ENV_EXAMPLE}: must not document the inert OD_HOST or OD_PUBLIC_HOST`);
   }
+  const activeLanBind = /^OD_LAN_BIND=(.*)$/m.exec(envExample);
+  if (activeLanBind && activeLanBind[1].trim() !== "127.0.0.1") {
+    fail(`${ENV_EXAMPLE}: OD_LAN_BIND must default to 127.0.0.1, never every interface`);
+  }
 
   const lan = services["open-design-lan"];
   if (!lan) fail(`${COMPOSE}: missing the opt-in open-design-lan profile service`);
@@ -163,8 +229,52 @@ export function validateOpenDesignCompose(root = ROOT) {
   }
 
   const lanPorts = blockEntries(lan, "ports");
-  if (lanPorts.length === 0 || !lanPorts.every((port) => LAN_PORT.test(port))) {
+  if (lanPorts.length === 0) {
     fail(`${COMPOSE}: the LAN service must publish the authentication gateway port 7457`);
+  }
+  for (const port of lanPorts) {
+    if (/^(?:0\.0\.0\.0|\$\{OD_LAN_BIND:-0\.0\.0\.0\}):/.test(port)) {
+      fail(`${COMPOSE}: the LAN bind must default to 127.0.0.1, not every interface (found "${port}")`);
+    }
+    if (!LAN_PORT.test(port)) {
+      fail(`${COMPOSE}: the LAN service must publish only the authentication gateway port 7457 on 127.0.0.1 (found "${port}")`);
+    }
+  }
+
+  // The two profiles must not be able to reach each other over a shared Docker
+  // network, and a service without an explicit network would silently join the
+  // implicit default one.
+  const localNetworks = serviceNetworks(local);
+  const lanNetworks = serviceNetworks(lan);
+  if (localNetworks.length === 0) {
+    fail(`${COMPOSE}: the default service must declare a dedicated network`);
+  }
+  if (lanNetworks.length === 0) {
+    fail(`${COMPOSE}: the LAN service must declare a dedicated network`);
+  }
+  const sharedNetwork = localNetworks.find((name) => lanNetworks.includes(name));
+  if (sharedNetwork) {
+    fail(`${COMPOSE}: services must not share a network (found "${sharedNetwork}")`);
+  }
+  const allNetworks = [...localNetworks, ...lanNetworks];
+  if (allNetworks.includes("default")) {
+    fail(`${COMPOSE}: services must not use the implicit default network`);
+  }
+  for (const service of Object.values(services)) {
+    if ("network_mode" in service.blocks) {
+      fail(`${COMPOSE}: services must declare explicit networks, not network_mode`);
+    }
+  }
+  const declaredNetworks = parseTopLevelNetworks(compose);
+  for (const name of allNetworks) {
+    if (!declaredNetworks.includes(name)) {
+      fail(`${COMPOSE}: network "${name}" must be declared at the top level`);
+    }
+  }
+  // internal: true would cut the services off from the model providers they
+  // need, so it is not a valid way to isolate them.
+  if (/^\s*internal:\s*true\s*$/m.test(compose)) {
+    fail(`${COMPOSE}: services need provider egress, so networks must not use internal: true`);
   }
 
   const gateway = readText(root, GATEWAY);
@@ -190,6 +300,8 @@ export function validateOpenDesignCompose(root = ROOT) {
   if (/OD_HOST|OD_PUBLIC_HOST/.test(dockerfile)) {
     fail("docker/open-design/Dockerfile: must not set the inert OD_HOST or OD_PUBLIC_HOST");
   }
+
+  validateBuildContext(root);
 
   const findings = scanPrivateLiterals(root);
   if (findings.length > 0) {
