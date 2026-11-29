@@ -1,0 +1,14 @@
+# Plan de implementación: seguridad del adaptador Open Design
+
+**Objetivo:** cerrar cuatro riesgos de configuración sin cambiar el protocolo del gateway ni desplegar servicios.
+**Diseño:** mantener los dos perfiles, separar sus redes y hacer explícita cualquier exposición fuera de loopback. Reducir el contexto de Docker y proteger el fichero del token por separado.
+**Tecnología:** Docker Compose, contratos estáticos y pruebas con node:test, documentación Markdown.
+
+Ejecutar T1–T4 en orden en el mismo checkout para evitar conflictos en contratos y documentación. En cada cambio de comportamiento: introducir primero la prueba de regresión, comprobar que falla por el motivo esperado, aplicar el cambio mínimo y repetir. No tocar credenciales, datos locales, releases ni servicios en ejecución.
+
+- [ ] **T1 · Publicación LAN.** En docker/open-design/docker-compose.yml y .env.example, fijar el valor por defecto de OD_LAN_BIND en 127.0.0.1 manteniendo el override explícito. En scripts/check-open-design-compose.mjs y su test, rechazar el antiguo valor por defecto. Alinear las guías activas: usar túnel cifrado o proxy HTTPS sin acceso HTTP directo. Aceptación: el gateway sigue requiriendo token y no escucha por defecto en interfaces externas del host.
+- [ ] **T2 · Aislamiento.** En el mismo Compose, asignar una red diferente a cada servicio; no usar internal: true porque necesitan salida a proveedores. Extender el contrato y sus fixtures para detectar una red compartida o el retorno implícito a la red por defecto. Aceptación: servicios sin red común, conservando sus puertos y volúmenes.
+- [ ] **T3 · Contexto de build.** Crear docker/open-design/.dockerignore con exclusión por defecto y excepciones exactas para el Dockerfile y los dos módulos que copia. Añadir un test estático del contrato, sin enumerar ni abrir ficheros privados. Aceptación: los archivos necesarios entran y un nombre desconocido queda fuera; comprobar que el filtro se conserva si el adaptador se distribuye en un paquete.
+- [ ] **T4 · Permisos del token.** Corregir el ejemplo de docs/docker-open-design.md y ejemplos equivalentes activos para crear .env con modo 0600 y restringir uno preexistente antes de añadir el token. No truncar el contenido ni imprimir secretos. Aceptación: validar con un fichero temporal vacío y otro con una línea ficticia previa, bajo umask 022; ambos terminan a 0600 y se conserva la línea.
+
+**Validación conjunta:** ejecutar node --test scripts/check-open-design-compose.test.mjs scripts/open-design-entrypoint.test.mjs scripts/open-design-auth-gateway.test.mjs y las pruebas nuevas; git diff --check. Si Docker Compose está disponible, comprobar el modelo con docker compose config usando únicamente variables ficticias y sin cargar el .env local, construir imágenes ni arrancar contenedores. Informar resultados y omisiones por separado.

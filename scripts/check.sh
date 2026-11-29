@@ -137,6 +137,7 @@ opencode/docs/ai/evolution/benchmarks/manual-scenarios.md
 opencode/docs/ai/evolution/benchmarks/router-scenarios.jsonl
 docker/open-design/Dockerfile
 docker/open-design/docker-compose.yml
+docker/open-design/.dockerignore
 docker/open-design/.env.example
 docker/open-design/auth-gateway.mjs
 docker/open-design/entrypoint.mjs

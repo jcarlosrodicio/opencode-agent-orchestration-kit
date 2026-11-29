@@ -46,7 +46,8 @@ Residual risk, accepted: validation resolves a name and the request later
 connects by hostname, so a DNS answer can change between the two steps
 (rebinding). Closing that gap needs a custom transport or dispatcher, which
 this kit deliberately avoids. Keep the allowlist narrow and use the
-authenticated LAN profile or a VPN for remote access.
+authenticated LAN profile over an encrypted tunnel or an HTTPS proxy for
+remote access.
 
 ## Deployment options
 
@@ -60,10 +61,13 @@ authenticated LAN profile or a VPN for remote access.
 Do not expose Open Design directly to the Internet without authentication,
 VPN, Tailscale, WireGuard, or a secure reverse proxy. The Docker default
 publishes the daemon on `127.0.0.1`; LAN exposure is an explicit `lan` profile
-that publishes only the token gateway port, requires `OD_LAN_TOKEN`, and never
-mounts `opencode-auth`. The daemon is unpublished but binds the container
-interfaces, so the Docker host and containers on that network are trusted;
-the token protects against untrusted LAN clients.
+that publishes only the token gateway port, binds host loopback by default,
+requires `OD_LAN_TOKEN`, and never mounts `opencode-auth`. The daemon is
+unpublished but binds the container interfaces, so the Docker host and
+containers on that network are trusted; the token protects against untrusted
+LAN clients. Keep the bind on loopback and front remote use with an encrypted
+tunnel or an authenticated HTTPS proxy; never expose the gateway's plain HTTP
+port directly.
 
 ## Runtime budgets
 

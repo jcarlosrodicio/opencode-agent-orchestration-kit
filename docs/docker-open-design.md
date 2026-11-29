@@ -2,9 +2,13 @@
 
 ```bash
 cd docker/open-design
+umask 077
 cp .env.example .env
 docker compose up -d --build
 ```
+
+`umask 077` creates `.env` with mode `0600`, because the LAN profile later adds
+the bearer token to that file.
 
 The default service publishes the daemon on `127.0.0.1:${OD_PORT:-7456}`
 only, on the Docker host loopback interface. The daemon itself binds the
@@ -65,14 +69,28 @@ LAN exposure is a separate service behind an authentication gateway:
 
 ```bash
 cd docker/open-design
+umask 077
+touch .env && chmod 600 .env
 printf 'OD_LAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose --profile lan up -d
 ```
 
+`OD_LAN_BIND` defaults to `127.0.0.1`, so selecting the profile still binds the
+gateway to the Docker host loopback. To serve clients on another machine, keep
+that default and put an encrypted tunnel (SSH, WireGuard, Tailscale) or an
+authenticated HTTPS reverse proxy in front. Setting `OD_LAN_BIND` to a host
+address publishes the gateway's plain HTTP port, so do it only behind such a
+proxy and never as direct Internet access.
+
+The token step never truncates `.env`: `touch` preserves existing content,
+`chmod 600` restricts a pre-existing file before the secret is appended, and
+the command itself does not print the token.
+
 What the profile guarantees:
 
 - only the gateway port (container `7457`, host `OD_LAN_PORT`, default `7458`)
-  is published; the daemon port is not published;
+  is published, and on host loopback by default; the daemon port is not
+  published;
 - the daemon still binds the container interfaces, so the Docker host and any
   container joined to that Docker network can reach it directly. The token
   protects against untrusted LAN clients, not against the host;
@@ -92,7 +110,8 @@ What the profile guarantees:
 Browsers cannot add a bearer header to a page load by themselves. Use the LAN
 profile from a client that can send it, or put a reverse proxy in front that
 injects the header after its own authentication. For interactive browser use,
-prefer a VPN or an authenticated HTTPS reverse proxy.
+prefer an encrypted tunnel or an authenticated HTTPS reverse proxy; do not
+expose the gateway's plain HTTP port directly.
 
 ## HTTP LAN and crypto.randomUUID
 

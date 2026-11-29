@@ -5,12 +5,13 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { parseComposeServices, validateOpenDesignCompose } from "./check-open-design-compose.mjs";
+import { parseComposeServices, parseDockerignore, parseTopLevelNetworks, validateOpenDesignCompose } from "./check-open-design-compose.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const FIXTURE_FILES = [
   "docker/open-design/docker-compose.yml",
   "docker/open-design/.env.example",
+  "docker/open-design/.dockerignore",
   "docker/open-design/auth-gateway.mjs",
   "docker/open-design/entrypoint.mjs",
   "docker/open-design/Dockerfile",
@@ -148,8 +149,8 @@ test("rejects a LAN profile without the token or with container auth", () => {
 test("rejects a LAN profile published without the gateway port", () => {
   const root = makeFixture((dir) => {
     edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
-      "- \"${OD_LAN_BIND:-0.0.0.0}:${OD_LAN_PORT:-7458}:7457\"",
-      "- \"${OD_LAN_BIND:-0.0.0.0}:${OD_LAN_PORT:-7458}:7456\"",
+      "- \"${OD_LAN_BIND:-127.0.0.1}:${OD_LAN_PORT:-7458}:7457\"",
+      "- \"${OD_LAN_BIND:-127.0.0.1}:${OD_LAN_PORT:-7458}:7456\"",
     ));
   });
   try {
@@ -157,6 +158,126 @@ test("rejects a LAN profile published without the gateway port", () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("rejects the legacy every-interface LAN bind default", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      '"${OD_LAN_BIND:-127.0.0.1}:${OD_LAN_PORT:-7458}:7457"',
+      '"${OD_LAN_BIND:-0.0.0.0}:${OD_LAN_PORT:-7458}:7457"',
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /LAN bind.*127\.0\.0\.1|127\.0\.0\.1.*LAN bind/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects documenting an every-interface LAN bind", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/.env.example", (text) => text.replace(
+      "# OD_LAN_BIND=127.0.0.1",
+      "OD_LAN_BIND=0.0.0.0",
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /OD_LAN_BIND.*127\.0\.0\.1|127\.0\.0\.1.*OD_LAN_BIND/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects services sharing a Docker network", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      "      - od-local",
+      "      - od-lan",
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /must not share a network/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a service that falls back to the implicit default network", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      "    networks:\n      - od-lan\n",
+      "",
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /dedicated network/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a service network that is not declared at the top level", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      /^  od-lan:\n/m,
+      "",
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /must be declared at the top level/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects an internal network that would block provider egress", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, "docker/open-design/docker-compose.yml", (text) => text.replace(
+      "networks:\n  od-local:\n  od-lan:\n",
+      "networks:\n  od-local:\n    internal: true\n  od-lan:\n",
+    ));
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /internal: true/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const DOCKERIGNORE = "docker/open-design/.dockerignore";
+
+test("parses the adapter build-context filter", () => {
+  const patterns = parseDockerignore(fs.readFileSync(path.join(ROOT, DOCKERIGNORE), "utf8"));
+  assert.equal(patterns[0], "*");
+  assert.deepEqual(patterns.slice(1), ["!Dockerfile", "!entrypoint.mjs", "!auth-gateway.mjs"]);
+});
+
+test("the build context keeps only the files the image copies", () => {
+  const patterns = parseDockerignore(fs.readFileSync(path.join(ROOT, DOCKERIGNORE), "utf8"));
+  const included = patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1));
+  for (const required of ["Dockerfile", "entrypoint.mjs", "auth-gateway.mjs"]) {
+    assert.ok(included.includes(required), required);
+  }
+  for (const excluded of ["docker-compose.yml", ".env", ".env.example", "data/app.sqlite", "opencode-auth/state.json", "unknown.txt"]) {
+    assert.equal(included.includes(excluded), false, excluded);
+  }
+});
+
+test("rejects a build-context exception the image does not need", () => {
+  const root = makeFixture((dir) => {
+    edit(dir, DOCKERIGNORE, (text) => `${text}\n!env.local\n`);
+  });
+  try {
+    assert.throws(() => validateOpenDesignCompose(root), /unexpected build-context exception/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the published package keeps the build-context filter", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.ok(pkg.files.includes("docker/"));
+  assert.equal(pkg.files.some((entry) => entry.startsWith("!docker/open-design/.dockerignore")), false);
 });
 
 test("rejects private address literals on public surfaces", () => {
