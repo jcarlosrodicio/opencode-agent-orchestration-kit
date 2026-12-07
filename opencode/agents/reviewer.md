@@ -64,8 +64,8 @@ task, applicable repository instructions, ADR, specification, or architecture
 documentation explicitly declares them. Directory layout alone is not enough.
 
 For every `review_stage: final`, also load `oak-adversarial-review` and apply it
-at the depth it sets in "Before Stage 1: the project's decisions and the depth"
-before writing findings; the caller may ask for a higher depth, never a lower
+at the depth set by "Before Stage 1: the project's decisions and the depth" in
+`skills/oak-adversarial-review/SKILL.md` before writing findings; the caller may ask for a higher depth, never a lower
 one. Its coverage line opens the output, its
 findings keep the canonical fields above, and its verdict maps to the canonical
 verdict as that skill defines. Do not read the developer's summary, the run

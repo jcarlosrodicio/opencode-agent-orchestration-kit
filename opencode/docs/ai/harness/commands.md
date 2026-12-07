@@ -175,11 +175,8 @@ Criteria:
 - Repair rebuilds the snapshot from the journal. Truncating an incomplete tail,
   releasing an abandoned lock, or migrating schema is explicit; migration
   never reuses approval without renewal.
-- Stop on approved success, exhausted budget, two iterations without progress,
-  impossible validation, scope expansion, overlap with local changes, or a
-  sensitive path.
-- No auto-merge, scheduling, write-enabled MCP connectors, parallel execution,
-  or implicit worktree creation.
+- Its stop conditions and boundaries are "Stop conditions" and "First-version
+  boundaries" in `commands/loop.md`, their only owner.
 
 ## `/loop-status`
 
@@ -195,25 +192,14 @@ corrupt, report the durable error and do not repair or resume automatically.
 
 Contract: explicit invocation -> `developer -> reviewer -> developer (state sync)`.
 
-`/autonomous <objective>` authorizes one task without another human gate
-per iteration. It requires durable state, deterministic validation, new evidence
-for retries, and reviewer-only closure. Before starting, `lead` sets a
-task-specific planned iteration budget from 1 to 6; six remains the hard safety
-ceiling rather than a target. Final reviewer approval stops the cycle
-immediately. An explicit schema migration requires renewed human approval
-before `oak state resume`; earlier approval cannot be reused. It permits at
-most the planned iteration budget and stops on success, no progress, repeated failure, impossible validation, budget,
-protected changes, scope expansion, or one of its seven stop reasons. It works
-on a feature branch inside a task run (`oak run`), writes its reports under
-`docs/ai/runs/<date>-<slug>/`, and ends at an open pull request through
-`oak deliver`, with CI classified; it never merges, deploys, releases or
-publishes. It forbids scheduling, parallelism, worktrees, and write MCP;
-`/loop` retains its human gate and three-iteration bound.
+`/autonomous <objective>` authorizes one task without another human gate per
+iteration. It works on a feature branch inside a task run (`oak run`), writes
+its reports under `docs/ai/runs/<date>-<slug>/`, and ends at an open pull
+request through `oak deliver`, with CI classified; it never merges. `/loop`
+retains its human gate and three-iteration bound.
 
-Use installed `oak state --root .` so consumer repositories do not need to
-contain the runtime. `lead` invokes `reviewer` only as a `task` subagent. A
-durable reviewer session-id/identity/`APPROVE` attestation is required before
-the loop can record `completed`; `opencode run --agent reviewer` is not valid.
+Its rules (iteration budget, cycle, stop reasons, hard limits, denylist and
+the reviewer attestation) live in `commands/autonomous.md`, their only owner.
 
 ## `/mvp-spec`
 
@@ -234,9 +220,9 @@ must respect them; there is no automatic temporal backoff (no runtime).
 - **`developer`**: maximum 2 attempts per delegated task. If validation fails
   twice, `lead` escalates to `reviewer` or closes with `status: blocked` and
   `blocking_questions` instead of retrying indefinitely.
-- **`reviewer`**: maximum 2 rounds (generalizes the "1 pass" of `/plan`).
-  After the second round, `lead` delivers the state with risks or declares it
-  blocked.
+- **`reviewer`**: a final review runs at most the rounds "Stage 5 Rounds" in
+  `skills/oak-adversarial-review/SKILL.md` allows; when the last one still blocks, `lead`
+  declares it blocked. `/plan` keeps its single correction pass.
 - **`/loop`**: maximum 3 iterations per invocation (unchanged; reference to the
   `/loop` contract).
 - **`/loop` vs `developer` retries interaction**: the 2-attempt limit for

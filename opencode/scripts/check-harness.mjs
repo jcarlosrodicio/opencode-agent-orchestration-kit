@@ -3290,11 +3290,71 @@ function checkBlockedCloseoutLanguage() {
 }
 
 /**
+ * Each rule of the loop has one owner; other files point at it instead of
+ * repeating it (ported from norma 0.29.0). Two checks keep that honest:
+ * every `"Heading" in `path`` pointer resolves to a heading of an existing
+ * file, so a pointer never sends an agent nowhere, and the inventory below
+ * keeps each critical rule in the file that owns it. Whitespace is folded,
+ * so rewrapping passes; rewording a rule fails, on purpose.
+ */
+const RULE_INVENTORY = [
+  ["skills/oak-adversarial-review/SKILL.md", "Run in a fresh subagent context, never in the session that wrote the change."],
+  ["skills/oak-adversarial-review/SKILL.md", "Any doubt, the higher depth."],
+  ["skills/oak-adversarial-review/SKILL.md", "**A lowered guarantee blocks, justified or not**"],
+  ["skills/oak-adversarial-review/SKILL.md", "**Three rounds is the cap.**"],
+  ["skills/oak-adversarial-review/SKILL.md", "**Never record counts a review did not produce.**"],
+  ["agents/developer.md", "A change never widens its own selection"],
+  ["agents/developer.md", "A Blocking finding is never deferred"],
+  ["agents/developer.md", "**Do not accept a finding to end the loop**"],
+  ["agents/developer.md", "Never defer one on your own."],
+  ["docs/ai/harness/agents.md", "The gate holds ONLY when every condition is true:"],
+  ["docs/ai/harness/agents.md", "A red, missing, skipped, or `not_run` test is never green"],
+  ["agents/lead.md", "**You always delegate. You do none of those things yourself.**"],
+  ["commands/autonomous.md", "This list is closed. Stop only when:"],
+  ["commands/autonomous.md", "Never bypass hooks or weaken a failing test."],
+  ["commands/loop.md", "Do not write state, invoke `developer`, or modify files before receiving that approval."],
+];
+
+function harnessInstructionFiles() {
+  const skills = fs
+    .readdirSync(path.join(root, "skills"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && exists(`skills/${entry.name}/SKILL.md`))
+    .map((entry) => `skills/${entry.name}/SKILL.md`);
+  return ["AGENTS.md", ...listMarkdown("agents"), ...listMarkdown("commands"), ...skills, ...listMarkdown("docs/ai/harness")];
+}
+
+function headingsOf(rel) {
+  return read(rel)
+    .split(/\r?\n/)
+    .filter((line) => /^#{1,6} /.test(line))
+    .map((line) => line.replace(/^#{1,6} +/, "").trim());
+}
+
+function checkRuleOwners() {
+  for (const rel of harnessInstructionFiles()) {
+    const folded = read(rel).replace(/\s+/g, " ");
+    for (const [, title, target] of folded.matchAll(/"([^"]{1,120})" in `([^`\s]+)`/g)) {
+      const targetRel = target.includes("/") ? target : `skills/${target}/SKILL.md`;
+      if (!exists(targetRel)) {
+        fail(`${rel}: points at "${title}" in ${target}, which does not exist`);
+      } else if (!headingsOf(targetRel).includes(title)) {
+        fail(`${rel}: points at "${title}" in ${target}, which has no such heading`);
+      }
+    }
+  }
+  for (const [owner, rule] of RULE_INVENTORY) {
+    if (!read(owner).replace(/\s+/g, " ").includes(rule)) {
+      fail(`${owner}: the rule it owns is missing: ${rule}`);
+    }
+  }
+}
+
+/**
  * Validate the retry policies contract (ADK pattern 3).
  * Ensures commands.md contains a "Retry Policies" section with explicit
- * limits for developer (max 2 attempts), reviewer (max 2 rounds), /loop
- * (max 3 iterations) and a conceptual backoff note. Also ensures agents.md
- * declares the retry invariant.
+ * limits for developer (max 2 attempts) and /loop (max 3 iterations), a
+ * pointer to the review round cap's owner, and a conceptual backoff note.
+ * Also ensures agents.md declares the retry invariant.
  */
 function checkRetryPoliciesContract() {
   const commandDocs = read("docs/ai/harness/commands.md");
@@ -3304,13 +3364,14 @@ function checkRetryPoliciesContract() {
     fail("docs/ai/harness/commands.md: missing retry policy token Retry Policies");
   }
 
+  const foldedRetrySection = retrySection.replace(/\s+/g, " ");
   for (const token of [
     "maximum 2 attempts",
-    "maximum 2 rounds",
+    '"Stage 5 Rounds" in `skills/oak-adversarial-review/SKILL.md`',
     "maximum 3 iterations",
     "backoff",
   ]) {
-    if (!retrySection.includes(token)) {
+    if (!foldedRetrySection.includes(token)) {
       fail(`docs/ai/harness/commands.md: missing retry policy token ${token}`);
     }
   }
@@ -3671,6 +3732,7 @@ checkHitlDurableContract();
 checkRoutingDeclarativoContract();
 checkBlockedCloseoutLanguage();
 checkRetryPoliciesContract();
+checkRuleOwners();
 checkShellExportGuardContract();
 checkRuntimePermissionPolicy();
 checkOpenDesignToolContract();

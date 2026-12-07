@@ -96,6 +96,11 @@ The harness check validates:
 - minimum consistency between agent contracts and prompts in `agents/*.md`;
 - local `/scope` and `/design` contracts;
 - durable `/loop` runtime, tests, and canonical JSON/JSONL/lock paths;
+- one owner per loop rule: every pointer to a section of another file (a
+  quoted heading followed by `in` and the file's path) in the agents, commands,
+  skills and harness docs resolves to a heading of an existing file,
+  and each critical rule listed in `RULE_INVENTORY` is still in the file that
+  owns it;
 - main docs in `docs/ai/harness/`;
 - benchmark references to replay and evidence taxonomy;
 - AHE run lifecycle under `docs/ai/evolution/runs/`;

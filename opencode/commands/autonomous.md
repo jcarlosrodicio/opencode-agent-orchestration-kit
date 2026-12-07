@@ -67,7 +67,7 @@ oak state resume --root . --slug <slug> --contract .opencode/loops/<slug>.md --s
 oak run event --root . --type runtime_verification surface=<none|command|endpoint|store|screen> verdict=<verdict> evidence_count=<n>
 oak state record --root . --slug <slug> --session-id <RUN> --action-id iteration-<n> --iteration <n> --completed-step <step> --blocking-cause null
 # after each review: the `oak run event --root . --type review ...` line the
-# reviewer's report ends with ("Run event" in oak-adversarial-review), verbatim
+# reviewer's report ends with ("Run event" in `skills/oak-adversarial-review/SKILL.md`), verbatim
 # after the final reviewer approval:
 oak state attest-review --root . --slug <slug> --reviewer-session-id <reviewer child session id> --reviewer-agent reviewer --reviewer-verdict APPROVE
 oak state record --root . --slug <slug> --session-id <RUN> --action-id completed --iteration <n> --completed-step reviewer_approved --blocking-cause null --status completed
@@ -180,9 +180,10 @@ This list is closed. Stop only when:
    public interface, or rewriting pushed history; production, migrations,
    Terraform and Kubernetes land here;
 5. the harness itself blocks;
-6. two attempts at the same failure both failed; attach the output. A third
-   review round that still blocks lands here too: the fixes are not
-   converging, so attach the review report with its three rounds;
+6. two attempts at the same failure both failed; attach the output. A review
+   whose last allowed round ("Stage 5 Rounds" in
+   `skills/oak-adversarial-review/SKILL.md`) still blocks lands here too: the fixes
+   are not converging, so attach the review report with every round;
 7. the task looks wrong or already done.
 
 "I would prefer to confirm" is not a stop reason. Provider rate limits and
