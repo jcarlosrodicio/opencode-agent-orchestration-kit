@@ -44,8 +44,9 @@ const VALID = {
   npm_overrides: {
     "@babel/core": "7.29.7",
     "brace-expansion": "5.0.12",
+    "cross-spawn": "7.1.2",
     effect: "4.0.7",
-    glob: "14.0.2",
+    glob: "14.0.8",
     seroval: "1.6.12",
     "seroval-plugins": "1.6.12",
     zod: "4.6.7",
@@ -92,6 +93,7 @@ function canonicalPolicy() {
 | opencode-ai | ${VALID.external_refs.opencode_ai.version} | exact version |
 | @babel/core override | ${VALID.npm_overrides["@babel/core"]} | exact version |
 | brace-expansion override | ${VALID.npm_overrides["brace-expansion"]} | exact version |
+| cross-spawn override | ${VALID.npm_overrides["cross-spawn"]} | exact version |
 | effect override | ${VALID.npm_overrides.effect} | exact version |
 | glob override | ${VALID.npm_overrides.glob} | exact version |
 | seroval override | ${VALID.npm_overrides.seroval} | exact version |
@@ -204,6 +206,11 @@ function withSurfaceFixture(callback) {
           resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.0.12.tgz",
           integrity: "sha512-braceexpansion",
         },
+        "node_modules/cross-spawn": {
+          version: VALID.npm_overrides["cross-spawn"],
+          resolved: "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+          integrity: "sha512-crossspawn",
+        },
         "node_modules/effect": {
           version: VALID.npm_overrides.effect,
           resolved: "https://registry.npmjs.org/effect/-/effect-4.0.7.tgz",
@@ -211,7 +218,7 @@ function withSurfaceFixture(callback) {
         },
         "node_modules/glob": {
           version: VALID.npm_overrides.glob,
-          resolved: "https://registry.npmjs.org/glob/-/glob-14.0.2.tgz",
+          resolved: "https://registry.npmjs.org/glob/-/glob-14.0.8.tgz",
           integrity: "sha512-glob",
         },
         "node_modules/seroval": {
@@ -619,6 +626,7 @@ for (const [label, current, replacement] of [
   ["Babel override", `| @babel/core override | ${VALID.npm_overrides["@babel/core"]} |`, "| @babel/core override | DRIFTED |"],
   ["brace-expansion override", `| brace-expansion override | ${VALID.npm_overrides["brace-expansion"]} |`, "| brace-expansion override | DRIFTED |"],
   ["glob override", `| glob override | ${VALID.npm_overrides.glob} |`, "| glob override | DRIFTED |"],
+  ["cross-spawn override", `| cross-spawn override | ${VALID.npm_overrides["cross-spawn"]} |`, "| cross-spawn override | DRIFTED |"],
   ["effect override", `| effect override | ${VALID.npm_overrides.effect} |`, "| effect override | DRIFTED |"],
 ]) {
   test(`documentation validation rejects a drifted ${label} pin`, () => {
@@ -710,6 +718,9 @@ for (const [dependency, mutation] of [
   ["glob", (packageData) => { delete packageData.overrides.glob; }],
   ["glob range", (packageData) => { packageData.overrides.glob = "^14.0.2"; }],
   ["glob wrong version", (packageData) => { packageData.overrides.glob = "14.0.1"; }],
+  ["cross-spawn", (packageData) => { delete packageData.overrides["cross-spawn"]; }],
+  ["cross-spawn range", (packageData) => { packageData.overrides["cross-spawn"] = "^7.1.2"; }],
+  ["cross-spawn wrong version", (packageData) => { packageData.overrides["cross-spawn"] = "7.0.6"; }],
   ["effect", (packageData) => { delete packageData.overrides.effect; }],
   ["effect range", (packageData) => { packageData.overrides.effect = "^4.0.7"; }],
   ["effect wrong version", (packageData) => { packageData.overrides.effect = "4.0.6"; }],
