@@ -2405,13 +2405,55 @@ test("harness rejects commands.md without Retry Policies section", () => {
       fs.readFileSync(path.join(cwd, "docs/ai/harness/commands.md"), "utf8")
         .replace(/Retry Policies/g, "Retries")
         .replace(/maximum 2 attempts/g, "up to 2 attempts")
-        .replace(/maximum 2 rounds/g, "up to 2 rounds"),
+        .replace(/"Stage 5 Rounds" in/g, "the rounds in"),
       cwd,
     );
 
     const result = runHarness(cwd);
     assert.notEqual(result.status, 0, "checker accepted commands.md without Retry Policies section");
     assert.match(result.stderr, /docs\/ai\/harness\/commands\.md: missing retry policy token/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a pointer to a heading its target no longer has", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "skills/oak-adversarial-review/SKILL.md";
+    write(rel, fs.readFileSync(path.join(cwd, rel), "utf8").replace("## Stage 5 Rounds", "## Stage 5 Review rounds"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a dead pointer");
+    assert.match(result.stderr, /points at "Stage 5 Rounds" in skills\/oak-adversarial-review\/SKILL\.md, which has no such heading/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a pointer to a file that does not exist", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/lead.md";
+    write(rel, `${fs.readFileSync(path.join(cwd, rel), "utf8")}\nSee "Stage 5 Rounds" in \`skills/oak-review/SKILL.md\`.\n`, cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a pointer to a missing file");
+    assert.match(result.stderr, /agents\/lead\.md: points at "Stage 5 Rounds" in skills\/oak-review\/SKILL\.md, which does not exist/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a rule removed from the file that owns it", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/developer.md";
+    write(rel, fs.readFileSync(path.join(cwd, rel), "utf8").replace("A Blocking finding is never deferred", "A Blocking finding is rarely deferred"), cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a lost rule");
+    assert.match(result.stderr, /agents\/developer\.md: the rule it owns is missing: A Blocking finding is never deferred/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

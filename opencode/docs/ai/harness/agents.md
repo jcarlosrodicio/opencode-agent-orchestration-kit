@@ -156,15 +156,9 @@ runtime and its locks.
 ## Bounded autonomy to a pull request
 
 `/autonomous` uses one explicit user invocation for one objective, not a
-general permission. It reuses durable loop state, requires deterministic
-validation per iteration, and retains `reviewer` as the only completion
-authority. It stops at six iterations or earlier for no progress, repeated
-failure, impossible validation, one of its seven stop reasons, or scope
-expansion. It works on a feature branch inside a task run and ends at an open
-pull request through `oak deliver`; it never merges, deploys, releases or
-publishes, and never enables scheduling, parallelism, write MCP, or worktrees.
-`reviewer` remains a subagent and its APPROVE attestation is required for
-completed state and for delivery.
+general permission, and ends at an open pull request through `oak deliver`.
+`reviewer` remains the only completion authority. Its rules live in
+`commands/autonomous.md`, their only owner.
 
 ## Orchestrated Review
 
@@ -294,3 +288,5 @@ and a routing stop condition, so no consumer has to infer it from prose.
 - `results`: relevant result for each command.
 - `not_run`: validations not run and why.
 - `evidence`: paths, outputs, or observable checks reviewed.
+- `test_mode`: `full`, `selected` or `none`; when the suite may be narrowed is
+  "Choosing which tests to run" in `agents/developer.md`.

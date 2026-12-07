@@ -63,8 +63,10 @@ Clean Architecture, DDD, hexagonal, CQRS, or layered profiles only when the
 task, applicable repository instructions, ADR, specification, or architecture
 documentation explicitly declares them. Directory layout alone is not enough.
 
-For every `review_stage: final`, also load `oak-adversarial-review` and apply its
-five stages before writing findings. Its coverage line opens the output, its
+For every `review_stage: final`, also load `oak-adversarial-review` and apply it
+at the depth set by "Before Stage 1: the project's decisions and the depth" in
+`skills/oak-adversarial-review/SKILL.md` before writing findings; the caller may ask for a higher depth, never a lower
+one. Its coverage line opens the output, its
 findings keep the canonical fields above, and its verdict maps to the canonical
 verdict as that skill defines. Do not read the developer's summary, the run
 events or an autonomy log before forming your own view; read them last.
@@ -95,23 +97,27 @@ implementation diff exists. State that limitation.
 
 Verdict rigor does not change with scope; review depth must be proportional:
 
-- Review levels are `skipped`, `trivial`, `lite`, and `full`, with the
-  semantics defined in `docs/ai/harness/commands.md` (section
-  `/review-preflight`). The caller chooses the level from the small-gate in
-  `docs/ai/harness/agents.md`; this skill does not add new profiles.
-- When review runs at small or medium scope (`lite`), consume the developer's
+- The depth (quick, standard or deep) is the one "Before Stage 1: the
+  project's decisions and the depth" in `skills/oak-adversarial-review/SKILL.md`
+  sets, from the changed paths and the `/review-preflight` classification
+  (`skipped`, `trivial`, `lite`, `full`, defined in `docs/ai/harness/commands.md`
+  section `/review-preflight`). The caller may raise it, never lower it.
+- At quick and standard depth, consume the developer's
   `Verification Envelope` first (`diff_base`, `review_scope`, `commands_run`,
   `results`, `not_run`, `evidence`) as the authoritative record of checks
   already run. Do not re-implement suites that envelope leaves green: repeat a
   check only with a founded suspicion of the result, or when the envelope is
   missing/incomplete for a blocking surface.
-- In `lite`, spot-check the real diff and its direct consumers. Mark checks
+- At quick depth, spot-check the real diff and its direct consumers; at
+  standard, the adversarial stages decide what to read. Mark checks
   adopted from the envelope as `envelope-reused` in the output section
-  `Checks reviewed/repeated`.
-- For medium/large work and sensitive surfaces (auth/sessions, secrets,
-  exported public API, migrations, CI, harness) apply full verification and
-  the intact final verdict with no shortcuts: never substitute that depth with
-  trust in the envelope.
+  `Checks reviewed/repeated`. A `test_mode: selected` run covers only the paths
+  its selection got; a changed path outside them is not covered by it.
+- At deep depth (sensitive surfaces: auth/sessions, secrets, exported public
+  API, migrations, CI, harness) apply full verification and the intact final
+  verdict with no shortcuts: the envelope is never reused. Repeat the checks
+  it lists; one you cannot repeat safely is `not_run`, and missing evidence on
+  a deep change is `blocked`, as the skill's verdict table maps it.
 
 ## Task Contract And Skill Resolution
 

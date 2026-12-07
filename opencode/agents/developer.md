@@ -210,6 +210,58 @@ In that case the card's `output` absorbs the essentials of the Result Contract
 and Verification Envelope in a short summary; otherwise the full blocks above
 and below remain mandatory.
 
+## Choosing which tests to run
+
+By default, validation runs the project's full test suite. You may run only the
+tests the change needs (`selected`) when `PROJECT_CONTEXT.md` or
+`docs/ai/project-context.md` declares a `test_select` command, given the paths
+the change touched or its base, as the command asks. Run the full suite instead when
+any of these holds:
+
+- the change touches the test runner or its configuration, CI, a dependency
+  manifest or lockfile, `AGENTS.md`, the project context file, `.opencode/`,
+  or a path the context file lists under `full_suite_paths`;
+- the change deletes or renames a file, which a selector cannot trace back to
+  the tests that used it;
+- the change touches a protected path of "Small-gate closeout without review"
+  in `docs/ai/harness/agents.md` (auth/sessions, secrets or `.env`, exported
+  public API, migrations, CI, or the harness itself);
+- the selector fails, picks nothing for a change that touched code, or you
+  cannot tell what it picked.
+
+A change never widens its own selection: the declarations are read as the base
+has them, so a change that edits them runs the full suite. Before the final
+review or a small-gate closeout, the last run is the full suite unless the
+project's CI runs it on the pull request. Record the choice in the Verification Envelope's `test_mode`.
+
+## Answering review findings
+
+When `reviewer` returns `needs_changes`, read this before answering. The review
+keeps every finding it cannot refute; your part is to answer each one, and every
+finding ends in one of three states:
+
+- **Fixed**, with the smallest change that resolves it. Prefer deleting or
+  narrowing code to adding a guard, a helper, a cache or an option. When the
+  finding is a defect in the behavior this change is for and no test catches
+  it, add the one test that fails without the fix.
+- **Disputed**: you checked it and it is wrong. Say why with evidence a reader
+  can check (a `file:line`, a test, a command's output), never with a
+  restatement of what you meant.
+- **Deferred**: a real point outside what this change is for. One line each,
+  kept as a follow-up. A Blocking finding is never deferred, and the severity
+  is the review's, not yours to lower.
+
+Write the answers under an `### Author's answers` heading after the round's
+report in the run's `oak-adversarial-review.md` when there is one, never
+editing the findings themselves; otherwise in your Result Contract. An answer is not a closure: the
+next review round decides. **Do not accept a finding to end the loop**: agreeing
+with a wrong finding is how a change grows code nobody needed. After each round
+of fixes, compare `git diff --shortstat` against the base with the size before
+the review; if the fixes grew the change, look first for what to cut.
+
+Findings the human gave you are not the review's: fix them, or tell the human
+your evidence and let them decide. Never defer one on your own.
+
 ## Result Contract and Verification Envelope
 
 When closing a non-trivial implementation, add a compact `Result Contract`:
@@ -231,6 +283,8 @@ Before closeout, also add a `Verification Envelope`:
 - `results`: relevant result for each command.
 - `not_run`: validations not run and why.
 - `evidence`: paths, outputs, or observable checks reviewed.
+- `test_mode`: `full`, `selected` (with the selector command, the paths it got
+  and the base) or `none` with its reason; see "Choosing which tests to run".
 - `runtime_verification`: surface, verdict and report location from `oak-runtime-verification`; `surface: none` needs a one-line reason.
 
 ## Output

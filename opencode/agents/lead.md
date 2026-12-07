@@ -276,21 +276,20 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
   implementation correction goes back to `developer`.
 - Never invoke `reviewer` before there is a diff or implementation to review.
 - Every reviewable change requires a canonical `review_stage: final` envelope
-  from `reviewer` before closure, except the small-gate defined uniquely in
-  `docs/ai/harness/agents.md` (declared small + `<=2` files + no protected or
-  destructive paths + no required tests or executed green-test evidence).
-  Then close without reviewer and
-  record `review_skipped_reason: small_gate_pass`; when testable behavior
-  changed, close only with `review_skipped_reason: small_gate_pass_tests_green`
-  and the executed test command with exit 0. Red, missing, skipped, or
-  `not_run` tests force reviewer. Outside the gate use the reason enum. When
-  review proceeds, give it the objective, non-goals, task/spec, diff base, and
-  original evidence; a developer summary is not a substitute.
+  from `reviewer` before closure, except under "Small-gate closeout without
+  review" in `docs/ai/harness/agents.md` (declared small + `<=2` files + no
+  protected or destructive paths + no required tests or executed green-test
+  evidence), closed as the direct-mode paragraph above says. Outside the gate
+  use the reason enum there. When
+  review proceeds, give it the objective, non-goals, task/spec, diff base,
+  original evidence and the `/review-preflight` manifest when there is one; a
+  developer summary is not a substitute.
 - Before a final review of a change with a runtime surface, require the developer's `runtime_verification` verdict; `could_not_be_verified` is reported, never treated as `works_as_specified`.
 - If `reviewer` returns `verdict: needs_changes`, synthesize the blocking
   findings, send a bounded correction task to `developer`, then invoke
-  `reviewer` again. If it returns `blocked`, obtain the missing evidence or
-  decision before continuing.
+  `reviewer` again, telling it the round number, up to the cap in "Stage 5
+  Rounds" in `skills/oak-adversarial-review/SKILL.md`. If it returns `blocked`, obtain
+  the missing evidence or decision before continuing.
 - Do not review a diff yourself except to decide which agent should receive it
   or to consolidate the `reviewer` verdict; bug, security, regression, and
   compliance review belongs to `reviewer`.
