@@ -16,8 +16,9 @@ the immutable identifier consumed by the repository.
 | opencode-ai | 1.14.31 | exact version |
 | @babel/core override | 7.29.7 | exact version |
 | brace-expansion override | 5.0.12 | exact version |
+| cross-spawn override | 7.1.2 | exact version |
 | effect override | 4.0.7 | exact version |
-| glob override | 14.0.2 | exact version |
+| glob override | 14.0.8 | exact version |
 | seroval override | 1.6.12 | exact version |
 | seroval-plugins override | 1.6.12 | exact version |
 | zod override | 4.6.7 | exact version |
@@ -40,8 +41,10 @@ OpenTUI/Babel resolution. `seroval` and `seroval-plugins` 1.6.12 fix
 GHSA-p6vx-979v-rg4c, GHSA-jp82-f5mq-hwhp, GHSA-9wx9-5pv9-3349 and
 GHSA-f86p-h4j2-7qgj under `solid-js`, which stays at 1.9.12 because
 `@opentui/solid` 0.2.5 requires exactly that version; 1.6 is the line
-`solid-js` 1.9.17 itself depends on. `glob` 14.0.2 fixes GHSA-3g3m-2fjr-6pw4
-and, through its `minimatch` 11 range, GHSA-g3hv-75wg-m249 under
+`solid-js` 1.9.17 itself depends on. `glob` 14.0.8 fixes GHSA-3g3m-2fjr-6pw4,
+GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g and, through its `minimatch` 11
+range (resolved to 11.0.10), GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw,
+GHSA-hqmv-qgp3-jx75 and GHSA-c859-jr93-m5j4 under
 `babel-plugin-module-resolver`; that plugin only calls `glob` for its `root`
 option, which `@opentui/solid` does not pass. `zod` 4.6.7 fixes
 GHSA-mrhx-c7xc-m3w5 under the pinned `@opencode-ai/plugin`. `effect` 4.0.7
@@ -49,7 +52,10 @@ fixes GHSA-chp3-j5qr-2vfr under the same plugin, which pins the vulnerable
 `4.0.0-beta.59` and only uses it for the `Effect.Effect<void>` type in
 `tool.d.ts`; 4.0.7 is the last 4.0 stable release and has no dependencies,
 which also drops the `toml` and `uuid` that only `effect` 4.0.0-beta.59
-pulled in. Change an override and regenerate the lockfile in the same
+pulled in. `cross-spawn` 7.1.2 fixes GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh
+and GHSA-w3gc-668g-rf8f (Windows command and argument injection) under
+`@opencode-ai/sdk`, which pins the vulnerable 7.0.6; 7.1.2 keeps the same
+major and dependencies. Change an override and regenerate the lockfile in the same
 reviewed diff. Review every changed version, `resolved` URL, integrity value,
 lifecycle script, and Git or non-registry dependency.
 
@@ -97,7 +103,7 @@ For each surface, also record:
   signature audit, import, and typecheck evidence.
 - `brace-expansion` override: advisory rationale, manifest/lockfile diff, low
   audit, signature audit, import, and full package smoke evidence.
-- `effect`, `glob`, `seroval`, `seroval-plugins` and `zod` overrides: advisory rationale,
+- `cross-spawn`, `effect`, `glob`, `seroval`, `seroval-plugins` and `zod` overrides: advisory rationale,
   manifest/lockfile diff, low audit, signature audit, import, and OpenCode
   compatibility smoke evidence.
 
