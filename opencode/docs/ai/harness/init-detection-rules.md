@@ -44,6 +44,12 @@ Command inference:
 1. `package.json` scripts: `test`, `test:unit`, `test:ci`
 2. Package-manager-prefixed: `pnpm test`, `npm test`, `yarn test`
 
+Selective command (`test_select` in the context file), recorded only from a
+high-confidence signal, otherwise `unknown`:
+- Vitest → `npx vitest related --run <paths>`
+- Jest → `npx jest --findRelatedTests <paths>`
+- Nx → `npx nx affected -t test --base=<base>`
+
 ### Python
 1. `pytest.ini`, `conftest.py`, `[tool.pytest]` → pytest
 2. `tox.ini` → tox

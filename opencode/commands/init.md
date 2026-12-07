@@ -23,6 +23,11 @@ Contract: `lead` runs lightweight repository calibration and persists context.
 - Do not mutate project files except the context file.
 - If `PROJECT_CONTEXT.md` already exists, overwrite it with updated detection.
 - Strict TDD is recommended, advisory only, when tests are detected with high confidence.
+- `test_select` (the command that runs only the tests a change needs) is
+  recorded only from a high-confidence signal in
+  `docs/ai/harness/init-detection-rules.md`, otherwise `unknown`.
+  `full_suite_paths` is left for the user to fill: paths where any change needs
+  the full suite.
 - The generated file is compact, about 80 lines max, markdown bullet-list, optimized for agent reading.
 
 ## Result Contract

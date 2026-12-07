@@ -109,7 +109,8 @@ Verdict rigor does not change with scope; review depth must be proportional:
   missing/incomplete for a blocking surface.
 - In `lite`, spot-check the real diff and its direct consumers. Mark checks
   adopted from the envelope as `envelope-reused` in the output section
-  `Checks reviewed/repeated`.
+  `Checks reviewed/repeated`. A `test_mode: selected` run covers only the paths
+  its selection got; a changed path outside them is not covered by it.
 - For medium/large work and sensitive surfaces (auth/sessions, secrets,
   exported public API, migrations, CI, harness) apply full verification and
   the intact final verdict with no shortcuts: never substitute that depth with

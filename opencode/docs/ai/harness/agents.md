@@ -294,3 +294,5 @@ and a routing stop condition, so no consumer has to infer it from prose.
 - `results`: relevant result for each command.
 - `not_run`: validations not run and why.
 - `evidence`: paths, outputs, or observable checks reviewed.
+- `test_mode`: `full`, `selected` or `none`; when the suite may be narrowed is
+  "Choosing which tests to run" in `agents/developer.md`.

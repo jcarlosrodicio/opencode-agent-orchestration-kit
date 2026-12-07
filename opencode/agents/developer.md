@@ -210,6 +210,27 @@ In that case the card's `output` absorbs the essentials of the Result Contract
 and Verification Envelope in a short summary; otherwise the full blocks above
 and below remain mandatory.
 
+## Choosing which tests to run
+
+By default, validation runs the project's full test suite. You may run only the
+tests the change needs (`selected`) when `PROJECT_CONTEXT.md` or
+`docs/ai/project-context.md` declares a `test_select` command, given the paths
+the change touched or its base, as the command asks. Run the full suite instead when
+any of these holds:
+
+- the change touches the test runner or its configuration, CI, a dependency
+  manifest or lockfile, `AGENTS.md`, the project context file, `.opencode/`,
+  or a path the context file lists under `full_suite_paths`;
+- the change touches a protected path of "Small-gate closeout without review"
+  in `docs/ai/harness/agents.md`;
+- the selector fails, picks nothing for a change that touched code, or you
+  cannot tell what it picked.
+
+A change never widens its own selection: the declarations are read as the base
+has them, so a change that edits them runs the full suite. Before the final
+review, the last run is the full suite unless the project's CI runs it on the
+pull request. Record the choice in the Verification Envelope's `test_mode`.
+
 ## Answering review findings
 
 When `reviewer` returns `needs_changes`, read this before answering. The review
@@ -259,6 +280,8 @@ Before closeout, also add a `Verification Envelope`:
 - `results`: relevant result for each command.
 - `not_run`: validations not run and why.
 - `evidence`: paths, outputs, or observable checks reviewed.
+- `test_mode`: `full`, `selected` (with the selector command, the paths it got
+  and the base) or `none` with its reason; see "Choosing which tests to run".
 - `runtime_verification`: surface, verdict and report location from `oak-runtime-verification`; `surface: none` needs a one-line reason.
 
 ## Output
