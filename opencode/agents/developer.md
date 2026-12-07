@@ -221,15 +221,18 @@ any of these holds:
 - the change touches the test runner or its configuration, CI, a dependency
   manifest or lockfile, `AGENTS.md`, the project context file, `.opencode/`,
   or a path the context file lists under `full_suite_paths`;
+- the change deletes or renames a file, which a selector cannot trace back to
+  the tests that used it;
 - the change touches a protected path of "Small-gate closeout without review"
-  in `docs/ai/harness/agents.md`;
+  in `docs/ai/harness/agents.md` (auth/sessions, secrets or `.env`, exported
+  public API, migrations, CI, or the harness itself);
 - the selector fails, picks nothing for a change that touched code, or you
   cannot tell what it picked.
 
 A change never widens its own selection: the declarations are read as the base
 has them, so a change that edits them runs the full suite. Before the final
-review, the last run is the full suite unless the project's CI runs it on the
-pull request. Record the choice in the Verification Envelope's `test_mode`.
+review or a small-gate closeout, the last run is the full suite unless the
+project's CI runs it on the pull request. Record the choice in the Verification Envelope's `test_mode`.
 
 ## Answering review findings
 
@@ -248,9 +251,9 @@ finding ends in one of three states:
   kept as a follow-up. A Blocking finding is never deferred, and the severity
   is the review's, not yours to lower.
 
-Write the answers under the round's findings in the run's
-`oak-adversarial-review.md` when there is one, never editing the findings
-themselves; otherwise in your Result Contract. An answer is not a closure: the
+Write the answers under an `### Author's answers` heading after the round's
+report in the run's `oak-adversarial-review.md` when there is one, never
+editing the findings themselves; otherwise in your Result Contract. An answer is not a closure: the
 next review round decides. **Do not accept a finding to end the loop**: agreeing
 with a wrong finding is how a change grows code nobody needed. After each round
 of fixes, compare `git diff --shortstat` against the base with the size before

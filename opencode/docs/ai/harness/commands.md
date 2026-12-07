@@ -175,8 +175,9 @@ Criteria:
 - Repair rebuilds the snapshot from the journal. Truncating an incomplete tail,
   releasing an abandoned lock, or migrating schema is explicit; migration
   never reuses approval without renewal.
-- Its stop conditions and boundaries are "Stop conditions" and "First-version
-  boundaries" in `commands/loop.md`, their only owner.
+- Its stop conditions are "Stop conditions" in `commands/loop.md` and its
+  boundaries "First-version boundaries" in `commands/loop.md`, their only
+  owner.
 
 ## `/loop-status`
 

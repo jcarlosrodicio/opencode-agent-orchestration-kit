@@ -277,8 +277,10 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
 - Never invoke `reviewer` before there is a diff or implementation to review.
 - Every reviewable change requires a canonical `review_stage: final` envelope
   from `reviewer` before closure, except under "Small-gate closeout without
-  review" in `docs/ai/harness/agents.md`, closed as the direct-mode paragraph
-  above says. Outside the gate use the reason enum there. When
+  review" in `docs/ai/harness/agents.md` (declared small + `<=2` files + no
+  protected or destructive paths + no required tests or executed green-test
+  evidence), closed as the direct-mode paragraph above says. Outside the gate
+  use the reason enum there. When
   review proceeds, give it the objective, non-goals, task/spec, diff base,
   original evidence and the `/review-preflight` manifest when there is one; a
   developer summary is not a substitute.

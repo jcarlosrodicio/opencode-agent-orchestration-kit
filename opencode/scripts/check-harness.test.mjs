@@ -2431,6 +2431,20 @@ test("harness rejects a pointer to a heading its target no longer has", () => {
   }
 });
 
+test("harness rejects a pointer to a file that does not exist", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/lead.md";
+    write(rel, `${fs.readFileSync(path.join(cwd, rel), "utf8")}\nSee "Stage 5 Rounds" in \`skills/oak-review/SKILL.md\`.\n`, cwd);
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a pointer to a missing file");
+    assert.match(result.stderr, /agents\/lead\.md: points at "Stage 5 Rounds" in skills\/oak-review\/SKILL\.md, which does not exist/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("harness rejects a rule removed from the file that owns it", () => {
   const cwd = makeFixture();
   try {

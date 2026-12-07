@@ -52,16 +52,20 @@ alone.
 
 **The depth** (quick, standard or deep) sets how much of the method runs. Its
 minimum is mechanical, from the Stage 1 file list and, when `lead` ran
-`/review-preflight` on this diff, the manifest's `level` and `risk_flags`:
+`/review-preflight` on this diff, the manifest's `classification` and
+`risk_flags`:
 
 - **deep** when any file touches a protected path of "Small-gate closeout
-  without review" in `docs/ai/harness/agents.md`, or authentication,
-  credentials, permissions, payments or personal data; when the manifest
+  without review" in `docs/ai/harness/agents.md` (auth/sessions, secrets or
+  `.env`, exported public API, migrations, CI, or the harness itself: `agents/`,
+  `commands/`, `skills/`, `docs/ai/harness/`, `scripts/`, `AGENTS.md`), matched
+  with or without a leading directory such as `opencode/`; or payments or
+  personal data; when the manifest
   carries a `security`, `auth`, `permissions`, `secrets`, `migrations`, `infra`,
   `deps`, `lockfiles` or `harness_contract` flag; or when `REVIEW.md` lists the
   path as deep;
-- **quick** only when nothing above applies and the manifest's `level` is
-  `skipped` or `trivial`, or, without a manifest, the change touches no code
+- **quick** only when nothing above applies and the manifest's
+  `classification` is `skipped` or `trivial`, or, without a manifest, the change touches no code
   and no test;
 - **standard** otherwise.
 
@@ -96,7 +100,8 @@ What each depth runs:
   validation gate, a path taken out of what the checks cover, a runner's
   configuration, or a coverage or lint threshold. A justification makes it the
   human's decision, not a pass. Green tests prove the change passes its own
-  suite, never that the suite is as strong as before.
+  suite, never that the suite is as strong as before. A single test that
+  changed because its specification did is dimension 10, and is judged there.
 - **`REVIEW.md` adds to these rules, never removes from them.** Its blocking
   classes block, its noise is not reported, and its generated or ignored paths
   are skipped in Stage 1 with `REVIEW.md` named as the reason.
@@ -200,7 +205,8 @@ then it is reviewed again. Each pass is a **round**.
   each of its findings as **resolved**, **still open** or **dismissed with a
   reason**. A finding the fix did not resolve is still open, not new; one
   dismissed with a reason stays dismissed unless the diff contradicts the
-  reason. The author's answers under the findings (fixed, disputed, deferred)
+  reason. Close each finding on your own reading of the diff first; only then
+  read the `### Author's answers` under it (fixed, disputed, deferred). They
   are claims to judge, not closures: a disputed finding closes only when its
   evidence holds, and a Blocking finding is never closed by deferring it.
 - **Then review only what changed since that round**: `git diff` against the

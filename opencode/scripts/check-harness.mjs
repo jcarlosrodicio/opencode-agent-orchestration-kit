@@ -3320,21 +3320,32 @@ function harnessInstructionFiles() {
     .readdirSync(path.join(root, "skills"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && exists(`skills/${entry.name}/SKILL.md`))
     .map((entry) => `skills/${entry.name}/SKILL.md`);
-  return ["AGENTS.md", ...listMarkdown("agents"), ...listMarkdown("commands"), ...skills, ...listMarkdown("docs/ai/harness")];
+  return [
+    "AGENTS.md",
+    ...listMarkdown("agents"),
+    ...listMarkdown("commands"),
+    ...skills,
+    ...listMarkdown("docs/ai/harness"),
+    ...listMarkdown("docs/ai/harness/playbooks"),
+  ];
 }
 
 function headingsOf(rel) {
-  return read(rel)
-    .split(/\r?\n/)
-    .filter((line) => /^#{1,6} /.test(line))
-    .map((line) => line.replace(/^#{1,6} +/, "").trim());
+  const headings = [];
+  let fenced = false;
+  for (const line of read(rel).split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced && /^#{1,6} /.test(line)) headings.push(line.replace(/^#{1,6} +/, "").trim());
+  }
+  return headings;
 }
 
 function checkRuleOwners() {
   for (const rel of harnessInstructionFiles()) {
     const folded = read(rel).replace(/\s+/g, " ");
     for (const [, title, target] of folded.matchAll(/"([^"]{1,120})" in `([^`\s]+)`/g)) {
-      const targetRel = target.includes("/") ? target : `skills/${target}/SKILL.md`;
+      // A bare name is a skill; a path, or a bare file name, is relative to the harness root.
+      const targetRel = target.includes("/") || target.endsWith(".md") ? target : `skills/${target}/SKILL.md`;
       if (!exists(targetRel)) {
         fail(`${rel}: points at "${title}" in ${target}, which does not exist`);
       } else if (!headingsOf(targetRel).includes(title)) {
