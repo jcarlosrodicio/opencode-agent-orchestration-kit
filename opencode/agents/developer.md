@@ -210,6 +210,34 @@ In that case the card's `output` absorbs the essentials of the Result Contract
 and Verification Envelope in a short summary; otherwise the full blocks above
 and below remain mandatory.
 
+## Answering review findings
+
+When `reviewer` returns `needs_changes`, read this before answering. The review
+keeps every finding it cannot refute; your part is to answer each one, and every
+finding ends in one of three states:
+
+- **Fixed**, with the smallest change that resolves it. Prefer deleting or
+  narrowing code to adding a guard, a helper, a cache or an option. When the
+  finding is a defect in the behavior this change is for and no test catches
+  it, add the one test that fails without the fix.
+- **Disputed**: you checked it and it is wrong. Say why with evidence a reader
+  can check (a `file:line`, a test, a command's output), never with a
+  restatement of what you meant.
+- **Deferred**: a real point outside what this change is for. One line each,
+  kept as a follow-up. A Blocking finding is never deferred, and the severity
+  is the review's, not yours to lower.
+
+Write the answers under the round's findings in the run's
+`oak-adversarial-review.md` when there is one, never editing the findings
+themselves; otherwise in your Result Contract. An answer is not a closure: the
+next review round decides. **Do not accept a finding to end the loop**: agreeing
+with a wrong finding is how a change grows code nobody needed. After each round
+of fixes, compare `git diff --shortstat` against the base with the size before
+the review; if the fixes grew the change, look first for what to cut.
+
+Findings the human gave you are not the review's: fix them, or tell the human
+your evidence and let them decide. Never defer one on your own.
+
 ## Result Contract and Verification Envelope
 
 When closing a non-trivial implementation, add a compact `Result Contract`:

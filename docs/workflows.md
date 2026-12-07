@@ -44,7 +44,9 @@ One explicit invocation runs the whole task without human gates:
 4. The cycle repeats within a one-to-six iteration budget: a focused change,
    deterministic validation, `oak-runtime-verification` when there is a runtime
    surface, `oak-update-docs`, and a fresh `reviewer` subagent applying
-   `oak-adversarial-review`. Each later review round closes the previous
+   `oak-adversarial-review` at a depth (quick, standard or deep) whose minimum
+   follows the risk of the paths the change touches; a project can add its own
+   review decisions in a root `REVIEW.md`. Each later review round closes the previous
    round's findings instead of starting over, and a third round that still
    blocks stops the run.
 5. After approval, `oak state attest-review`, `oak state record --status

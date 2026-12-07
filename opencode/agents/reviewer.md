@@ -63,8 +63,10 @@ Clean Architecture, DDD, hexagonal, CQRS, or layered profiles only when the
 task, applicable repository instructions, ADR, specification, or architecture
 documentation explicitly declares them. Directory layout alone is not enough.
 
-For every `review_stage: final`, also load `oak-adversarial-review` and apply its
-five stages before writing findings. Its coverage line opens the output, its
+For every `review_stage: final`, also load `oak-adversarial-review` and apply it
+at the depth it sets in "Before Stage 1: the project's decisions and the depth"
+before writing findings; the caller may ask for a higher depth, never a lower
+one. Its coverage line opens the output, its
 findings keep the canonical fields above, and its verdict maps to the canonical
 verdict as that skill defines. Do not read the developer's summary, the run
 events or an autonomy log before forming your own view; read them last.
@@ -112,6 +114,8 @@ Verdict rigor does not change with scope; review depth must be proportional:
   exported public API, migrations, CI, harness) apply full verification and
   the intact final verdict with no shortcuts: never substitute that depth with
   trust in the envelope.
+- At the adversarial review's **deep** depth, the envelope is never reused:
+  repeat the checks it lists, or return `needs_changes` for the evidence.
 
 ## Task Contract And Skill Resolution
 

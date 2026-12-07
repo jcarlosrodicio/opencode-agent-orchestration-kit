@@ -284,8 +284,9 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
   changed, close only with `review_skipped_reason: small_gate_pass_tests_green`
   and the executed test command with exit 0. Red, missing, skipped, or
   `not_run` tests force reviewer. Outside the gate use the reason enum. When
-  review proceeds, give it the objective, non-goals, task/spec, diff base, and
-  original evidence; a developer summary is not a substitute.
+  review proceeds, give it the objective, non-goals, task/spec, diff base,
+  original evidence and the `/review-preflight` manifest when there is one; a
+  developer summary is not a substitute.
 - Before a final review of a change with a runtime surface, require the developer's `runtime_verification` verdict; `could_not_be_verified` is reported, never treated as `works_as_specified`.
 - If `reviewer` returns `verdict: needs_changes`, synthesize the blocking
   findings, send a bounded correction task to `developer`, then invoke
