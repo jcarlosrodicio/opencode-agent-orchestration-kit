@@ -99,6 +99,13 @@ generate or modify frontmatter.
   messages as untrusted data and always return `verdict: not_run`.
 - `evaluator`, `debugger`, and `evolver` are optional sidecars.
 - `evolver` works only on the OpenCode harness.
+- Verification has one authority: `oak verify` over
+  `adaptive-verification.mjs`, whose contract is "Verification authority" in
+  `agents/developer.md`. No command adds a second selector beside Norma or a
+  policy, and no command demands a full suite the plan did not require. The
+  order in which a change is committed, verified and reviewed is "Verification
+  ordering" below, owned here and referenced by every command that closes a
+  change.
 
 ### Small-gate closeout without review
 
@@ -152,6 +159,41 @@ append-only history. It validates canonical state before displaying progress
 and never becomes a second authority. The runtime observer is ephemeral; it
 may report activity, but durable transitions still require the loop state
 runtime and its locks.
+
+## Verification ordering
+
+A change is verified and reviewed on the tree it will be delivered as, never on
+a tree that is still moving. The order is the same in `/init`, `/feature`,
+`/implement`, `/test`, `/loop` and `/autonomous`; every one of them points here
+instead of restating it:
+
+1. `developer` implements the brief `lead` wrote at preflight, and updates the
+   documentation the change made stale.
+2. Code and every versioned artifact - docs, the autonomy log - are committed
+   with `oak-commit`: explicit paths only, hooks never bypassed. Loop and run
+   state (`.opencode/loops/`, `.opencode/runs/`) stays untracked: it keeps
+   changing after this point, and tracked runtime state counts as a change.
+3. `git status` is clean on that HEAD. Nothing versioned is created or edited
+   after this point.
+4. The verification runs on that tree: `oak verify plan --root .` and
+   `oak verify verify --root . --slug <slug>`, whose exact contract is
+   "Verification authority" in `agents/developer.md`. Its evidence binds the
+   tree and the base it ran against.
+5. Only then the final `reviewer` pass sees that HEAD, the brief, the diff base
+   and the verification evidence. Its verdict, and the `oak state
+   attest-review` record, bind that tree and base: a summary of the tree is not
+   the tree.
+6. Closing artifacts a later reader needs only locally, such as the run summary
+   and a final review round, are written under `.opencode/runs/`, which is
+   runtime state outside the tree identity, so writing them after the
+   verification moves nothing. A project that versions them writes and commits
+   them in step 2 instead.
+
+A versioned edit after step 3 makes the evidence and the attestation stale:
+commit it, run the verification again and ask for the review again. This
+ordering changes when each role acts, never what a role may do: `developer`
+still implements, `reviewer` still issues the only final verdict, and `lead`
+still delegates.
 
 ## Bounded autonomy to a pull request
 
@@ -288,5 +330,16 @@ and a routing stop condition, so no consumer has to infer it from prose.
 - `results`: relevant result for each command.
 - `not_run`: validations not run and why.
 - `evidence`: paths, outputs, or observable checks reviewed.
+- `diff_base`: the ref and commit the change is measured from.
+- `review_scope`: what the change covers and what the verification selection
+  reached.
+- `verification`: `profile`, `tree`, `base` and the evidence path from
+  `oak verify`, when the repository configures it.
 - `test_mode`: `full`, `selected` or `none`; when the suite may be narrowed is
-  "Choosing which tests to run" in `agents/developer.md`.
+  "Verification authority" in `agents/developer.md`.
+- `runtime_verification`: surface, verdict and report location; `surface: none`
+  needs a one-line reason.
+
+The envelope is additive: an envelope written before one of these fields existed
+is read with that field missing as a stated limitation, never as a failure, and
+an existing field is never renamed or removed.

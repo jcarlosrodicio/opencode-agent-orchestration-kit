@@ -26,3 +26,4 @@ docs/ai/evolution/runs/*/raw/
 .DS_Store
 .backup.*
 *.backup
+.harness/

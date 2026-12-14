@@ -82,8 +82,34 @@ export function validateArchiveEntries(names, verboseLines) {
   }
 }
 
+// The kit's own development harness (vendored from Norma) lives at the
+// repository root and is never part of the published package or an
+// installation. `docs/harness/` and `scripts/harness/` fall inside whitelisted
+// `files` roots so package.json negates them; the root entries sit outside it
+// already. This list keeps a future `files` change from quietly packing any of
+// them again. `opencode/AGENTS.md` is the kit payload and stays; only the root
+// AGENTS.md is development tooling.
+const DEVELOPMENT_HARNESS_FILES = new Set(["AGENTS.md", "CLAUDE.md", "REVIEW.md"]);
+const DEVELOPMENT_HARNESS_DIRECTORIES = [
+  "docs/harness",
+  "scripts/harness",
+  ".agents",
+  ".claude",
+  ".githooks",
+  ".harness",
+  "openspec",
+];
+
+export function isDevelopmentHarnessPath(relative) {
+  if (DEVELOPMENT_HARNESS_FILES.has(relative)) return true;
+  return DEVELOPMENT_HARNESS_DIRECTORIES.some(
+    (directory) => relative === directory || relative.startsWith(`${directory}/`),
+  );
+}
+
 function forbiddenPackedName(name) {
   const relative = name.startsWith("package/") ? name.slice("package/".length) : name;
+  if (isDevelopmentHarnessPath(relative)) return true;
   const components = relative.split("/").filter(Boolean);
   if (["dist", "release", "releases", "artifacts"].includes(components[0]?.toLowerCase())) return true;
   return components.some((component) => {

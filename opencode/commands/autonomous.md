@@ -72,8 +72,14 @@ oak state record --root . --slug <slug> --session-id <RUN> --action-id iteration
 oak state attest-review --root . --slug <slug> --reviewer-session-id <reviewer child session id> --reviewer-agent reviewer --reviewer-verdict APPROVE
 oak state record --root . --slug <slug> --session-id <RUN> --action-id completed --iteration <n> --completed-step reviewer_approved --blocking-cause null --status completed
 oak state release --root . --slug <slug> --session-id <RUN> --action-id release
-oak run close --root . --output docs/ai/runs/<date>-<slug>/run-summary.json
+mkdir -p .opencode/runs/<date>-<slug>
+oak run close --root . --output .opencode/runs/<date>-<slug>/run-summary.json
 ```
+
+The run summary is runtime state under `.opencode/runs/`: writing it moves no
+versioned file, so the reviewed tree and its attestation stay valid. A project
+that versions its run summary writes and commits it before the verification
+instead.
 
 If one of these commands fails, read its error code and fix the argument it
 names. Never delete, move or edit anything under `.opencode/` or `.git/`, and
@@ -88,29 +94,38 @@ never delete or recreate the branch, to recover: that is stop reason 5.
    an up-to-date base (never working on the default branch), opens the task run,
    and initializes and resumes the loop. Subagents join this run; they never
    start their own.
-3. **Plan.** Review the plan against the objective, the non-goals and the Task
-   Contract, and record that self-review in the autonomy log.
+3. **Plan.** Write the preflight brief (`objective`, `diff_base`,
+   `review_scope`, acceptance criteria, review tier), review it against the
+   objective, the non-goals and the Task Contract, and record that self-review
+   in the autonomy log.
 4. **Cycle.** Run the cycle below within the planned iteration budget.
-5. **Close.** After the reviewer's approval, the state-sync step runs the last
-   four state commands above: `attest-review` with the reviewer child session's
-   real id, `record --status completed`, `release`, and `oak run close`.
-6. **Deliver.** `developer` makes atomic commits with `oak-commit` (explicit paths,
-   hooks never bypassed) and runs
+5. **Close.** After the reviewer's approval, the state-sync step appends the
+   final round to `.opencode/runs/<date>-<slug>/oak-adversarial-review.md` and
+   runs the last four state commands above: `attest-review` with the reviewer
+   child session's real id, `record --status completed`, `release`, and
+   `oak run close`. Nothing versioned changes in this stage: the reviewed HEAD
+   and its attestation stay valid.
+6. **Deliver.** `developer` already committed every iteration with `oak-commit`
+   (explicit paths, hooks never bypassed); delivery only pushes those commits
+   and runs
    `oak deliver pr --root . --slug <slug> --title "<type>: <summary>" --body-file <file>`.
    The pull-request
    body follows What / Why / How / Verification / Risk, and also:
    - says on its first line that the run was unsupervised;
-   - names `autonomy.md`, `oak-adversarial-review.md` and `run-summary.json` by
-     their full repository path in backticks (relative Markdown links do not
-     resolve in a pull-request body);
+   - names `autonomy.md` by its full repository path in backticks (relative
+     Markdown links do not resolve in a pull-request body), and the run-only
+     artifacts (`oak-adversarial-review.md`, `run-summary.json`) by their
+     `.opencode/runs/<date>-<slug>/` path, noting that they are local runtime
+     state the pull request does not carry;
    - lists every decision taken without asking.
 7. **CI.** Poll `oak deliver checks --root . --pr <n>`. Classify every failing
    job with the failure classification in `debugging-and-error-recovery`,
    quoting the line that decides it; a failing check carries it in `reason`
    when GitHub reports one. A job that never started (billing, quota or
    runner availability) is stop reason 3, not a flake:
-   - caused by this change: fix it as a correction reviewed by `task reviewer`,
-     commit it, and deliver again with the same `oak deliver pr --root .`
+   - caused by this change: commit the fix, verify the new tree, obtain a fresh
+     independent approval from `task reviewer`, renew `oak state attest-review`,
+     and deliver again with the same `oak deliver pr --root .`
      command, which updates the open pull request; at most two attempts per
      job, then stop;
    - a flake: record the deciding line in the autonomy log without spending an
@@ -126,16 +141,21 @@ developer -> reviewer -> developer (state sync)
 ```
 
 For at most the planned iteration budget, `developer` makes one focused change,
-runs at least one relevant deterministic validation and, when the change has a
-runtime surface, `oak-runtime-verification`. Before the change goes to its final
-review, `developer` runs `oak-update-docs`, so the reviewer sees the docs too.
+updates the documentation the change made stale (`oak-update-docs`), runs
+`oak-runtime-verification` when the change has a runtime surface, commits the
+code and every versioned artifact, and then runs the verification on that clean
+HEAD ("Verification ordering" in `docs/ai/harness/agents.md`): `oak verify plan`
+and the gate selected by Verification authority in `agents/developer.md`
+(manual FULL when unconfigured). Inspect available evidence before review. Nothing
+versioned may move after that run.
 `lead` invokes `reviewer` only as a
 subagent with `task reviewer`; never run `opencode run --agent reviewer`. The
 reviewer applies `oak-adversarial-review` and stays read-only: it returns the
 report and its counts, and the state-sync `developer` appends the report
-verbatim to `docs/ai/runs/<date>-<slug>/oak-adversarial-review.md` under a
+verbatim to `.opencode/runs/<date>-<slug>/oak-adversarial-review.md` under a
 `## Round <n>` heading, never overwriting an earlier round, and records the
-`review` run event. `lead` tells each later reviewer its round number and that
+`review` run event. That path is runtime state, so the final round and the run
+summary can be written after the review without moving the verified tree. `lead` tells each later reviewer its round number and that
 file's path. The reviewer must not read the autonomy log; a correction
 pass reads it first.
 

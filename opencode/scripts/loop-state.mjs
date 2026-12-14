@@ -3,10 +3,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { inspectVerification, isIgnorableRuntimeStatus, porcelainStates, resolveBaseRef } from "./adaptive-verification.mjs";
 
 const SCHEMA_VERSION = 2;
 const LEGACY_SCHEMA_VERSION = 1;
+const REVIEW_SCHEMA_VERSION = 2;
+const REVIEW_LEGACY_SCHEMA_VERSION = 1;
 const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const approvalStatuses = new Set(["approved"]);
@@ -788,44 +792,298 @@ export function inspectLoopState({ root, slug }) {
   return structuredClone(state);
 }
 
+function defaultGitRunner(command, args, root) {
+  return spawnSync(command, args, {
+    cwd: root,
+    shell: false,
+    encoding: "utf8",
+    timeout: 120_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+}
+
+function gitLine(runner, root, args) {
+  const result = runner("git", args, root);
+  return result.status === 0 ? String(result.stdout ?? "").trim() : null;
+}
+
+const COMMIT_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// One resolver for plan, attestation and delivery: the effective tip of the
+// first existing base ref, which must be an ancestor of HEAD. It is shared with
+// adaptive verification so no path can disagree about what "the base" is.
+function resolveGitBase(runner, root) {
+  const resolved = resolveBaseRef((args) => runner("git", args, root));
+  if (resolved.state !== "found" || !COMMIT_PATTERN.test(resolved.sha)) {
+    return { base: null, status: resolved.state };
+  }
+  return {
+    base: { branch: resolved.ref.replace(/^origin\//, ""), commit: resolved.sha },
+    status: "found",
+  };
+}
+
+// The identity a review is allowed to vouch for: the content of HEAD's tree and
+// the base it was reviewed against. OAK's own local state never counts as a
+// code change, but only while git does not track it: a tracked runtime path is
+// a real change. Outside a git work tree the snapshot is null, which keeps local
+// loops usable without turning them into something deliverable.
+export function inspectGitBinding({ root, runner = defaultGitRunner }) {
+  const inside = runner("git", ["rev-parse", "--is-inside-work-tree"], root);
+  if (inside.status !== 0 || String(inside.stdout ?? "").trim() !== "true") return null;
+  const branch = gitLine(runner, root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const tree = gitLine(runner, root, ["rev-parse", "HEAD^{tree}"]);
+  const commit = gitLine(runner, root, ["rev-parse", "HEAD"]);
+  const status = runner("git", ["status", "--porcelain", "-z", "--untracked-files=all"], root);
+  if (branch === null || tree === null || commit === null || status.status !== 0) {
+    fail("git_unavailable", "cannot read the git tree a review attestation must bind");
+  }
+  const clean = porcelainStates(status.stdout)
+    .every((entry) => isIgnorableRuntimeStatus(entry.code, entry.path));
+  const base = resolveGitBase(runner, root);
+  return {
+    branch,
+    tree,
+    commit,
+    clean,
+    base_branch: base.base?.branch ?? null,
+    base_commit: base.base?.commit ?? null,
+    base_status: base.status,
+  };
+}
+
+function readReviewAttestationFile(file) {
+  let raw;
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      fail("review_attestation_required", "review attestation must be a regular file");
+    }
+    raw = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error instanceof LoopStateError) throw error;
+    if (error.code === "ENOENT") {
+      fail("review_attestation_required", "completion requires oak state attest-review");
+    }
+    throw error;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    fail("review_attestation_required", "review attestation is not valid JSON");
+  }
+}
+
+function requireAttestationGit(attestation, code) {
+  const git = attestation.git;
+  if (!isObject(git)) {
+    fail(code, "the review attestation is not bound to a git tree");
+  }
+  requireExactKeys(
+    git,
+    ["branch", "tree", "base_branch", "base_commit"],
+    "review attestation git binding",
+    code,
+  );
+  for (const field of ["branch", "tree"]) {
+    if (typeof git[field] !== "string" || git[field].length === 0) {
+      fail(code, `the review attestation git ${field} is invalid`);
+    }
+  }
+  for (const field of ["base_branch", "base_commit"]) {
+    if (git[field] !== null && (typeof git[field] !== "string" || git[field].length === 0)) {
+      fail(code, `the review attestation git ${field} is invalid`);
+    }
+  }
+}
+
+function validateReviewAttestation(attestation, { slug, contractHash, allowLegacy, forDelivery }) {
+  if (!isObject(attestation)) {
+    fail("review_attestation_required", "the review attestation is not an object");
+  }
+  const legacy = attestation.schema_version === REVIEW_LEGACY_SCHEMA_VERSION;
+  if (!legacy && attestation.schema_version !== REVIEW_SCHEMA_VERSION) {
+    fail("review_attestation_required", "the review attestation has an unsupported schema");
+  }
+  if (legacy && (!allowLegacy || forDelivery)) {
+    fail("review_attestation_unbound", "the review attestation predates the git binding; attest again");
+  }
+  if (attestation.slug !== slug || attestation.contract_hash !== contractHash) {
+    fail("review_attestation_required", "the review attestation is bound to another slug or contract");
+  }
+  if (
+    attestation.reviewer_agent !== "reviewer"
+    || attestation.reviewer_verdict !== "APPROVE"
+    || typeof attestation.reviewer_session_id !== "string"
+    || !idPattern.test(attestation.reviewer_session_id)
+    || typeof attestation.attested_at !== "string"
+    || Number.isNaN(Date.parse(attestation.attested_at))
+  ) {
+    fail("review_attestation_required", "the review attestation is invalid");
+  }
+  if (legacy) return;
+  if (attestation.git === null) {
+    if (forDelivery) {
+      fail("review_attestation_unbound", "delivery requires an attestation bound to a git tree");
+    }
+    return;
+  }
+  requireAttestationGit(attestation, "review_attestation_unbound");
+  if (
+    forDelivery
+    && (attestation.git.base_branch === null || attestation.git.base_commit === null)
+  ) {
+    fail("review_attestation_unbound", "delivery requires the review attestation to know its base");
+  }
+}
+
+// A loop may live in a subdirectory of the repository (a monorepo package), but
+// verification policy and evidence belong to the worktree: read them there.
+function worktreeRoot(root) {
+  const top = gitLine(defaultGitRunner, root, ["rev-parse", "--show-toplevel"]);
+  return top ? fs.realpathSync(top) : root;
+}
+
+function assertAdaptiveVerification({ root, slug, snapshot }) {
+  let evidence;
+  try {
+    evidence = inspectVerification({ root: worktreeRoot(root), slug });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("verification_required", `verification policy is configured but its evidence is not valid: ${reason}`);
+  }
+  if (evidence === null || evidence === undefined) return;
+  if (!isObject(evidence)) {
+    fail("verification_mismatch", "verification evidence must be an object");
+  }
+  if (typeof evidence.tree !== "string" || evidence.tree.length === 0
+    || typeof evidence.base !== "string" || evidence.base.length === 0) {
+    fail("verification_mismatch", "verification evidence must identify the tree and base it verified");
+  }
+  if (evidence.slug !== slug) {
+    fail("verification_mismatch", "verification evidence belongs to another change");
+  }
+  if (snapshot === null) {
+    fail("verification_mismatch", "verification evidence cannot be bound without a git tree");
+  }
+  if (evidence.tree !== snapshot.tree) {
+    fail("verification_mismatch", "verification evidence covers another tree");
+  }
+  if (evidence.base !== snapshot.base_commit) {
+    fail("verification_mismatch", "verification evidence covers another base");
+  }
+}
+
+function attestationMatchesSnapshot(attestation, snapshot) {
+  return attestation.git.tree === snapshot.tree
+    && attestation.git.branch === snapshot.branch
+    && attestation.git.base_branch === snapshot.base_branch
+    && attestation.git.base_commit === snapshot.base_commit;
+}
+
 export function attestReview({ root, slug, reviewerSessionId, reviewerAgent, reviewerVerdict, now = () => new Date() }) {
   requireString(reviewerSessionId, "reviewer_session_id");
   if (reviewerAgent !== "reviewer") fail("invalid_argument", "reviewer_agent must be reviewer");
   if (reviewerVerdict !== "APPROVE") fail("invalid_argument", "reviewer_verdict must be APPROVE");
   const paths = pathsFor(root, slug);
   const state = inspectLoopState({ root, slug });
+  const snapshot = inspectGitBinding({ root: paths.root });
+  if (snapshot !== null && snapshot.clean === false) {
+    fail(
+      "unreviewed_changes",
+      "attestation requires a clean tree; commit or discard changes first (loop and run state excepted)",
+    );
+  }
+  if (snapshot !== null && snapshot.base_status === "diverged") {
+    fail("base_diverged", "the base ref has diverged from HEAD; rebase or merge onto it before attesting");
+  }
+  assertAdaptiveVerification({ root: paths.root, slug, snapshot });
+  const git = snapshot === null
+    ? null
+    : {
+      branch: snapshot.branch,
+      tree: snapshot.tree,
+      base_branch: snapshot.base_branch,
+      base_commit: snapshot.base_commit,
+    };
   const attestation = {
-    schema_version: 1,
+    schema_version: REVIEW_SCHEMA_VERSION,
     slug,
     contract_hash: state.approval.contract_hash,
     reviewer_session_id: reviewerSessionId,
     reviewer_agent: reviewerAgent,
     reviewer_verdict: reviewerVerdict,
     attested_at: now().toISOString(),
+    git,
   };
-  const temporary = `${paths.review}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(attestation, null, 2)}\n`, { flag: "wx" });
+  const temporary = `${paths.review}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(attestation, null, 2)}\n`, { flag: "wx", mode: 0o600 });
   fs.renameSync(temporary, paths.review);
   return attestation;
 }
 
 function requireReviewAttestation(paths, state) {
-  let attestation;
-  try {
-    const stat = fs.lstatSync(paths.review);
-    if (!stat.isFile()) throw new Error("not a regular file");
-    attestation = JSON.parse(fs.readFileSync(paths.review, "utf8"));
-  } catch {
-    fail("review_attestation_required", "completion requires oak state attest-review");
+  const attestation = readReviewAttestationFile(paths.review);
+  validateReviewAttestation(attestation, {
+    slug: state.slug,
+    contractHash: state.approval.contract_hash,
+    allowLegacy: true,
+    forDelivery: false,
+  });
+  const snapshot = inspectGitBinding({ root: paths.root });
+  if (snapshot !== null) {
+    if (!snapshot.clean) {
+      fail("unreviewed_changes", "completion requires every reviewed change to be committed first");
+    }
+    if (
+      attestation.git === null
+      || attestation.git === undefined
+      || !attestationMatchesSnapshot(attestation, snapshot)
+    ) {
+      fail("review_attestation_required", "the review attestation is not bound to the current tree and base");
+    }
+  } else if (attestation.git !== null && attestation.git !== undefined) {
+    fail("review_attestation_required", "the review attestation claims a git tree the project no longer has");
   }
-  if (
-    attestation?.schema_version !== 1
-    || attestation.reviewer_agent !== "reviewer"
-    || attestation.reviewer_verdict !== "APPROVE"
-    || attestation.contract_hash !== state.approval.contract_hash
-  ) {
-    fail("review_attestation_required", "reviewer attestation is missing, invalid, or bound to another contract");
+  assertAdaptiveVerification({
+    root: paths.root,
+    slug: state.slug,
+    snapshot,
+  });
+}
+
+// Delivery must read the binding before any git command so a legacy or missing
+// attestation is refused without touching the repository.
+export function inspectDeliveryAttestation({ root, slug, contractHash }) {
+  const attestation = readReviewAttestationFile(path.join(pathsFor(root, slug).loopsDir, `${slug}.review.json`));
+  validateReviewAttestation(attestation, {
+    slug,
+    contractHash,
+    allowLegacy: false,
+    forDelivery: true,
+  });
+  return attestation;
+}
+
+export function assertDeliveryAttestationCurrent({ root, slug, attestation, runner = defaultGitRunner }) {
+  const snapshot = inspectGitBinding({ root, runner });
+  if (snapshot === null) {
+    fail("review_attestation_stale", "delivery requires a git work tree bound to the review");
   }
+  if (!snapshot.clean) {
+    fail("review_attestation_stale", "the tree has unreviewed changes since the review");
+  }
+  if (snapshot.base_status === "diverged") {
+    fail("review_attestation_stale", "the base ref diverged from HEAD since the review; attest against a mergeable base");
+  }
+  if (attestation.git === null) {
+    fail("review_attestation_unbound", "the review attestation is not bound to a git tree");
+  }
+  if (!attestationMatchesSnapshot(attestation, snapshot)) {
+    fail("review_attestation_stale", "the reviewed tree or base moved; attest the current HEAD again");
+  }
+  assertAdaptiveVerification({ root, slug, snapshot });
+  return snapshot;
 }
 
 export function readLoopHistory({ root, slug }) {

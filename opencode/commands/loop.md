@@ -144,18 +144,22 @@ For each available iteration:
 
 1. Send `developer` a self-contained handoff with the approved contract, state,
    protected changes, one next action, and expected validation.
-2. `developer` makes one focused change, runs reasonable validation, and records
-   evidence in state. It cannot expand scope or declare the objective complete.
-3. Send the diff, contract, and Verification Envelope to `reviewer`.
+2. `developer` makes one focused change, commits it with its versioned
+   artifacts, and runs the verification on that clean HEAD following
+   "Verification ordering" in `docs/ai/harness/agents.md`. It records evidence
+   in state. It cannot expand scope or declare the objective complete.
+3. Send the committed diff, contract, brief, verification evidence and
+   Verification Envelope to `reviewer`.
 4. `reviewer` returns `review_stage: final` and exactly `pass`,
    `pass_with_observations`, `needs_changes`, or `blocked`, with causality,
    evidence, and an assessment of every success criterion.
 5. Delegate only verdict/state synchronization back to `developer`. This
    administrative write does not consume an iteration and cannot include
    implementation changes. It updates the Markdown view and records the
-   canonical transition with a new `action_id`.
-6. On `needs_changes`, make the blocking findings the only next action. On
-   `blocked`, pause immediately.
+   canonical transition with a new `action_id`; closing artifacts stay under
+   `.opencode/` so the verified tree does not move.
+6. On `needs_changes`, make the blocking findings the only next action: that is
+   the only thing that reopens the work. On `blocked`, pause immediately.
 7. Mark `completed` only when every criterion passes and `reviewer` returns
    `pass` or `pass_with_observations`. If runtime state requires historical
    `APPROVE`, record it only as a translation of either successful canonical

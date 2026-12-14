@@ -69,6 +69,7 @@ The goal is not to force every request through a heavy process. Small, clear, lo
 | OpenCode 1 and 2 | One installation loads on OpenCode 1 (supported) and OpenCode 2 (experimental) |
 | Safe installation | Backup-aware install and uninstall scripts, plus a project-local test mode |
 | Validation | Mechanical checks for JSON configuration, agent contracts, command contracts, and harness consistency |
+| One verification authority | `oak verify plan`, `verify` and `inspect` decide what a change needs, run it, and record evidence bound to the tree and the base |
 | Adversarial safety | Portable fixtures for injection, unsafe paths, wrapper/network permissions, approval integrity, supply-chain pins, and corrupt events |
 | Optional design workflow | Open Design integration for editable UI workspaces and design-oriented flows |
 | Optional token visibility | TUI plugin for lead and subagent token usage when OpenCode exposes session trees |
@@ -432,7 +433,7 @@ After a tagged release is published, you can install the same CLI directly
 from GitHub without keeping a checkout:
 
 ```bash
-npm install --global "git+https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git#v1.4.0"
+npm install --global "git+https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git#v1.5.0"
 oc-switch
 ```
 
@@ -883,19 +884,35 @@ does not persist model/provider configuration or raw output by default.
 This runs the fast contract checker and every bundled `node:test` suite. For a
 fast structural check while editing documentation or contracts, use
 `npm run check:quick`. Before a release, use `npm run check:release`; it performs
-a frozen dependency install and also runs typechecking, dependency integrity,
-audit/signature checks, installation smoke, and the exact package smoke. The
-package smoke extracts the tarball, recomputes the packaged OpenCode payload
-digest, uses an isolated `OPENCODE_CONFIG_DIR`, preserves a user configuration,
-and exercises `doctor` plus rollback before reporting release provenance.
-Publication remains separately authorized; follow the reviewed artifact and
-checksum procedure in [the supply-chain policy](docs/supply-chain.md).
+a frozen dependency install in both the `opencode/` and `typecheck/v2`
+workspaces, then runs typechecking for OpenCode 1 and OpenCode 2, dependency
+integrity, audit/signature checks, installation smoke, and the exact package
+smoke. The package smoke extracts the tarball, recomputes the packaged OpenCode
+payload digest, uses an isolated `OPENCODE_CONFIG_DIR`, preserves a user
+configuration, and exercises `doctor` plus rollback before reporting release
+provenance. Publication remains separately authorized; follow the reviewed
+artifact and checksum procedure in
+[the supply-chain policy](docs/supply-chain.md).
+
+Verifying a single change is a separate question, answered by `oak verify`:
+
+```bash
+oak verify plan    --root .                 # what this change requires; runs nothing
+oak verify verify  --root . --slug <slug>   # run it; evidence under .opencode/loops
+oak verify inspect --root . --slug <slug>   # re-validate the evidence before review or delivery
+```
+
+The base commit's [verification policy](docs/cli.md#adaptive-verification)
+selects either native checks or explicit delegation to Norma 0.30.x. With no
+policy, follow the project's full verification procedure manually. OAK will
+not guess a command or record a pass. Evidence identifies the tree, base and
+verification profile (checks, scoped or full), not the depth of review.
 
 Validate only the canonical identity and current release note with:
 
 ```bash
 npm run check:version
-node scripts/version.mjs --check-tag v1.4.0
+node scripts/version.mjs --check-tag v1.5.0
 ```
 
 Tag validation compares an explicitly supplied tag with the package identity.
@@ -927,6 +944,9 @@ node scripts/check-harness.mjs
 
 ```text
 .
+├── .agents/
+├── .claude/
+├── .githooks/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/
 │   ├── workflows/
@@ -935,6 +955,7 @@ node scripts/check-harness.mjs
 ├── docker/
 │   └── open-design/
 ├── docs/
+│   ├── harness/
 │   ├── releases/
 │   ├── agents.md
 │   ├── commands.md
@@ -961,10 +982,16 @@ node scripts/check-harness.mjs
 │   ├── opencode.json
 │   └── tui.json
 ├── scripts/
+│   ├── harness/
 │   ├── check.sh
 │   ├── install-smoke.sh
 │   ├── manage-installation.mjs
 │   └── manage-installation.test.mjs
+├── AGENTS.md
+├── CLAUDE.md
+├── REVIEW.md
+├── impact.map
+├── openspec/
 ├── doctor.sh
 ├── install.sh
 ├── rollback.sh
@@ -972,6 +999,14 @@ node scripts/check-harness.mjs
 ├── upgrade.sh
 └── env.example
 ```
+
+`.agents/`, `.claude/`, `.githooks/`, `.github/`, `docs/harness/`,
+`scripts/harness/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `impact.map` and
+`openspec/` are this repository's own contributor tooling; the skills, gate and
+procedure under them are vendored from Norma 0.30.0. They govern how changes
+are made here and are excluded from the published package. The portable product
+is `opencode/`, the lifecycle scripts, `docs/` and the `oak` and `oc-switch`
+CLIs, which run in projects that have never installed that harness.
 
 The shipped OpenCode configuration contains:
 
@@ -1111,13 +1146,23 @@ Good contributions include:
 - Reusable process skills.
 - Focused workflow enhancements that remain portable and safe for public reuse.
 
-Before opening a pull request:
+Before opening a pull request, run the change's verification gate from the
+repository root:
+
+```bash
+git config core.hooksPath .githooks   # once per clone
+scripts/harness/verify --changed
+```
+
+That gate is the development harness described above and is not shipped. The
+repository checks below work in a plain clone without it:
 
 ```bash
 npm run check
 ```
 
-Use `npm run check:release` for release readiness.
+Use `npm run check:release` for release readiness; it also installs and
+typechecks the OpenCode 2 workspace.
 
 If Docker files changed:
 

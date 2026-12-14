@@ -15,8 +15,8 @@ const SCRIPTS_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_FILES = [
   "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "NOTICE.md", "README.md",
   "SECURITY.md", "compatibility.json", "docker/",
-  "!docker/open-design/data/", "!docker/open-design/data-lan/", "!docker/open-design/opencode-auth/", "docs/", "doctor.sh",
-  "env.example", "install.sh", "opencode/", "rollback.sh", "scripts/",
+  "!docker/open-design/data/", "!docker/open-design/data-lan/", "!docker/open-design/opencode-auth/", "docs/", "!docs/harness/", "doctor.sh",
+  "env.example", "install.sh", "opencode/", "rollback.sh", "scripts/", "!scripts/harness/",
   "supply-chain.json", "uninstall.sh", "upgrade.sh",
 ];
 

@@ -1802,6 +1802,122 @@ function checkResultContractSurface() {
   }
 }
 
+// Verification has one owner and one order. These checks keep a later edit from
+// reintroducing the contracts the module replaced: a fixed coverage target, a
+// timed cadence, an unconditional full suite before review, a second selector
+// beside Norma or a policy, or a closing command that never commits first.
+const VERIFICATION_ORDERING_POINTER =
+  '"Verification ordering" in `docs/ai/harness/agents.md`';
+
+const VERIFICATION_FORBIDDEN = [
+  [
+    "skills/verification-loop/SKILL.md",
+    /\b80\s*%/,
+    "a fixed coverage target",
+  ],
+  [
+    "skills/verification-loop/SKILL.md",
+    /\bevery\s+15\s+minutes\b/i,
+    "a timed verification cadence",
+  ],
+  [
+    "agents/developer.md",
+    /\bthe last run is the full suite\b/i,
+    "an unconditional full suite before review",
+  ],
+  [
+    "docs/ai/harness/agents.md",
+    /\bthe last run is the full suite\b/i,
+    "an unconditional full suite before review",
+  ],
+  [
+    "agents/developer.md",
+    /\bFULL final\b/i,
+    "an unconditional final full run",
+  ],
+];
+
+function checkVerificationAuthorityContract() {
+  for (const [rel, pattern, label] of VERIFICATION_FORBIDDEN) {
+    if (pattern.test(read(rel))) {
+      fail(`${rel}: verification contract reintroduces ${label}`);
+    }
+  }
+
+  const developerRel = "agents/developer.md";
+  const developer = read(developerRel);
+  for (const token of [
+    "oak verify plan",
+    "oak verify verify",
+    "oak verify inspect",
+    "verification_manual_full",
+    "norma.stamp/2",
+    ".verification.lock",
+    "never a second selector",
+    "diff_base",
+    "review_scope",
+    "runtime_verification",
+  ]) {
+    if (!developer.includes(token)) {
+      fail(`${developerRel}: missing verification authority token ${token}`);
+    }
+  }
+  // `test_select` is a manual-mode convenience. A mention that does not name
+  // that limit is the parallel selector this contract refuses.
+  for (const line of developer.split("\n")) {
+    if (line.includes("test_select") && !/manual/i.test(line)) {
+      fail(`${developerRel}: test_select must be limited to manual mode`);
+    }
+  }
+
+  const reviewer = read("agents/reviewer.md");
+  for (const token of [
+    "oak verify inspect",
+    "diff_base",
+    "review_scope",
+    "runtime_verification",
+    "could_not_be_verified",
+  ]) {
+    if (!reviewer.includes(token)) {
+      fail(`agents/reviewer.md: missing verification evidence token ${token}`);
+    }
+  }
+
+  const agentsDocs = contractText(read("docs/ai/harness/agents.md"));
+  for (const token of [
+    "Verification ordering",
+    "Nothing versioned is created or edited",
+    "runtime state outside the tree identity",
+    "bind that tree and base",
+  ]) {
+    if (!agentsDocs.includes(token)) {
+      fail(`docs/ai/harness/agents.md: missing verification ordering token ${token}`);
+    }
+  }
+
+  for (const rel of [
+    "commands/init.md",
+    "commands/feature.md",
+    "commands/implement.md",
+    "commands/test.md",
+    "commands/loop.md",
+    "commands/autonomous.md",
+  ]) {
+    const text = contractText(read(rel));
+    if (!text.includes(VERIFICATION_ORDERING_POINTER)) {
+      fail(`${rel}: missing the verification ordering pointer`);
+    }
+    if (!/\bcommit(s|ted)?\b/i.test(text)) {
+      fail(`${rel}: verification ordering must name the commit`);
+    }
+  }
+
+  const autonomous = contractText(read("commands/autonomous.md"));
+  if (!autonomous.includes(".opencode/runs/<date>-<slug>/run-summary.json")) {
+    fail("commands/autonomous.md: the run summary must stay outside versioned paths");
+  }
+}
+
 function checkInitContextPolicy() {
   for (const rel of ["commands/feature.md", "commands/plan.md", "commands/scope.md", "commands/evolve.md"]) {
     const text = read(rel);
@@ -3303,7 +3419,7 @@ const RULE_INVENTORY = [
   ["skills/oak-adversarial-review/SKILL.md", "**A lowered guarantee blocks, justified or not**"],
   ["skills/oak-adversarial-review/SKILL.md", "**Three rounds is the cap.**"],
   ["skills/oak-adversarial-review/SKILL.md", "**Never record counts a review did not produce.**"],
-  ["agents/developer.md", "A change never widens its own selection"],
+  ["agents/developer.md", "A change cannot lower its own verification requirements"],
   ["agents/developer.md", "A Blocking finding is never deferred"],
   ["agents/developer.md", "**Do not accept a finding to end the loop**"],
   ["agents/developer.md", "Never defer one on your own."],
@@ -3313,6 +3429,8 @@ const RULE_INVENTORY = [
   ["commands/autonomous.md", "This list is closed. Stop only when:"],
   ["commands/autonomous.md", "Never bypass hooks or weaken a failing test."],
   ["commands/loop.md", "Do not write state, invoke `developer`, or modify files before receiving that approval."],
+  ["docs/ai/harness/agents.md", "A versioned edit after step 3 makes the evidence and the attestation stale"],
+  ["agents/developer.md", "Never edit evidence by hand"],
 ];
 
 function harnessInstructionFiles() {
@@ -3717,6 +3835,7 @@ checkHarnessDocs();
 checkEvolutionRuns();
 checkTaskContractSurface();
 checkResultContractSurface();
+checkVerificationAuthorityContract();
 checkInitContextPolicy();
 checkMechanismRegistries();
 checkRouterScenarios();

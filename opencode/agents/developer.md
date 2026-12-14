@@ -84,6 +84,7 @@ permission:
     "source-driven-development": allow
     "test-driven-development": allow
     "oak-update-docs": allow
+    "verification-loop": allow
 ---
 
 
@@ -153,6 +154,8 @@ If your handoff prompt contains a `Skill Resolution` block:
 - `oak-runtime-verification` after validation passes and before the final review,
   whenever the change has a runtime surface.
 - `oak-update-docs` before closeout whenever the change made documentation stale.
+- `verification-loop` as the checklist around `oak verify`: the command, not the
+  checklist, decides what runs and what counts as done.
 - `oak-commit` only when the human asks, or at `/autonomous` delivery. Never stage
   with `-A`/`.`, never bypass hooks; pushing and pull requests go through
   `oak deliver` only.
@@ -210,29 +213,88 @@ In that case the card's `output` absorbs the essentials of the Result Contract
 and Verification Envelope in a short summary; otherwise the full blocks above
 and below remain mandatory.
 
-## Choosing which tests to run
+## Verification authority
 
-By default, validation runs the project's full test suite. You may run only the
-tests the change needs (`selected`) when `PROJECT_CONTEXT.md` or
-`docs/ai/project-context.md` declares a `test_select` command, given the paths
-the change touched or its base, as the command asks. Run the full suite instead when
-any of these holds:
+`oak verify` is the single verification authority: the installed CLI over
+`adaptive-verification.mjs` (orchestrated outside this contract). Run it from
+the worktree root, with the change's stable slug:
 
-- the change touches the test runner or its configuration, CI, a dependency
-  manifest or lockfile, `AGENTS.md`, the project context file, `.opencode/`,
-  or a path the context file lists under `full_suite_paths`;
-- the change deletes or renames a file, which a selector cannot trace back to
-  the tests that used it;
-- the change touches a protected path of "Small-gate closeout without review"
-  in `docs/ai/harness/agents.md` (auth/sessions, secrets or `.env`, exported
-  public API, migrations, CI, or the harness itself);
-- the selector fails, picks nothing for a change that touched code, or you
-  cannot tell what it picked.
+```bash
+oak verify plan   --root .                 # what this change requires; runs nothing
+oak verify verify --root . --slug <slug>   # run it; evidence under .opencode/loops
+oak verify inspect --root . --slug <slug>  # re-validate the evidence before review or delivery
+```
 
-A change never widens its own selection: the declarations are read as the base
-has them, so a change that edits them runs the full suite. Before the final
-review or a small-gate closeout, the last run is the full suite unless the
-project's CI runs it on the pull request. Record the choice in the Verification Envelope's `test_mode`.
+### What it reads
+
+- **Base**: fetch the default branch before verification and delivery. The
+  first available local ref (origin/HEAD, origin/main, origin/master, main,
+  master) must point at an ancestor of HEAD. If it advanced independently,
+  update the branch first. Local checks cannot detect an unfetched change.
+- **Change set**: the real diff from that base to the working tree, untracked
+  files included. Deleted, renamed, copied, unmerged, unknown or unsafe paths
+  force the full command: a selection that cannot classify a path is a guess.
+- **Tree identity**: the tree a commit of every non-ignored file would produce.
+  `verify` records it and `inspect` recomputes it, refusing when it moved.
+- Untracked `.harness/`, `.opencode/loops/` and `.opencode/runs/` are runtime
+  state: never part of the tree and never part of the change set. A tracked
+  file there is ordinary content.
+
+### Configuration, in this order, never two at once
+
+Use the policy committed at `.opencode/verification.json` on the base, not
+a branch's preferences. Only run commands from a trusted project.
+
+1. **Norma** - opt in with `{"version":1,"runner":"norma"}`. The base must
+   supply Norma 0.30.x. Its `scripts/harness/verify --changed` is the only
+   selector. Require a fresh `norma.stamp/2` for the same branch, tree and
+   base. Keep local state out of Git: ignore `.opencode/loops/`,
+   `.opencode/runs/` and `.harness/` before using this integration. Do not
+   silently switch selectors if the runner changes.
+2. **Policy** - a native map declares `version`, `checks`, `full`,
+   `use_cases` and `map`. Commands are argv arrays, not shell strings.
+   Run the union of affected cases. A change to this map requires the base
+   full command, not commands supplied by the branch. Invalid base policies
+   block verification.
+3. **Manual** - without a base policy (including its introduction), or when
+   the plan reports an unsupported platform, run the documented full gate.
+   Report the reason and actual results in the envelope. Automated verification
+   refuses with `verification_manual_full`; absence of evidence is not a pass.
+   A blocked plan is not permission to choose manual mode.
+
+Profiles are `checks` (static only), `scoped` (the selected commands) and `full`
+(the full command plus its checks); Norma's `delegated` plan takes its final profile from
+the verified stamp. `test_select` in `PROJECT_CONTEXT.md` only names tests in `manual` mode:
+it is never a second selector beside Norma or a policy.
+
+### Evidence, locks, and attestation
+
+- Evidence is `.opencode/loops/<slug>.verification.json`, written `0600`
+  through a temporary file beside the target and renamed into place. Stdout,
+  stderr, environment and credentials are never written.
+- The previous evidence is removed before anything runs: stale evidence that
+  looks fresh is worse than none. A failed command, a moved tree, base, policy
+  or runner, or a corrupt record publishes no pass.
+- The lock is `.opencode/loops/.verification.lock` per worktree. Never
+  remove an active verifier's lock.
+- `inspect` recomputes tree, base, policy and runner before review or delivery
+  and refuses when any moved. The evidence tree must be the reviewed and
+  delivered tree: `oak state attest-review` and delivery recheck the same
+  binding.
+
+Never edit evidence by hand, and never claim a pass the module did not write.
+
+### Which run is required
+
+A change cannot lower its own verification requirements. A complete `checks` or `scoped` run
+can be final. Record any additional checks required by runtime or deep review.
+Local evidence detects drift; it does not prevent deliberate falsification.
+Never put credentials in command arguments: verification records argv.
+
+A change that will be reviewed or delivered commits first and verifies after
+("Verification ordering" in `docs/ai/harness/agents.md`). Closeout artifacts
+under `.opencode/runs/` move nothing; a versioned edit after the verification
+means verifying and reviewing again.
 
 ## Answering review findings
 
@@ -283,9 +345,22 @@ Before closeout, also add a `Verification Envelope`:
 - `results`: relevant result for each command.
 - `not_run`: validations not run and why.
 - `evidence`: paths, outputs, or observable checks reviewed.
-- `test_mode`: `full`, `selected` (with the selector command, the paths it got
-  and the base) or `none` with its reason; see "Choosing which tests to run".
+- `diff_base`: the ref and commit the change is measured from.
+- `review_scope`: what the change covers and what the verification selection
+  reached.
+- `verification`: `profile`, `tree`, `base` and the evidence path from
+  `oak verify`, when the repository configures it; `manual` with its reason
+  otherwise.
+- `test_mode`: `full` when the plan was `full`, `selected` when it was `scoped`
+  (name the plan command, the paths it got and the base), or `none` with the
+  reason; see "Verification authority".
 - `runtime_verification`: surface, verdict and report location from `oak-runtime-verification`; `surface: none` needs a one-line reason.
+
+These fields are additive: an envelope written before one of them existed is
+read with that field missing as a stated limitation, never as a failure, and an
+existing field is never renamed or removed. The envelope describes the tree the
+change was committed as; if the tree moves, the envelope and the verification
+are redone.
 
 ## Output
 

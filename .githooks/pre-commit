@@ -1,0 +1,318 @@
+#!/bin/sh
+# Harness gate. Agent-agnostic by design: every agent and every human commits
+# through git, so this runs regardless of which tool produced the change.
+# Restore after a fresh clone with:  git config core.hooksPath .githooks
+set -e
+
+ROOT=$(git rev-parse --show-toplevel)
+# The same reader as the gate's, so the branch the stamp records and the branch
+# this compares it with cannot disagree: the short name, or HEAD when detached.
+BRANCH=$(git symbolic-ref -q --short HEAD) || BRANCH=HEAD
+STAMP="$ROOT/.harness/stamp"
+LEGACY="$ROOT/.harness/verified"
+
+fail() { printf '\n\033[1;31mharness: commit blocked\033[0m\n%s\n\n' "$1" >&2; exit 1; }
+
+# 1. never commit straight to the default branch
+case "$BRANCH" in
+  master|main)
+    fail "You are on '$BRANCH'. Work on a feature branch named after the roadmap phase.
+  git switch -c phase-NN-slug" ;;
+esac
+
+NO_STAMP="No verification on record for this change.
+  Run:  scripts/harness/verify <the tests that touch this task>
+  It runs the static gates plus those tests and records the result."
+
+# HARNESS_CODE_PATHS as a regex, read as the gate reads it - the working tree's
+# list and the one at the commit in $1, together: an entry is a directory prefix
+# or an exact file, with every regex metacharacter escaped. The two must agree,
+# or one of them vouches for a commit the other would have refused. Empty when
+# neither config sets it.
+code_pattern() {
+  cp_paths=$(config_list HARNESS_CODE_PATHS "${1:-}")
+  set -f
+  set -- $cp_paths
+  set +f
+  [ $# -gt 0 ] || return 0
+  printf '%s\n' "$@" | sed 's,/*$,,; s,[].^$*+?(){}|[\\],\\&,g' | paste -sd'|' -
+}
+
+# A list of path patterns as one extended regular expression, in GitHub's path syntax.
+# A copy of `land`'s and the gate's, byte for byte; the suite holds them to it.
+path_regex() {
+  set -f
+  printf '%s\n' $1 | sed -e 's/[.+(){}|^$\]/\\&/g' \
+    -e 's#\*\*/#@ANYDIR@#g' -e 's/\*\*/@ANY@/g' -e 's#\*#[^/]*#g' -e 's#?#[^/]#g' \
+    -e 's#@ANYDIR@#(.*/)?#g' -e 's/@ANY@/.*/g' | paste -sd'|' -
+  set +f
+}
+
+# A list from config.sh - the working tree's, and the one at the commit in $2 when
+# there is one, together: a longer list is the conservative reading. Extracted as a
+# literal one-line assignment, never sourced: this hook does not run config.sh.
+config_list() {
+  set -f
+  {
+    [ ! -r "$ROOT/scripts/harness/config.sh" ] || sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" "$ROOT/scripts/harness/config.sh"
+    [ -z "${2:-}" ] || git show "$2:scripts/harness/config.sh" 2>/dev/null | sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p"
+  } | tr '\n' ' '
+  set +f
+}
+
+# The paths among the names on stdin that need tests, read as the gate reads them:
+# code (HARNESS_CODE_PATHS), the harness and the hook themselves, and what
+# HARNESS_FULL_PATHS and HARNESS_SELECT_PATHS list - matched ignoring case, as the
+# gate does. $1 is the commit whose config.sh is trusted, or nothing. Fails on a
+# pattern grep cannot read: a list that matches nothing would vouch for anything.
+relevant_paths() {
+  rp_in=$(cat)
+  rp_code=$(code_pattern "${1:-}")
+  rp_globs="scripts/harness/** .githooks/** $(config_list HARNESS_FULL_PATHS "${1:-}") $(config_list HARNESS_SELECT_PATHS "${1:-}")"
+  set +e
+  if [ -n "$rp_code" ]; then
+    rp_a=$(printf '%s\n' "$rp_in" | grep -E "^($rp_code)(/|\$)"); rp_rc=$?
+    [ "$rp_rc" -le 1 ] || { set -e; return 1; }
+  else
+    rp_a=""
+  fi
+  rp_b=$(printf '%s\n' "$rp_in" | grep -Ei "^($(path_regex "$rp_globs"))\$"); rp_rc=$?
+  set -e
+  [ "$rp_rc" -le 1 ] || return 1
+  printf '%s\n%s\n' "$rp_a" "$rp_b" | awk '$0 != "" && !seen[$0]++'
+}
+
+# The authority commit the commit being made will have, computed as the gate computes
+# it - a copy, byte for byte; the suite holds them to it. Empty when no base can be
+# named for this branch, and `undetermined` when the merge in progress brings a policy
+# that cannot be decided, so no base can be named for it either.
+authority_base() {
+  au_origin=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || au_origin=""
+  au_file=$(git rev-parse --git-path MERGE_HEAD 2>/dev/null) || au_file=""
+  for au_ref in $au_origin origin/main origin/master main master; do
+    git rev-parse -q --verify "$au_ref^{commit}" >/dev/null 2>&1 || continue
+    au_head=$(git merge-base "$au_ref" HEAD 2>/dev/null) || au_head=""
+    [ -n "$au_head" ] || continue
+    if [ -z "$au_file" ] || [ ! -f "$au_file" ]; then printf '%s\n' "$au_head"; return 0; fi
+    [ "$(grep -c '' "$au_file" 2>/dev/null || echo 0)" = 1 ] || { printf 'undetermined\n'; return 0; }
+    au_merge=$(git merge-base "$au_ref" MERGE_HEAD 2>/dev/null) || au_merge=""
+    [ -n "$au_merge" ] || { printf 'undetermined\n'; return 0; }
+    if [ "$au_head" = "$au_merge" ]; then printf '%s\n' "$au_head"; return 0; fi
+    if git merge-base --is-ancestor "$au_head" "$au_merge" 2>/dev/null; then printf '%s\n' "$au_merge"; return 0; fi
+    if git merge-base --is-ancestor "$au_merge" "$au_head" 2>/dev/null; then printf '%s\n' "$au_head"; return 0; fi
+    printf 'undetermined\n'
+    return 0
+  done
+  return 1
+}
+
+DOCS_ONLY_CODE="  A docs-only run vouches for no test at all. Name the tests instead:
+  scripts/harness/verify <test target>...
+  or, for the harness, the hook, config.sh or a HARNESS_FULL_PATHS entry:
+  scripts/harness/verify --full"
+
+# ---------------------------------------------------------------- stamp v2 ----
+# `.harness/stamp`, written by a 0.29.0 gate: it names the tree it verified. When
+# it is there it is the only stamp read - unreadable or incomplete, it refuses,
+# and never falls back to file times, whatever else lies in `.harness/`.
+if [ -e "$STAMP" ] || [ -L "$STAMP" ]; then
+  BAD_STAMP="The verification stamp .harness/stamp cannot be read, so it vouches for nothing.
+  Verify again:  scripts/harness/verify <the tests that touch this task>"
+  { [ -f "$STAMP" ] && [ -r "$STAMP" ]; } || fail "$BAD_STAMP"
+  # Read once. A concurrent `verify` may publish a new stamp at any moment, and
+  # reading the file field by field could pair the mode of one stamp with the
+  # tree of another.
+  STAMP_TEXT=$(cat "$STAMP") || fail "$BAD_STAMP"
+  [ "$(printf '%s\n' "$STAMP_TEXT" | head -n 1)" = norma.stamp/2 ] || fail "$BAD_STAMP"
+  # Each of these exactly once: a second line under the same key would be a
+  # stamp that says two things, and this hook would have to pick one.
+  field() {
+    [ "$(printf '%s\n' "$STAMP_TEXT" | grep -c "^$1=")" = 1 ] || return 1
+    printf '%s\n' "$STAMP_TEXT" | sed -n "s/^$1=//p"
+  }
+  S_BRANCH=$(field branch) || fail "$BAD_STAMP"
+  S_MODE=$(field mode) || fail "$BAD_STAMP"
+  S_BASE=$(field base) || fail "$BAD_STAMP"
+  S_TREE=$(field tree) || fail "$BAD_STAMP"
+  case $S_TREE in ''|*[!0-9a-f]*) fail "$BAD_STAMP" ;; esac
+  [ "$(git cat-file -t "$S_TREE" 2>/dev/null)" = tree ] || fail "$BAD_STAMP"
+
+  # The command that would verify this change again, ready to paste: the agent
+  # that trips a refusal below has usually lost track of what it verified.
+  case $S_MODE in
+    full) HINT="scripts/harness/verify --full" ;;
+    changed) HINT="scripts/harness/verify --changed" ;;
+    docs-only) HINT="scripts/harness/verify --docs-only" ;;
+    selected)
+      HINT="scripts/harness/verify$(printf '%s\n' "$STAMP_TEXT" | sed -n 's/^target=/ /p' | tr -d '\n')"
+      [ "$HINT" != scripts/harness/verify ] || HINT="scripts/harness/verify <the tests that touch this task>" ;;
+    *) HINT="scripts/harness/verify <the tests that touch this task>" ;;
+  esac
+
+  # 2. evidence of this branch, against a history this branch still contains
+  [ "$S_BRANCH" = "$BRANCH" ] || fail "The last verification was made on '$S_BRANCH', and this is '$BRANCH'.
+  A stamp vouches for the branch it was made on. Verify here:
+  $HINT"
+  # A merge in progress changes what "this history" means: the commit being made holds
+  # two of them, and the authority it brings in is in neither HEAD nor this branch yet.
+  # Rule 2b below compares the stamp's base with that authority exactly, which is
+  # stronger than ancestry, so the ancestry rule stands aside while a merge is
+  # committed - and only while there is an authority to compare against: a checkout
+  # that knows no default branch keeps the rule it had. The authority is read either
+  # way: rule 2c needs it to tell a stamp no run here could have written from the one
+  # only a default branch can explain.
+  MERGING=""
+  MA=$(authority_base 2>/dev/null) || MA=""
+  MA_FILE=$(git rev-parse --git-path MERGE_HEAD 2>/dev/null) || MA_FILE=""
+  if [ -n "$MA_FILE" ] && [ -f "$MA_FILE" ]; then MERGING=yes; fi
+  if [ "$S_BASE" != - ] && { [ -z "$MERGING" ] || [ -z "$MA" ]; }; then
+    set +e
+    git merge-base --is-ancestor "$S_BASE" HEAD 2>/dev/null
+    ANCESTOR=$?
+    set -e
+    [ "$ANCESTOR" -ne 1 ] || fail "The last verification was made against $S_BASE, which this branch no longer contains.
+  The history it vouched for is gone - a rebase, a reset. Verify again:
+  $HINT"
+    [ "$ANCESTOR" -eq 0 ] || fail "git could not tell whether $S_BASE is in this branch's history, so the stamp is not accepted.
+  Verify again:  $HINT"
+  fi
+
+  # 2b. a merge commit is judged by the policy it brings in. It is the one commit
+  # that cannot be verified under that policy: it does not exist yet, so the gate
+  # reads the two histories it joins and takes whichever base descends from the
+  # other - the newer policy. A stamp made against the pre-merge one is evidence for
+  # the policy this commit replaces, and being an ancestor of HEAD is not enough.
+  if [ -n "$MERGING" ]; then
+    case $MA in
+      '') ;;
+      undetermined)
+        { [ "$S_BASE" = - ] && [ "$S_MODE" = full ]; } \
+          || fail "A merge is in progress, and which policy governs this commit cannot be
+  decided: the merge does not name exactly one head, the branch it brings in shares no
+  history with the default branch, or the two bases do not descend one from the other.
+  Nothing narrower than the full suite can be justified. Verify again:
+  scripts/harness/verify --full" ;;
+      *)
+        [ "$S_BASE" = "$MA" ] || fail "The last verification was made against ${S_BASE}, and this merge commit will be governed by $(printf '%.7s' "$MA").
+  A merge is judged by the policy it brings in, not by the one this branch had before
+  it. Verify again: this merge brings in $(printf '%.7s' "$MA")'s policy.
+  $HINT" ;;
+    esac
+  fi
+
+  # 2c. a dash, once every reason for one is ruled out. A run writes `base=-` when no
+  # base can be named for it - this branch shares no history with a default branch this
+  # checkout knows, the checkout knows none, or git cannot compute the merge base, as on
+  # an unborn or shallow branch - and also when the merge it records brings a policy
+  # that cannot be decided (rule 2b). No merge in progress and a base nameable now rules
+  # every one of them out: such a stamp was made somewhere this checkout no longer sees -
+  # a MERGE_HEAD planted by hand and then removed, say - and a dash vouches for no policy
+  # at all. Where no base can be named at commit time the rule does not fire, and the
+  # dash stays the honest answer.
+  if [ -z "$MERGING" ] && [ "$S_BASE" = - ] && [ -n "$MA" ]; then
+    fail "A stamp with no base was made when no base could be named for it, or during a
+  merge whose policy could not be decided. A base can be named now and no merge is in
+  progress, so neither holds. Verify again:
+  $HINT"
+  fi
+
+  # 3. verified content only. C is the tree about to be committed - under
+  # `commit -a` or `commit <paths>` git points this hook at the index it will
+  # commit, and write-tree yields exactly that tree. P is what is committed
+  # already. Every path that differs between them must have, in the stamped
+  # tree, the very entry it has in C: same mode and blob, or absent in both.
+  C=$(git write-tree 2>/dev/null) || fail "git could not compute the tree being committed, so it cannot be compared with the verified one."
+  P=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || P=$(git hash-object -t tree /dev/null)
+  if [ "$C" != "$S_TREE" ]; then
+    CHANGED=$(git diff-tree -r --no-renames --ignore-submodules=none --name-only "$P" "$C") \
+      || fail "git could not list what this commit changes, so it cannot be compared with the verified tree."
+    UNVERIFIED=$(git diff-tree -r --no-renames --ignore-submodules=none --name-only "$C" "$S_TREE") \
+      || fail "git could not compare this commit with the verified tree."
+    # Both listings quote a name the same way, so a name with a space, a quote
+    # or a newline compares as the same string on both sides.
+    NOT_VERIFIED=$({ if [ -n "$UNVERIFIED" ]; then printf '%s\n' "$UNVERIFIED"; fi
+                     echo; printf '%s\n' "$CHANGED"; } \
+      | awk '!sep && $0 == "" { sep = 1; next } !sep { v[$0] = 1; next } $0 != "" && ($0 in v)')
+    [ -z "$NOT_VERIFIED" ] || fail "This commit holds content that was not verified:
+$(printf '%s\n' "$NOT_VERIFIED" | sed 's/^/    /')
+  Edited after verifying, staged by hunks, or brought in by an amend: the tests
+  never ran on what is about to be committed. Re-run the gate:
+  $HINT"
+  fi
+
+  # 4. a docs-only verification vouches for no test at all, whatever the content
+  # rule says: no path that needs tests may be among the paths P→C. Non-ASCII
+  # names are read as they are; a name git still quotes - a quote, a tab, a
+  # newline in it - loses its quotes, so the path is what the pattern sees.
+  if [ "$S_MODE" = docs-only ]; then
+    COMMITTED=$(git -c core.quotepath=false diff-tree -r --no-renames --ignore-submodules=none --name-only "$P" "$C") \
+      || fail "git could not list what this commit changes, so a docs-only stamp cannot be checked against it."
+    S_TRUSTED=""
+    [ "$S_BASE" = - ] || S_TRUSTED=$S_BASE
+    STAGED_CODE=$(printf '%s\n' "$COMMITTED" | sed 's/^"//; s/"$//' | relevant_paths "$S_TRUSTED") \
+      || fail "A list in scripts/harness/config.sh holds a pattern that cannot be read, so a docs-only stamp cannot be checked."
+    [ -z "$STAGED_CODE" ] || fail "The last verification was --docs-only, and you are committing code:
+$(printf '%s\n' "$STAGED_CODE" | sed 's/^/    /')
+$DOCS_ONLY_CODE"
+  fi
+
+  printf 'harness: verified %s - %s\n' "$S_MODE" "$(printf '%s\n' "$STAMP_TEXT" | sed -n 's/^selection=//p' | head -n 1)"
+  if [ "$C" != "$S_TREE" ]; then
+    printf '%s\n' "harness: this commit holds part of the verified tree. No content in it went" \
+      "  unverified, but this combination of files was not verified as a whole - a commit" \
+      "  in the middle of a series can hold a file without the one it needs. The pull" \
+      "  request's CI verifies the final head."
+  fi
+  exit 0
+fi
+
+# ------------------------------------------------------- 0.28.0 compatibility ----
+# `.harness/verified`, written by a 0.28.0 gate: a time, a branch, a selection,
+# and nothing that says what was verified. Accepted only in exactly that shape,
+# on the rules it was written for, until the next minor version. A 0.29.0 gate
+# removes it on its first run, so anything else under that name refuses.
+[ -e "$LEGACY" ] || fail "$NO_STAMP"
+{ [ -f "$LEGACY" ] && [ -r "$LEGACY" ] && [ "$(grep -c '' "$LEGACY")" = 1 ] \
+  && grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} \| .* \| .*$' "$LEGACY"; } \
+  || fail "The stamp in .harness/verified is not one a gate wrote, so it vouches for nothing.
+  Run:  scripts/harness/verify <the tests that touch this task>"
+
+# what the stale run selected, so the refusals below can name it
+LAST=$(cut -d'|' -f3- "$LEGACY" | sed 's/^ *//;s/ *$//')
+
+# 3. the verification must be newer than everything being committed
+NEWEST=""
+for f in $(git diff --cached --name-only --diff-filter=ACM); do
+  [ -f "$ROOT/$f" ] || continue
+  if [ -z "$NEWEST" ] || [ "$ROOT/$f" -nt "$NEWEST" ]; then NEWEST="$ROOT/$f"; fi
+done
+if [ -n "$NEWEST" ] && [ "$NEWEST" -nt "$LEGACY" ]; then
+  # The stamp records the selection of the run that is now stale, so hand back a
+  # command that can be pasted instead of a placeholder somebody has to remember.
+  case "$LAST" in
+    ''|docs-only|--docs-only) HINT="scripts/harness/verify <the tests that touch this task>" ;;
+    *) HINT="scripts/harness/verify $LAST" ;;
+  esac
+  fail "Staged files changed after the last verification ($(basename "$NEWEST")).
+  You edited code after verifying it, so the stamp no longer covers what you are
+  committing. Re-run the gate:
+  $HINT"
+fi
+
+# 4. a docs-only verification vouches for no code at all. Rule 3 cannot catch
+# code that was edited BEFORE that run - its mtime is older than the stamp - so
+# staged code plus a docs-only stamp is refused outright.
+if [ "$LAST" = docs-only ]; then
+  STAGED_CODE=$(git -c core.quotepath=false diff --cached --name-only --no-renames --ignore-submodules=none \
+      | sed 's/^"//; s/"$//' | relevant_paths) \
+    || fail "A list in scripts/harness/config.sh holds a pattern that cannot be read, so a docs-only stamp cannot be checked."
+  if [ -n "$STAGED_CODE" ]; then
+    fail "The last verification was --docs-only, and you are committing code:
+$(printf '%s\n' "$STAGED_CODE" | sed 's/^/    /')
+$DOCS_ONLY_CODE"
+  fi
+fi
+
+printf 'harness: verified %s\n' "$(head -1 "$LEGACY")"
+printf '%s\n' "harness: that stamp was written by a 0.28.0 gate and is not bound to content -" \
+  "  only to file times. Verify again to get one that names the tree it verified."

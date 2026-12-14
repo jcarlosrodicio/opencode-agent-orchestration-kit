@@ -16,6 +16,7 @@ export const OAK_COMMANDS = [
   "state",
   "run",
   "deliver",
+  "verify",
   "uninstall",
   "rollback",
   "version",
@@ -32,6 +33,7 @@ export const OAK_ENTRYPOINTS = Object.freeze({
   state: path.join(REPOSITORY_ROOT, "opencode", "scripts", "loop-state.mjs"),
   run: path.join(REPOSITORY_ROOT, "opencode", "scripts", "task-run.mjs"),
   deliver: path.join(REPOSITORY_ROOT, "opencode", "scripts", "deliver.mjs"),
+  verify: path.join(REPOSITORY_ROOT, "opencode", "scripts", "adaptive-verification.mjs"),
 });
 
 export const OAK_REPLAY_DEFAULTS = Object.freeze({
@@ -64,6 +66,7 @@ const HELP = {
   state: "Usage: oak state <init|resume|record|release|inspect|attest-review|repair|migrate> --root PATH [options]",
   run: "Usage: oak run <start|status|event|close> --root PATH [options]",
   deliver: "Usage: oak deliver <pr|checks> --root PATH [options]",
+  verify: "Usage: oak verify <plan|verify|inspect> --root PATH [--slug SLUG]",
   uninstall: "Usage: oak uninstall [--dry-run] [--yes] [--target PATH]",
   rollback: "Usage: oak rollback [--dry-run] [--target PATH]",
   version: "Usage: oak version",
@@ -266,6 +269,58 @@ function dispatchDeliver(args, runtime) {
   );
 }
 
+// Verification has exactly one engine: the packaged adaptive-verification
+// module, never a copy supplied by the target. `plan` and `inspect` run no
+// command from the project - they read the tree, the base and the evidence -
+// and `verify` runs only what the base policy or the base Norma runner selects,
+// through that module. `oak verify` never selects, runs or narrows anything
+// itself: it validates the closed argument shape and delegates.
+function dispatchVerify(args, runtime) {
+  const [action, ...options] = args;
+  const actions = new Set(["plan", "verify", "inspect"]);
+  if (!actions.has(action)) return invalid(runtime.stderr, "invalid verify arguments");
+
+  let root;
+  let slug;
+  for (let index = 0; index < options.length; index += 1) {
+    const flag = options[index];
+    if (flag !== "--root" && flag !== "--slug") return invalid(runtime.stderr, "invalid verify arguments");
+    const value = options[index + 1];
+    if (!value || value.startsWith("--")) return invalid(runtime.stderr, "invalid verify arguments");
+    if (flag === "--root") {
+      if (root !== undefined) return invalid(runtime.stderr, "invalid verify arguments");
+      root = value;
+    } else {
+      if (slug !== undefined) return invalid(runtime.stderr, "invalid verify arguments");
+      slug = value;
+    }
+    index += 1;
+  }
+  if (root === undefined) return invalid(runtime.stderr, "verify requires --root PATH");
+  // `plan` reads the change set and the policy; it never reads or writes
+  // evidence, so a slug there would suggest an authority it does not have.
+  if (action === "plan" && slug !== undefined) return invalid(runtime.stderr, "invalid verify arguments");
+  if (action !== "plan" && slug === undefined) return invalid(runtime.stderr, `verify ${action} requires --slug SLUG`);
+
+  let absoluteRoot;
+  try {
+    absoluteRoot = path.resolve(root);
+    const stat = runtime.fsOps.lstatSync(absoluteRoot);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error("not a directory");
+  } catch {
+    return invalid(runtime.stderr, "verify root must be a non-symlink directory");
+  }
+
+  const forwarded = [action, "--root", absoluteRoot];
+  if (slug !== undefined) forwarded.push("--slug", slug);
+  return runNode(
+    OAK_ENTRYPOINTS.verify,
+    forwarded,
+    { cwd: absoluteRoot, env: runtime.env, label: "verify" },
+    runtime,
+  );
+}
+
 export function dispatchOak(argv, deps = {}) {
   const runtime = {
     run: deps.run ?? spawnSync,
@@ -300,6 +355,7 @@ export function dispatchOak(argv, deps = {}) {
   if (command === "state") return dispatchState(rest, runtime);
   if (command === "run") return dispatchRun(rest, runtime);
   if (command === "deliver") return dispatchDeliver(rest, runtime);
+  if (command === "verify") return dispatchVerify(rest, runtime);
   if (LIFECYCLE_COMMANDS.has(command)) {
     return runNode(
       OAK_ENTRYPOINTS.manager,

@@ -84,6 +84,7 @@ test("[O001] command set is closed and ordered", () => {
     "state",
     "run",
     "deliver",
+    "verify",
     "uninstall",
     "rollback",
     "version",
@@ -372,6 +373,90 @@ test("[O010c] deliver delegates pr and checks with an explicit root and has no m
   ]) {
     assert.equal(dispatchOak(argv, runnerDeps()), 2);
   }
+});
+
+test("[O010d] verify delegates plan, verify and inspect to the packaged engine", (t) => {
+  const root = tempRoot(t);
+  const target = path.join(root, "project");
+  fs.mkdirSync(target);
+
+  for (const [args, forwarded] of [
+    [["plan", "--root", target], ["plan", "--root", target]],
+    [["verify", "--root", target, "--slug", "task"], ["verify", "--root", target, "--slug", "task"]],
+    [["inspect", "--slug", "task", "--root", target], ["inspect", "--root", target, "--slug", "task"]],
+  ]) {
+    const calls = [];
+    const deps = { ...runnerDeps(calls), fsOps: fs };
+    assert.equal(dispatchOak(["verify", ...args], deps), 0);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].command, process.execPath);
+    assert.deepEqual(calls[0].args, [OAK_ENTRYPOINTS.verify, ...forwarded]);
+    assert.equal(calls[0].options.cwd, target);
+    assert.equal(calls[0].options.shell, false);
+    assert.equal(calls[0].options.stdio, "inherit");
+  }
+
+  for (const status of [0, 1, 2]) {
+    assert.equal(dispatchOak(
+      ["verify", "inspect", "--root", target, "--slug", "task"],
+      { ...runnerDeps([], { status, signal: null, error: null }), fsOps: fs },
+    ), status);
+  }
+  assert.equal(dispatchOak(
+    ["verify", "plan", "--root", target],
+    { ...runnerDeps([], { status: null, signal: "SIGTERM", error: null }), fsOps: fs },
+  ), 2);
+});
+
+test("[O010e] verify fails closed without delegating anything", (t) => {
+  const root = tempRoot(t);
+  const target = path.join(root, "project");
+  fs.mkdirSync(target);
+  const file = path.join(root, "file");
+  fs.writeFileSync(file, "file\n");
+  const symlink = path.join(root, "link");
+  fs.symlinkSync(target, symlink);
+
+  for (const argv of [
+    ["verify"],
+    ["verify", "plan"],
+    ["verify", "benchmark", "--root", target],
+    ["verify", "plan", "--slug", "task", "--root", target],
+    ["verify", "verify", "--root", target],
+    ["verify", "inspect", "--root", target],
+    ["verify", "verify", "--root", target, "--slug"],
+    ["verify", "verify", "--root"],
+    ["verify", "verify", "--root", target, "--root", target],
+    ["verify", "verify", "--root", target, "--slug", "a", "--slug", "b"],
+    ["verify", "verify", "--root", target, "--output", "result.json"],
+    ["verify", "verify", "--root", path.join(root, "missing"), "--slug", "task"],
+    ["verify", "verify", "--root", file, "--slug", "task"],
+    ["verify", "verify", "--root", symlink, "--slug", "task"],
+  ]) {
+    const calls = [];
+    const deps = { ...runnerDeps(calls), fsOps: fs };
+    assert.equal(dispatchOak(argv, deps), 2, argv.join(" "));
+    assert.deepEqual(calls, [], argv.join(" "));
+    assert.match(deps.stderr.read(), /^oak: /);
+    assert.equal(deps.stderr.read().trim().split("\n").length, 1);
+  }
+
+  const deps = runnerDeps();
+  assert.equal(dispatchOak(["verify", "--help"], { ...deps, fsOps: fs }), 0);
+  assert.match(deps.stdout.read(), /^Usage: oak verify /);
+});
+
+test("[O010f] verify is read-only over the project it inspects", (t) => {
+  const root = tempRoot(t);
+  const target = path.join(root, "project");
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, "canary.txt"), "unchanged\n");
+  const before = snapshotTree(target);
+  assert.equal(dispatchOak(["verify", "plan", "--root", target], {
+    ...runnerDeps(),
+    fsOps: fs,
+  }), 0);
+  assert.deepEqual(snapshotTree(target), before);
 });
 
 test("[O011] symlinked oak executable runs its CLI", (t) => {

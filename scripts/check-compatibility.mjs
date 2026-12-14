@@ -197,8 +197,10 @@ function validatePackages(root, data, fsOps) {
   }
   const expectedReleaseGate = [
     "npm --prefix opencode ci --ignore-scripts",
+    "npm --prefix typecheck/v2 ci --ignore-scripts",
     "npm run check",
     "npm run typecheck",
+    "npm run typecheck:v2",
     "npm run dependency-audit",
     "npm run dependency-signature-audit",
     "npm run installation-smoke",

@@ -581,6 +581,9 @@ state_runtime_missing: stop_and_report
 
 developer -> reviewer -> developer (state sync)
 
+"Verification ordering" in \`docs/ai/harness/agents.md\`
+commit the change before the verification
+
 ## Phase 1
 
 ${loopStateCommand} inspect
@@ -630,6 +633,8 @@ reviewer_evidence: required_subagent_attestation
 
 developer -> reviewer -> developer (state sync)
 
+"Verification ordering" in \`docs/ai/harness/agents.md\`
+
 oak state init --root .
 task reviewer
 oak state attest-review --root .
@@ -641,6 +646,8 @@ two iterations without observable progress
 repeated failure
 Final reviewer approval stops the cycle immediately.
 An explicit schema migration requires renewed human approval before \`oak state resume\`; do not reuse earlier approval.
+commit the change before the verification
+.opencode/runs/<date>-<slug>/run-summary.json
 `;
 
 function writeAutonomousFixture(cwd, command) {
@@ -1274,6 +1281,117 @@ Validate changed behavior and report results.
     const result = runHarness(cwd);
     assert.notEqual(result.status, 0, "checker accepted developer without Task Contract");
     assert.match(result.stderr, /agents\/developer\.md: missing Task Contract/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness accepts the shipped verification contract", () => {
+  const cwd = makeFixture();
+  try {
+    const result = runHarness(cwd);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a reintroduced coverage target or verification cadence", async (t) => {
+  for (const [label, addition, pattern] of [
+    ["coverage target", "\nTarget: 80% minimum.\n", /reintroduces a fixed coverage target/],
+    ["timed cadence", "\nRun verification every 15 minutes.\n", /reintroduces a timed verification cadence/],
+  ]) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        const rel = "skills/verification-loop/SKILL.md";
+        const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+        write(rel, `${source}${addition}`, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted a reintroduced ${label}`);
+        assert.match(result.stderr, pattern);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects an unconditional full suite before review", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/developer.md";
+    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+    write(rel, `${source}\nThe last run is the full suite.\n`, cwd);
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted an unconditional final full run");
+    assert.match(result.stderr, /reintroduces an unconditional full suite before review/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects test_select as a second selector beside Norma", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "agents/developer.md";
+    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+    write(rel, `${source}\nAlso narrow with \`test_select\` beside Norma.\n`, cwd);
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a parallel selector");
+    assert.match(result.stderr, /test_select must be limited to manual mode/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects a closing command without the verification ordering", async (t) => {
+  for (const [label, mutate, pattern] of [
+    [
+      "ordering pointer removed",
+      (source) => source.replace(/"Verification ordering" in\n`docs\/ai\/harness\/agents\.md`/, ""),
+      /missing the verification ordering pointer/,
+    ],
+    [
+      "commit step removed",
+      (source) => source.replaceAll("commit", "prepare").replaceAll("Commit", "Prepare"),
+      /verification ordering must name the commit/,
+    ],
+  ]) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        const rel = "commands/implement.md";
+        const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+        const mutated = mutate(source);
+        assert.notEqual(mutated, source, `fixture did not change for ${label}`);
+        write(rel, mutated, cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, `checker accepted ${label}`);
+        assert.match(result.stderr, pattern);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects a versioned run summary", () => {
+  const cwd = makeFixture();
+  try {
+    const rel = "commands/autonomous.md";
+    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
+    write(
+      rel,
+      source.replaceAll(
+        ".opencode/runs/<date>-<slug>/run-summary.json",
+        "docs/ai/runs/<date>-<slug>/run-summary.json",
+      ),
+      cwd,
+    );
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a versioned run summary");
+    assert.match(result.stderr, /run summary must stay outside versioned paths/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

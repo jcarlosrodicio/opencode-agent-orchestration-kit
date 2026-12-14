@@ -1,0 +1,17 @@
+#!/bin/sh
+# Git runs this hook - and not pre-commit - when a merge succeeds without
+# conflicts and is about to create the merge commit. The index already holds the
+# merge result, but no stamp names that tree yet: nothing has verified it.
+#
+# So it always refuses. Git leaves the merge in progress, the agent verifies the
+# merged tree, and `git commit` completes it through pre-commit, with MERGE_HEAD
+# present, where the merge's authority is judged (#57). Nothing is reimplemented
+# here on purpose: a second copy of those rules would be a second thing to keep
+# right, and the gate is the only place they belong.
+#
+# `--no-verify` skips it, as it skips every hook. A fast-forward creates no
+# commit, so git never asks.
+printf '%s\n' "norma: a merge is committed only after verification - run" \
+  "  scripts/harness/verify <mode>" \
+  "then 'git commit' to complete the merge (it is still in progress)." >&2
+exit 1

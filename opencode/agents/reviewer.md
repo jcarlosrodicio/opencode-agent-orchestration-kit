@@ -35,6 +35,7 @@ permission:
     "performance-optimization": allow
     "security-and-hardening": allow
     "test-driven-development": allow
+    "verification-loop": allow
 ---
 
 You are the general reviewer and the final review authority. Audit changes; do
@@ -104,10 +105,22 @@ Verdict rigor does not change with scope; review depth must be proportional:
   section `/review-preflight`). The caller may raise it, never lower it.
 - At quick and standard depth, consume the developer's
   `Verification Envelope` first (`diff_base`, `review_scope`, `commands_run`,
-  `results`, `not_run`, `evidence`) as the authoritative record of checks
-  already run. Do not re-implement suites that envelope leaves green: repeat a
+  `results`, `not_run`, `evidence`, `verification`, `runtime_verification`) as
+  the authoritative record of checks already run. A field absent because the
+  envelope predates it is a stated limitation, never a failure by itself. Do not
+  re-implement suites that envelope leaves green: repeat a
   check only with a founded suspicion of the result, or when the envelope is
   missing/incomplete for a blocking surface.
+- Confirm the envelope's `verification` with
+  `oak verify inspect --root . --slug <slug>` when the repository configures it:
+  its evidence `tree` must be the HEAD tree under review and its `base` the diff
+  base. Evidence for another tree or base is missing evidence, not a check to
+  repeat. `test_mode: manual` stays manual: the review never turns it into a
+  selection.
+- A change with a runtime surface needs its `runtime_verification` verdict. A
+  missing entry, `surface: none` without its reason, or `could_not_be_verified`
+  is never a pass: it is `needs_changes` when the developer can still obtain the
+  evidence, and `blocked` when only the human can supply it.
 - At quick depth, spot-check the real diff and its direct consumers; at
   standard, the adversarial stages decide what to read. Mark checks
   adopted from the envelope as `envelope-reused` in the output section

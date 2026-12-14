@@ -5,7 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { inspectLoopState } from "./loop-state.mjs";
+import {
+  assertDeliveryAttestationCurrent,
+  inspectDeliveryAttestation,
+  inspectLoopState,
+} from "./loop-state.mjs";
+import { isIgnorableRuntimeStatus, porcelainStates } from "./adaptive-verification.mjs";
 import { appendRunEvent } from "./task-run.mjs";
 
 const PRIVATE_PATHS = [
@@ -16,8 +21,7 @@ const PRIVATE_PATHS = [
 // A conservative subset of git branch names. It rejects a leading "+" (a
 // force refspec) or "-" (an option), and every sequence git gives meaning to.
 const SAFE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
-// OAK's own durable state may stay uncommitted; everything else must be clean.
-const STATE_EXCLUDES = [":(exclude).opencode/loops", ":(exclude).opencode/runs"];
+const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 export class DeliverError extends Error {
   constructor(code, message) {
@@ -44,17 +48,17 @@ function run(runner, root, command, args) {
   return String(result.stdout ?? "").trim();
 }
 
-function defaultBranch(runner, root) {
-  const result = runner("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], root);
-  return result.status === 0 ? String(result.stdout).trim().replace(/^origin\//, "") : "main";
-}
-
-function readAttestation(file) {
+function asDeliveryError(callback) {
   try {
-    if (!fs.lstatSync(file).isFile()) return null;
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
+    return callback();
+  } catch (error) {
+    if (error?.name === "LoopStateError") {
+      if (error.code === "review_attestation_unbound") fail("attestation_unbound", error.message);
+      if (error.code === "review_attestation_required") fail("attestation_missing", error.message);
+      if (error.code === "review_attestation_stale") fail("attestation_stale", error.message);
+      fail(error.code, error.message);
+    }
+    throw error;
   }
 }
 
@@ -90,32 +94,49 @@ export function deliver({ root, slug, title, bodyFile, runner = defaultRunner })
   const resolved = fs.realpathSync(path.resolve(root));
   const state = inspectLoopState({ root: resolved, slug });
   if (state.status !== "completed") fail("not_completed", "the loop must be completed before delivery");
-  const attestation = readAttestation(path.join(resolved, ".opencode", "loops", `${slug}.review.json`));
-  if (
-    attestation?.schema_version !== 1
-    || attestation.reviewer_agent !== "reviewer"
-    || attestation.reviewer_verdict !== "APPROVE"
-    || attestation.contract_hash !== state.approval.contract_hash
-  ) {
-    fail("attestation_missing", "delivery requires the reviewer attestation for this contract");
-  }
+  const attestation = asDeliveryError(() => inspectDeliveryAttestation({
+    root: resolved,
+    slug,
+    contractHash: state.approval.contract_hash,
+  }));
+  // Delivery targets the base the review was bound to, never a guessed default.
+  const base = attestation.git.base_branch;
+  const baseCommit = attestation.git.base_commit;
+  if (!isSafeBranch(base)) fail("unsafe_branch", "the reviewed base branch is not a plain branch name");
+  if (!COMMIT_SHA.test(baseCommit)) fail("attestation_unbound", "the reviewed base commit is not a commit id");
+  const bodyText = readSafeBody(resolved, bodyFile);
+  if (typeof title !== "string" || title.length === 0 || title.length > 200) fail("unsafe_body", "title must be 1-200 characters");
   const branch = run(runner, resolved, "git", ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (branch !== "HEAD" && !isSafeBranch(branch)) fail("unsafe_branch", "branch name must be a plain feature branch name");
-  const base = defaultBranch(runner, resolved);
   if (branch === base || branch === "main" || branch === "master" || branch === "HEAD") {
     fail("default_branch", "delivery never pushes the default branch");
   }
-  if (run(runner, resolved, "git", ["status", "--porcelain", "--", ".", ...STATE_EXCLUDES]) !== "") {
+  const status = runner("git", ["status", "--porcelain", "-z", "--untracked-files=all"], resolved);
+  if (status.status !== 0) fail("command_failed", "git status failed");
+  if (porcelainStates(status.stdout).some((entry) => !isIgnorableRuntimeStatus(entry.code, entry.path))) {
     fail("dirty_tree", "commit or discard changes first");
   }
-  if (Number(run(runner, resolved, "git", ["rev-list", "--count", `origin/${base}..HEAD`])) < 1) {
+  // Re-checked just before the push: an approval for another tree can never
+  // turn into a delivery, even when the state says completed.
+  const snapshot = asDeliveryError(() => assertDeliveryAttestationCurrent({
+    root: resolved,
+    slug,
+    attestation,
+    runner,
+  }));
+  // The reviewed commit, not a mutable HEAD: between the checks and the push
+  // HEAD could move, and that commit would not be the tree the review bound.
+  const commit = snapshot.commit;
+  if (!COMMIT_SHA.test(commit)) fail("command_failed", "git HEAD is not a commit id");
+  if (run(runner, resolved, "git", ["rev-parse", `${commit}^{tree}`]) !== snapshot.tree) {
+    fail("attestation_stale", "HEAD no longer points at the reviewed tree");
+  }
+  if (Number(run(runner, resolved, "git", ["rev-list", "--count", `${baseCommit}..${commit}`])) < 1) {
     fail("no_commits", "the branch has no commits ahead of its base");
   }
-  const bodyText = readSafeBody(resolved, bodyFile);
-  if (typeof title !== "string" || title.length === 0 || title.length > 200) fail("unsafe_body", "title must be 1-200 characters");
 
   // An explicit destination refspec: the branch name is never parsed as one.
-  run(runner, resolved, "git", ["push", "--set-upstream", "origin", `HEAD:refs/heads/${branch}`]);
+  run(runner, resolved, "git", ["push", "--set-upstream", "origin", `${commit}:refs/heads/${branch}`]);
   // A later delivery (for example a CI fix) updates the open pull request.
   const existing = runner("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url,isCrossRepository", "--jq", ".[] | select(.isCrossRepository | not) | .url"], resolved);
   const existingUrl = existing.status === 0 ? String(existing.stdout ?? "").trim().split("\n")[0] : "";

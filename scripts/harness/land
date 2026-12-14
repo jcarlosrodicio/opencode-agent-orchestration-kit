@@ -1,0 +1,1252 @@
+#!/bin/sh
+# Lands a pull request the moment its CI is green, and then the companion pull
+# request in another repository that goes with it - the documentation site, say.
+# Vendored by norma: edit it upstream, not here.
+#
+#   scripts/harness/land [--owner] <pr> [<owner>/<repo>#<pr>]
+#   scripts/harness/land --landing [<pr>]   prints who lands: owner or agent
+#   scripts/harness/land --review <pr> [tier=<t>] blocking=<n> unresolved=<n>
+#                                           posts a review's verdict on the head
+#   scripts/harness/land --tier [<pr>]      prints the minimum review tier, and why -
+#                                           without <pr>, of this checkout's change
+#
+# Who may run it is the project's decision, recorded in docs/harness/mandatory-steps.md
+# step 9 as one line under `### Landing`: `Landing: owner` or `Landing: agent`.
+# --landing is how an agent reads it, so that nobody interprets prose at the moment
+# they want to merge. It reads the default branch as origin has it - never the
+# working tree, which the branch being merged could have changed - and prints
+# `agent` only when the first line under the one `### Landing` heading is exactly
+# `Landing: agent`. Everything else prints `owner`, saying why on stderr.
+#
+# Under `Landing: agent` some pull requests are still the owner's, because the
+# change sets the bar, not whoever wrote it: one that touches the harness itself -
+# scripts/harness/, .githooks/, docs/harness/, .github/workflows/ - or what an agent
+# is told or may reach - .agents/, .claude/, AGENTS.md, CLAUDE.md, MCP servers and
+# other agents' settings - or a path in HARNESS_LAND_OWNER_PATHS, or whose floor
+# guard finds the bar lowered or cannot check it. `--landing <pr>` prints owner for it, and land refuses to
+# merge it without --owner, which the owner passes - and an agent only when the
+# owner said so for that pull request. HARNESS_LAND_FIXED_PATHS=agent hands the
+# harness's own paths to the agent too, but for scripts/harness/ and
+# .github/workflows/; =all hands .github/workflows/ over as well; the rest still
+# holds. A norma upgrade - every file it touches under scripts/harness/ byte for
+# byte the one the norma installed here vendors there - leaves scripts/harness/
+# out of it.
+#
+# The owner can also take one pull request back by hand: a comment or review whose
+# first line starts "Owner review", from the repository's own people, makes it the
+# owner's whatever its verdict - read before the wait and again right before the
+# merge. A comment never grants a merge; only --owner does.
+#
+# A review's verdict lives on one commit: `--review` posts it as the
+# commit status norma/review on the pull request's head - success when nothing
+# blocks and nothing is unresolved, failure otherwise - and only from a checkout at
+# that head with nothing uncommitted, the code that was reviewed. A push makes it
+# a head with no verdict. With HARNESS_LAND_REVIEW=required, land merges only a
+# head whose norma/review is success, whoever runs it and whatever the Landing line.
+#
+# It merges exactly the commit that went green - a push after the checks passed makes
+# the merge refuse rather than land code nobody tested - and stops with nothing merged
+# on red CI or a conflict. Three settings come from scripts/harness/config.sh, read
+# from the default branch as origin has it, like the Landing line:
+#
+#   HARNESS_LAND_NO_CI    space-separated patterns of the paths CI does not run on -
+#                         its paths-ignore, in GitHub's syntax: ** crosses directories,
+#                         * and ? do not; no ! negation. A pull request touching only
+#                         those has no checks and never will; one touching anything
+#                         else waits for them, and a rename counts by both of its
+#                         names. Unset: every pull request waits for CI.
+#   HARNESS_LAND_OWNER_PATHS  patterns, in the same syntax, of the paths only the
+#                         owner lands under Landing: agent - added to the harness's
+#                         own, never replacing them. Unset: the harness's alone.
+#   HARNESS_LAND_FIXED_PATHS  agent, all, or unset: who lands, under Landing: agent, a
+#                         pull request touching the harness's own paths. agent
+#                         is the owner's standing word that the agent does, but
+#                         for scripts/harness/ and .github/workflows/: the floor
+#                         guard and the CI land trusts are the branch's own. all
+#                         hands .github/workflows/ over too, accepting that CI.
+#                         HARNESS_LAND_OWNER_PATHS still holds.
+#   HARNESS_LAND_REVIEW   required, or unset: whether a passing norma/review on the
+#                         head is a condition of the merge. A failing one stops it
+#                         either way, as any red check does.
+#   HARNESS_LAND_METHOD   merge (the default), squash or rebase. The companion takes
+#                         it too when its repository allows it, and otherwise the
+#                         first of squash, rebase and merge that it does.
+#   HARNESS_LAND_VERIFY   local, or unset (ci): mode B. land waits for no CI -
+#                         HARNESS_LAND_NO_CI no longer matters - and merges only
+#                         from a clean checkout at the head, on a stamp there whose
+#                         tree is the head's, whose base is the base branch's tip
+#                         as fetched now and as GitHub reports it, and that covers
+#                         what the base's own gate, run with --explain, requires:
+#                         the full suite, every target it selects, or nothing past
+#                         docs-only. A pull request behind its base is refused,
+#                         never updated. The acceptance is said in a comment on
+#                         the pull request. Self-attested (D9): nothing on the
+#                         server checks the stamp. It requires the server's strict
+#                         rule - branches up to date before merging - on the base,
+#                         with no bypass actors: without it, what lands after the
+#                         check is merged in unverified. land does not check the
+#                         rule yet. The base's gate sources the checkout's
+#                         config.sh, so under Landing: agent a pull request that
+#                         could change it is the owner's: any change to
+#                         scripts/harness/ but a norma upgrade, whatever
+#                         HARNESS_LAND_FIXED_PATHS says, and every one when the
+#                         base's config.sh does not stand alone or holds a ., source
+#                         or eval command anywhere, a function body included. What
+#                         that guarantees: a base config.sh with none of them,
+#                         evaluated from an empty directory, runs no branch file
+#                         in land or in the base gate's classification. What it
+#                         does not see: a file run another way - sh ./x, $(cat x),
+#                         a command or selector that runs a branch script - is
+#                         protected only when its path is an owner, full or select
+#                         path.
+#
+# Review tiers, from the same config.sh on the default branch - unset, land is what
+# it was in 0.28.0:
+#
+#   HARNESS_REVIEW_TIERS  on, or unset. On: every verdict names its tier - deep,
+#                         standard or quick - never below the minimum the pull
+#                         request's files set, and a passing one is required to
+#                         merge. The rounds are counted from the failing verdicts
+#                         on its commits; past the budget, or when they cannot be
+#                         counted, the pull request is the owner's to land.
+#   HARNESS_REVIEW_DEEP_PATHS   patterns of paths that need a deep review - this
+#                         list and the pull request's own, read as text, together.
+#   HARNESS_REVIEW_QUICK_PATHS  patterns of paths a quick review is enough for.
+#   HARNESS_REVIEW_MAX_ROUNDS   the round budget, 3 when unset.
+set -eu
+
+usage() { echo "usage: scripts/harness/land [--owner] <pr> [<owner>/<repo>#<pr>] | --landing [<pr>] | --review <pr> [tier=<t>] blocking=<n> unresolved=<n> | --tier [<pr>]" >&2; exit 2; }
+
+# The default branch as origin has it - never the working tree, which the branch
+# being merged could have changed. Empty when origin names none.
+default_branch() {
+  b=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  if [ -z "$b" ]; then
+    for c in origin/main origin/master; do
+      if git rev-parse -q --verify "$c" >/dev/null; then b=$c; break; fi
+    done
+  fi
+  echo "$b"
+}
+
+# The value: the first non-blank line under the one heading `### Landing`, which
+# must be exactly `Landing: agent` to be agent. A missing or repeated heading,
+# or any other line, is owner - said on stderr when something was there.
+read_landing() {
+  awk '
+    { sub(/\r$/, "") }
+    $0 == "### Landing" { h++; want = 1; next }
+    want && /^[ \t]*$/ { next }
+    want { if (h == 1) line = $0; want = 0 }
+    END {
+      if (h == 1 && line == "Landing: agent") { print "agent"; exit }
+      print "owner"
+      if (h > 1) print "land: " h " Landing sections in docs/harness/mandatory-steps.md - reading it as owner" > "/dev/stderr"
+      else if (h == 1 && line != "Landing: owner") print "land: cannot read \"" line "\" - reading it as owner" > "/dev/stderr"
+    }'
+}
+# Read from the default branch as origin has it, never from the working tree: a
+# branch can say anything, and the branch about to be merged is the one asking.
+landing_line() {
+  base=$(default_branch)
+  if [ -z "$base" ]; then
+    echo owner
+    echo "land: no default branch of origin to read the Landing line from - reading it as owner (git remote set-head origin -a)" >&2
+    return 0
+  fi
+  if ! doc=$(git show "$base:docs/harness/mandatory-steps.md" 2>/dev/null); then echo owner; return 0; fi
+  printf '%s\n' "$doc" | read_landing
+}
+
+ASKING=""
+AS_OWNER=""
+REVIEWING=""
+TIERING=""
+TIER=""
+case "${1:-}" in
+  --landing)
+    [ $# -le 2 ] || usage
+    cd "$(git rev-parse --show-toplevel)"
+    who=$(landing_line)
+    if [ $# -eq 1 ]; then
+      echo "$who"
+      base=$(default_branch)
+      if [ -n "$base" ] && git cat-file -e "$base:docs/harness/mandatory-steps.md" 2>/dev/null \
+        && [ -f docs/harness/mandatory-steps.md ]; then
+        here=$(read_landing < docs/harness/mandatory-steps.md 2>/dev/null)
+        [ "$here" = "$who" ] || echo "land: this branch says $here, $base says $who - $base decides" >&2
+      fi
+      exit 0
+    fi
+    # With a pull request: owner stays owner; agent still has to ask the change.
+    [ "$who" = agent ] || { echo owner; exit 0; }
+    ASKING=1; shift ;;
+  --owner) AS_OWNER=1; shift ;;
+  --review)
+    [ $# -eq 4 ] || [ $# -eq 5 ] || usage
+    BLOCKING=""
+    UNRESOLVED=""
+    review_pr=$2
+    shift 2
+    for kv in "$@"; do
+      case "$kv" in
+        blocking=*) BLOCKING=${kv#*=} ;;
+        unresolved=*) UNRESOLVED=${kv#*=} ;;
+        tier=*) TIER=${kv#*=}; case "$TIER" in deep|standard|quick) ;; *) usage ;; esac ;;
+        *) usage ;;
+      esac
+    done
+    # Five words only with a tier among them.
+    [ $# -eq 2 ] || [ -n "$TIER" ] || usage
+    case "$BLOCKING" in ''|*[!0-9]*) usage ;; esac
+    case "$UNRESOLVED" in ''|*[!0-9]*) usage ;; esac
+    REVIEWING=1; set -- "$review_pr" ;;
+  # Without a pull request: the change in this checkout, as verify --files reads it.
+  --tier)
+    [ $# -le 2 ] || usage
+    TIERING=1; shift ;;
+esac
+PR=""
+if [ -z "$TIERING" ] || [ $# -gt 0 ]; then
+  [ $# -ge 1 ] && [ $# -le 2 ] || usage
+  [ -z "$ASKING" ] || [ $# -eq 1 ] || usage
+  PR=$1
+  case "$PR" in ''|*[!0-9]*) usage ;; esac
+fi
+CO_REPO=""
+CO_PR=""
+if [ $# -eq 2 ]; then
+  CO_REPO=${2%#*}
+  CO_PR=${2##*#}
+  case "$2" in */*'#'*) ;; *) usage ;; esac
+  case "$CO_PR" in ''|*[!0-9]*) usage ;; esac
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+HARNESS_LAND_NO_CI=""
+HARNESS_LAND_OWNER_PATHS=""
+HARNESS_LAND_FIXED_PATHS=""
+HARNESS_LAND_REVIEW=""
+HARNESS_LAND_METHOD=merge
+HARNESS_LAND_VERIFY=""
+# Emptied first, these too: a value in the environment is not the default branch's.
+HARNESS_REVIEW_TIERS=""
+HARNESS_REVIEW_DEEP_PATHS=""
+HARNESS_REVIEW_QUICK_PATHS=""
+HARNESS_REVIEW_MAX_ROUNDS=3
+HARNESS_CODE_PATHS=""
+HARNESS_FULL_PATHS=""
+HARNESS_SELECT_PATHS=""
+# Succeeds when the default branch's config.sh stands alone: evaluated in an empty
+# directory, with an empty environment and a fixed PATH, as the gate reads its
+# trusted settings, it gets to the end. One that sources a file beside it
+# unconditionally does not - and that file is the pull request's. Getting to the
+# end proves nothing about an include behind a test or inside a function body,
+# which the empty directory never reaches: conf_includes reads those from the text.
+conf_alone() {
+  ca_dir=$(mktemp -d 2>/dev/null) || return 1
+  ca_out=$( (cd "$ca_dir" && env -i PATH=/usr/bin:/bin sh -c 'set -e; eval "$1" </dev/null >/dev/null 2>&1; echo end=ok' sh "$conf") 2>/dev/null) \
+    || ca_out=""
+  rm -rf "$ca_dir"
+  [ "$ca_out" = end=ok ]
+}
+
+# Succeeds when the default branch's config.sh, read as text, holds a `.`, `source`
+# or `eval` command outside a comment line, wherever a word can start: at the top,
+# behind a test, inside a function, as `case $1 in a) . x`, `if . x`, `elif . x`,
+# `while . x`, `until . x`, `! . x`, `X=1 . x`, `command . x`, `builtin source x`,
+# in backticks, after a line continuation - a way to run a file the pull request
+# can change, whatever the empty directory showed. Not a parser: read wider than
+# the shell would, on purpose - a false match only leaves the pull request to the
+# owner. A file run any other way (sh ./x, exec sh x, $(cat x)) it does not see.
+conf_includes() {
+  printf '%s\n' "$conf" | grep -v '^[[:space:]]*#' \
+    | grep -Eq '(^|[[:space:];&|(){}\`!=])(\.|source|eval)([[:space:]]|\\$)'
+}
+
+# From the default branch, for the reason --landing reads from there: read from the
+# working tree, a branch could set HARNESS_LAND_NO_CI="**" and skip its own CI.
+# config.sh only defines settings and functions; nothing in it runs when sourced.
+# What the default branch says, unread, is a doubt: the defaults require no review
+# and leave nothing to the owner, so with them only the owner lands (CONF_DOUBT).
+# It is tried in a subshell first, from the same place as the real one: a line
+# that fails would end land halfway, or leave half the settings. Both run in an
+# empty directory, as the gate reads its trusted settings: at the checkout's root,
+# a file config.sh sources by a relative path would be the branch's, run inside
+# land itself - it could set any setting or redefine any function here.
+# Whether it stands alone is settled first, before anything of it runs in land.
+CONF_DOUBT=""
+CONF_ALONE=""
+base=$(default_branch)
+if [ -n "$base" ] && conf=$(git show "$base:scripts/harness/config.sh" 2>/dev/null) \
+  && conf_dir=$(mktemp -d 2>/dev/null); then
+  ! conf_alone || CONF_ALONE=yes
+  conf_top=$(pwd)
+  cd "$conf_dir"
+  set +e; (set -e; eval "$conf") >/dev/null 2>&1; rc=$?; set -e
+  if [ $rc -eq 0 ]; then
+    eval "$conf"
+  else
+    CONF_DOUBT="scripts/harness/config.sh on $base fails when evaluated, so its settings are not known"
+    echo "land: $CONF_DOUBT - landing with the defaults, and only the owner may land: wait for CI, $HARNESS_LAND_METHOD" >&2
+  fi
+  cd "$conf_top"
+  rm -rf "$conf_dir"
+else
+  CONF_DOUBT="the settings in scripts/harness/config.sh on the default branch could not be read"
+  if [ -n "$base" ]; then
+    echo "land: no scripts/harness/config.sh on $base - landing with the defaults: wait for CI, $HARNESS_LAND_METHOD" >&2
+  else
+    echo "land: no default branch of origin to read scripts/harness/config.sh from (git remote set-head origin -a) - landing with the defaults: wait for CI, $HARNESS_LAND_METHOD" >&2
+  fi
+fi
+case "$HARNESS_LAND_METHOD" in
+  merge|squash|rebase) ;;
+  *) echo "land: HARNESS_LAND_METHOD must be merge, squash or rebase, not '$HARNESS_LAND_METHOD'" >&2; exit 2 ;;
+esac
+case " $HARNESS_LAND_NO_CI" in
+  *" !"*) echo "land: HARNESS_LAND_NO_CI cannot hold a ! negation - list only the paths CI ignores" >&2; exit 2 ;;
+esac
+case "$HARNESS_LAND_VERIFY" in
+  ''|ci|local) ;;
+  *) echo "land: HARNESS_LAND_VERIFY must be local, ci or unset, not '$HARNESS_LAND_VERIFY'" >&2; exit 2 ;;
+esac
+case "$HARNESS_LAND_REVIEW" in
+  ''|required) ;;
+  *) echo "land: HARNESS_LAND_REVIEW must be required or unset, not '$HARNESS_LAND_REVIEW'" >&2; exit 2 ;;
+esac
+case " $HARNESS_LAND_OWNER_PATHS" in
+  *" !"*) echo "land: HARNESS_LAND_OWNER_PATHS cannot hold a ! negation - list only the paths the owner lands" >&2; exit 2 ;;
+esac
+case "$HARNESS_LAND_FIXED_PATHS" in
+  ''|agent|all) ;;
+  *) echo "land: HARNESS_LAND_FIXED_PATHS must be agent, all or unset, not '$HARNESS_LAND_FIXED_PATHS'" >&2; exit 2 ;;
+esac
+case "$HARNESS_REVIEW_TIERS" in
+  ''|on) ;;
+  *) echo "land: HARNESS_REVIEW_TIERS must be on or unset, not '$HARNESS_REVIEW_TIERS'" >&2; exit 2 ;;
+esac
+if [ "$HARNESS_REVIEW_TIERS" = on ]; then
+  case "$HARNESS_REVIEW_MAX_ROUNDS" in
+    ''|*[!0-9]*) max_ok="" ;;
+    *) max_ok=$([ "$HARNESS_REVIEW_MAX_ROUNDS" -ge 1 ] && echo 1 || true) ;;
+  esac
+  [ -n "$max_ok" ] || { echo "land: HARNESS_REVIEW_MAX_ROUNDS must be a whole number of rounds, 1 or more, not '$HARNESS_REVIEW_MAX_ROUNDS'" >&2; exit 2; }
+  # A tier with no review to check it means nothing.
+  HARNESS_LAND_REVIEW=required
+  [ -z "$REVIEWING" ] || [ -n "$TIER" ] \
+    || { echo "land: HARNESS_REVIEW_TIERS is on - a verdict names its tier: --review <pr> tier=<deep|standard|quick> blocking=<n> unresolved=<n>" >&2; exit 2; }
+fi
+
+REPO=$(git remote get-url origin 2>/dev/null | sed -E 's#/+$##; s#\.git$##; s#^.*[:/]([^/]+/[^/]+)$#\1#')
+OWNER=${REPO%%/*}
+# GitHub names are case-insensitive, so the comparison is too.
+[ -z "$PR" ] || [ "$(printf '%s' "$CO_REPO#$CO_PR" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$REPO#$PR" | tr 'A-Z' 'a-z')" ] || usage
+# The active gh account may be another one - a work account beside a personal one.
+# The token of the account named like the owner is the one that can see the
+# repository; when there is none, or a token was given, gh's own choice stands.
+if [ -n "$PR" ] && [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
+  GH_TOKEN=$(gh auth token --user "$OWNER" 2>/dev/null || true)
+  if [ -n "$GH_TOKEN" ]; then export GH_TOKEN; else unset GH_TOKEN; fi
+fi
+
+say() { printf 'land: %s\n' "$1"; }
+notify() {
+  command -v osascript >/dev/null 2>&1 || return 0
+  m=$(printf '%s' "$1" | tr -d '"\\')
+  osascript -e "display notification \"$m\" with title \"land $REPO#$PR\"" >/dev/null 2>&1 || true
+}
+fail() { say "$1" >&2; notify "$1"; exit 1; }
+
+field() { gh pr view "$1" -R "$2" --json "$3" -q ".$3"; }
+mergeable() {
+  # GitHub computes this lazily: UNKNOWN right after a push, settled seconds later.
+  for _ in 1 2 3 4 5 6; do
+    m=$(field "$1" "$2" mergeable)
+    [ "$m" != UNKNOWN ] && { echo "$m"; return; }
+    sleep 5
+  done
+  echo UNKNOWN
+}
+
+# A list of path patterns as one extended regular expression, in GitHub's path syntax.
+path_regex() {
+  set -f
+  printf '%s\n' $1 | sed -e 's/[.+(){}|^$\]/\\&/g' \
+    -e 's#\*\*/#@ANYDIR@#g' -e 's/\*\*/@ANY@/g' -e 's#\*#[^/]*#g' -e 's#?#[^/]#g' \
+    -e 's#@ANYDIR@#(.*/)?#g' -e 's/@ANY@/.*/g' | paste -sd'|' -
+  set +f
+}
+
+# The paths that are always the owner's to land: the harness itself, the loop the
+# agents follow, and the CI that judges them - a change to any of these changes the
+# bar the change is held to - and what tells an agent what to do or what it may
+# reach: its instructions, its settings and its MCP servers, for Claude Code, Codex,
+# opencode, pi, Gemini, Cursor, Copilot and the editors that run agents.
+# The agents' own files count in any directory: a monorepo package can carry its own.
+HARNESS_OWN_PATHS="scripts/harness/** .githooks/** docs/harness/** .github/workflows/**
+  **/.agents/** **/.claude/** **/AGENTS.md **/AGENTS.override.md **/CLAUDE.md
+  **/CLAUDE.local.md **/.mcp.json **/.codex/** **/.opencode/** **/opencode.json
+  **/opencode.jsonc **/.pi/** **/.cursor/mcp.json **/.vscode/mcp.json
+  **/GEMINI.md **/.cursor/rules/** .github/copilot-instructions.md"
+
+# Why pull request $2#$1 is the owner's to land by the paths it touches, matched
+# against the patterns in $3 - nothing when it is not. What cannot be read is a
+# reason too: every doubt falls on the side nobody granted. A rename counts by both
+# names, so moving a workflow out of .github/workflows/ - which deletes it - is
+# still touching it. The match ignores case: on a case-insensitive checkout, a
+# macOS one, .Githooks/pre-commit is the hook.
+paths_reason() {
+  n=$(field "$1" "$2" changedFiles 2>/dev/null || true)
+  case "$n" in ''|*[!0-9]*) echo "its file count could not be read"; return ;; esac
+  # GitHub lists at most 3000 files; past that, a path could hide beyond the cut.
+  [ "$n" -lt 3000 ] || { echo "it changes $n files, more than GitHub lists"; return; }
+  files=$(gh api --paginate "repos/$2/pulls/$1/files" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) \
+    || { echo "its files could not be listed"; return; }
+  [ -n "$files" ] || { echo "its file list came back empty"; return; }
+  # No pattern at all - HARNESS_LAND_FIXED_PATHS=all with no list of the project's
+  # - holds nothing back; an empty group is a regex some greps refuse.
+  case "$3" in *[![:space:]]*) ;; *) return ;; esac
+  set +e; hits=$(printf '%s\n' "$files" | grep -Ei "^($(path_regex "$3"))\$"); rc=$?; set -e
+  [ $rc -ne 2 ] || { echo "HARNESS_LAND_OWNER_PATHS holds a pattern that cannot be read"; return; }
+  [ $rc -ne 0 ] || echo "it touches $(printf '%s\n' "$hits" | sed -n 1p), an owner path"
+}
+
+# Succeeds when every file the pull request at head $1 touches under
+# scripts/harness/ - by its name or its old one, in any case - is one norma
+# upgrade writes there, byte for byte the copy in the norma installed on this
+# machine: an upgrade, which sets no bar of its own. And an upgrade, not a
+# downgrade: the head stamps that norma's version, and the default branch stamps
+# none newer - an older norma on this machine would otherwise vouch for an older,
+# weaker gate. Read from that commit, never the working tree; no norma here, a
+# checkout elsewhere or a list that cannot be read is no.
+vendored_upgrade() {
+  [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" = "$1" ] || return 1
+  home=$(norma home 2>/dev/null) && [ -d "$home" ] || return 1
+  # A norma that is a checkout of this same repository vouches for nothing: the
+  # copy it holds is the one the change under test can change - norma itself.
+  # A home in no repository at all is another one; this one unreadable is a doubt.
+  own=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$own" ] || return 1
+  own=$(cd "$own" 2>/dev/null && pwd -P) || return 1
+  if theirs=$(cd "$home" && git rev-parse --git-common-dir 2>/dev/null); then
+    theirs=$(cd "$home" && cd "$theirs" 2>/dev/null && pwd -P) || return 1
+    [ "$theirs" != "$own" ] || return 1
+  fi
+  now=$(git show HEAD:scripts/harness/VERSION 2>/dev/null) || return 1
+  [ "$now" = "$(cat "$home/VERSION" 2>/dev/null)" ] || return 1
+  # No default branch would read the index, which is the branch's; a stamp that is
+  # not a version cannot be ordered. Either is a doubt.
+  [ -n "$base" ] || return 1
+  was=$(git show "$base:scripts/harness/VERSION" 2>/dev/null || true)
+  case "$was" in ''|*[!0-9.]*) return 1 ;; esac
+  [ "$(printf '%s\n%s\n' "$was" "$now" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$now" ] || return 1
+  files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) \
+    || return 1
+  printf '%s\n' "$files" | grep -i '^scripts/harness/' | while IFS= read -r f; do
+    case "$f" in
+      scripts/harness/verify|scripts/harness/run|scripts/harness/land) src=$home/core/${f#scripts/harness/} ;;
+      scripts/harness/VERSION) src=$home/VERSION ;;
+      *) exit 1 ;;
+    esac
+    git cat-file -e "HEAD:$f" 2>/dev/null && git show "HEAD:$f" | cmp -s - "$src" || exit 1
+  done
+}
+
+# The owner steps into a pull request with a comment or a review whose first line
+# that is not blank starts "Owner review" - in any case, after any markup: bold, a
+# heading, a bullet. Any
+# verdict holds it, ACCEPT included: a comment can take a merge away from an agent,
+# never grant one, and only --owner releases it. Only the repository's own people
+# count, and every page is read; a page that cannot be read makes the pull request
+# the owner's, since nobody can say what was on it.
+OWNER_REVIEW_JQ='.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | [(.body // "") | splits("\n") | sub("^[^A-Za-z0-9]+"; "") | select(length > 0)] | .[0] // empty'
+owner_review() {
+  firsts=$(gh api --paginate "repos/$2/issues/$1/comments?per_page=100" --jq "$OWNER_REVIEW_JQ" 2>/dev/null) \
+    || { echo "its comments could not be read"; return; }
+  more=$(gh api --paginate "repos/$2/pulls/$1/reviews?per_page=100" --jq "$OWNER_REVIEW_JQ" 2>/dev/null) \
+    || { echo "its reviews could not be read"; return; }
+  if printf '%s\n%s\n' "$firsts" "$more" | grep -iq '^owner review'; then
+    echo "an Owner review is on it"
+  fi
+}
+
+# The paths only the owner lands under Landing: agent, for the pull request at head
+# $1: the harness's own, as HARNESS_LAND_FIXED_PATHS leaves them, and the project's.
+# The floor guard and the CI land waits for are that branch's own, so a branch
+# free to change them could make itself green: .github/workflows/ stays the
+# owner's unless all hands it over, and scripts/harness/ unless the change is a
+# norma upgrade.
+owner_paths() {
+  case "$HARNESS_LAND_FIXED_PATHS" in
+    agent) fixed=".github/workflows/**" ;;
+    all) fixed="" ;;
+    *) fixed=${HARNESS_OWN_PATHS#"scripts/harness/** "} ;;
+  esac
+  vendored_upgrade "$1" || fixed="scripts/harness/** $fixed"
+  printf '%s\n' "$fixed $HARNESS_LAND_OWNER_PATHS"
+}
+
+# Why the pull request at head $1 is the owner's to land under Landing: agent -
+# nothing when it is not: an Owner review, its paths, its review rounds when tiers
+# are on, then its floor. Under mode B, first, a config.sh that does not stand
+# alone: the base's gate runs on this checkout and sources this checkout's
+# config.sh - the base's own, byte for byte, once the path rule holds every change
+# to scripts/harness/ but a norma upgrade - and with it whatever that config.sh
+# sources from here, a file no path rule names. That file could answer --explain
+# itself, and the base's gate would say what the branch wants.
+owner_reason() {
+  [ -z "$CONF_DOUBT" ] || { echo "$CONF_DOUBT"; return; }
+  if [ "$HARNESS_LAND_VERIFY" = local ] && [ -z "$CONF_ALONE" ]; then
+    echo "scripts/harness/config.sh on $base does not stand alone - it reads files beside it, which this pull request can change, and on local evidence the base's gate would read them from it; keep the whole policy in config.sh"
+    return
+  fi
+  if [ "$HARNESS_LAND_VERIFY" = local ] && conf_includes; then
+    echo "scripts/harness/config.sh on $base holds a ., source or eval command - it may run a file this pull request can change, and on local evidence the base's gate would run it from it; keep the whole policy in config.sh"
+    return
+  fi
+  case "$1" in ''|*[!0-9a-f]*) echo "its head commit could not be read"; return ;; esac
+  r=$(owner_review "$PR" "$REPO")
+  [ -z "$r" ] || { echo "$r"; return; }
+  r=$(paths_reason "$PR" "$REPO" "$(owner_paths "$1")")
+  [ -z "$r" ] || { echo "$r"; return; }
+  if [ "$HARNESS_REVIEW_TIERS" = on ]; then
+    review_rounds
+    [ -n "$ROUNDS" ] || { echo "its review rounds cannot be counted - $UNKNOWN"; return; }
+    [ "$ROUNDS" -lt "$HARNESS_REVIEW_MAX_ROUNDS" ] \
+      || { echo "its review did not converge - $ROUNDS failing norma/review rounds, the budget is $HARNESS_REVIEW_MAX_ROUNDS"; return; }
+  fi
+  # The floor guard reads the checkout, so the checkout has to be the pull request.
+  [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" = "$1" ] \
+    || { echo "its floor cannot be checked here - this checkout is not at ${1%"${1#???????}"}"; return; }
+  [ -x scripts/harness/verify ] || { echo "there is no scripts/harness/verify to check its floor with"; return; }
+  set +e; scripts/harness/verify --floor >&2; rc=$?; set -e
+  case $rc in
+    0) ;;
+    1) echo "the floor guard found the bar lowered - its findings are above" ;;
+    *) echo "the floor guard could not check it" ;;
+  esac
+}
+
+# ----- review tiers: only with HARNESS_REVIEW_TIERS=on, and land --tier ---------
+
+tier_rank() { case "$1" in quick) echo 1 ;; standard) echo 2 ;; deep) echo 3 ;; *) echo 0 ;; esac; }
+
+# What changes what an agent does - its instructions, its settings, its MCP
+# servers, the loop, REVIEW.md - and the harness itself. A review of it is never
+# quick: every path the harness keeps for the owner, whoever lands it.
+AGENT_FILES="$HARNESS_OWN_PATHS **/REVIEW.md"
+
+# The pull request's scripts/harness/config.sh at head $1, as text: from the commit
+# when git has it, from GitHub otherwise. None there is an empty one; a read that
+# fails fails. It is never run - see from_change.
+pr_config() {
+  if git cat-file -e "$1^{commit}" 2>/dev/null; then
+    git cat-file -e "$1:scripts/harness/config.sh" 2>/dev/null || return 0
+    git show "$1:scripts/harness/config.sh"
+    return
+  fi
+  gh api "repos/$REPO/contents/scripts/harness/config.sh?ref=$1" -H 'Accept: application/vnd.github.raw' 2>/dev/null && return 0
+  gh api "repos/$REPO/contents/scripts/harness/config.sh?ref=$1" -H 'Accept: application/vnd.github.raw' 2>&1 >/dev/null \
+    | grep -q '(HTTP 404)'
+}
+
+# The list $1 as the change's config.sh text in $2 assigns it: every literal
+# assignment in double or single quotes, read with sed. The change's config.sh is
+# never run in this shell - a pull request cannot run code on the machine that
+# lands it - so a list built any other way is not seen; land holds the change only
+# to a longer list this way, never a shorter one.
+from_change() {
+  printf '%s\n' "$2" | sed -n -e "s/^$1=\"\\(.*\\)\"[[:space:]]*\$/\\1/p" -e "s/^$1='\\(.*\\)'[[:space:]]*\$/\\1/p" | paste -sd' ' -
+}
+
+# The first of T_FILES matching the patterns in $1, in GitHub's syntax and any
+# case. Status 1 when none does, 2 when a pattern cannot be read.
+first_match() {
+  case "$1" in *[![:space:]]*) ;; *) return 1 ;; esac
+  set +e; t_hits=$(printf '%s\n' "$T_FILES" | grep -Ei "^($(path_regex "$1"))\$"); t_rc=$?; set -e
+  [ $t_rc -eq 0 ] || return $t_rc
+  printf '%s\n' "$t_hits" | sed -n 1p
+}
+
+because() { WHY="$WHY${WHY:+
+}$1"; }
+
+# Deep when a file matches the patterns in $1, saying it is $2; a pattern in $3
+# that cannot be read is deep too.
+deep_if() {
+  set +e; t_m=$(first_match "$1"); t_rc=$?; set -e
+  case $t_rc in
+    0) MIN=deep; because "it touches $t_m, $2" ;;
+    1) ;;
+    *) MIN=deep; because "$3 holds a pattern that cannot be read" ;;
+  esac
+}
+
+# The minimum review tier of the pull request at head $1 into MIN - deep, standard
+# or quick - and why into WHY, a reason a line. With $2 = floor the floor guard
+# runs too, on this checkout, which the caller has made sure is that head. Every
+# doubt is deep. The lists that raise the bar are the default branch's with the
+# change's own; the one that lowers it is the default branch's alone. T_UPGRADE is
+# set when scripts/harness/ was left out as a norma upgrade, which only a checkout
+# at that head, with that norma installed, can tell.
+min_tier() {
+  MIN=""
+  WHY=""
+  T_UPGRADE=""
+  if [ -z "$PR" ]; then
+    # This checkout's change: the gate's change set and the config.sh being
+    # changed, as text. A name git quotes cannot be matched, so it is a doubt.
+    t_cs=$(scripts/harness/verify --files 2>/dev/null) \
+      || { MIN=deep; because "its change set could not be read with scripts/harness/verify --files"; return 0; }
+    T_FILES=$(printf '%s\n' "$t_cs" | cut -f2-)
+    [ -n "$T_FILES" ] || { MIN=deep; because "its file list came back empty"; return 0; }
+    case "$T_FILES" in '"'*|*'
+"'*) MIN=deep; because "a path git quotes cannot be matched"; return 0 ;; esac
+    t_conf=$(cat scripts/harness/config.sh 2>/dev/null || true)
+  else
+    t_n=$(field "$PR" "$REPO" changedFiles 2>/dev/null || true)
+    case "$t_n" in ''|*[!0-9]*) MIN=deep; because "its file count could not be read"; return 0 ;; esac
+    [ "$t_n" -lt 3000 ] || { MIN=deep; because "it changes $t_n files, more than GitHub lists"; return 0; }
+    T_FILES=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) \
+      || { MIN=deep; because "its files could not be listed"; return 0; }
+    [ -n "$T_FILES" ] || { MIN=deep; because "its file list came back empty"; return 0; }
+    t_conf=$(pr_config "$1") \
+      || { MIN=deep; because "its scripts/harness/config.sh could not be read"; return 0; }
+  fi
+  t_deep="$HARNESS_REVIEW_DEEP_PATHS $(from_change HARNESS_REVIEW_DEEP_PATHS "$t_conf")"
+  t_select="$HARNESS_SELECT_PATHS $(from_change HARNESS_SELECT_PATHS "$t_conf")"
+  t_full="$HARNESS_FULL_PATHS $(from_change HARNESS_FULL_PATHS "$t_conf")"
+  t_code="$HARNESS_CODE_PATHS $(from_change HARNESS_CODE_PATHS "$t_conf")"
+
+  deep_if "$t_deep" "a Deep path" HARNESS_REVIEW_DEEP_PATHS
+  deep_if "$(owner_paths "$1")" "an owner path" HARNESS_LAND_OWNER_PATHS
+  # The verification mechanisms: what decides whether a change passes.
+  t_mech=".githooks/** .github/workflows/** $t_select"
+  if vendored_upgrade "$1"; then
+    if printf '%s\n' "$T_FILES" | grep -qi '^scripts/harness/'; then T_UPGRADE=1; fi
+  else
+    t_mech="scripts/harness/** $t_mech"
+  fi
+  deep_if "$t_mech" "a verification mechanism" HARNESS_SELECT_PATHS
+  if [ "$2" = floor ] && [ "$MIN" != deep ]; then
+    if [ -x scripts/harness/verify ]; then
+      set +e; scripts/harness/verify --floor >&2; t_rc=$?; set -e
+    else
+      t_rc=2
+    fi
+    case $t_rc in
+      0) ;;
+      1) MIN=deep; because "the floor guard found the bar lowered - its findings are above" ;;
+      *) MIN=deep; because "the floor guard could not check it" ;;
+    esac
+  fi
+  [ "$MIN" != deep ] || return 0
+
+  set +e; t_m=$(first_match "$AGENT_FILES"); t_rc=$?; set -e
+  if [ $t_rc -eq 0 ]; then
+    MIN=standard; because "it touches $t_m, which changes what agents do: never quick"; return 0
+  fi
+  # The verification-relevant set: code, the paths that force a full run or feed
+  # the selector, the harness and the hook - anything that needs tests.
+  t_rel=""
+  case "$t_code" in
+    *[![:space:]]*)
+      set -f
+      t_p=$(printf '%s\n' $t_code | sed 's,/*$,,; s,[].^$*+?(){}|[\\],\\&,g' | paste -sd'|' -)
+      set +f
+      # An entry that is only slashes leaves an empty alternative, which one grep
+      # matches everywhere and another refuses: a doubt either way.
+      case "|$t_p|" in
+        *'||'*) MIN=deep; because "HARNESS_CODE_PATHS holds an entry that is only slashes"; return 0 ;;
+      esac
+      set +e; t_hits=$(printf '%s\n' "$T_FILES" | grep -Ei "^($t_p)(/|\$)"); t_rc=$?; set -e
+      [ $t_rc -ne 2 ] || { MIN=deep; because "HARNESS_CODE_PATHS holds an entry that cannot be read"; return 0; }
+      t_rel=$(printf '%s\n' "$t_hits" | sed -n 1p) ;;
+  esac
+  if [ -z "$t_rel" ]; then
+    set +e; t_rel=$(first_match "$t_full $t_select scripts/harness/** .githooks/**"); t_rc=$?; set -e
+    if [ $t_rc -eq 2 ]; then
+      MIN=deep; because "HARNESS_FULL_PATHS or HARNESS_SELECT_PATHS holds a pattern that cannot be read"; return 0
+    fi
+  fi
+  if [ -z "$t_rel" ]; then
+    MIN=quick; because "none of its files is code, a full-run or selector path, or the harness"; return 0
+  fi
+  # The one list that lowers the bar matches in the case it is written in: on a
+  # case-sensitive checkout src/Generated/ is not src/generated/.
+  case "$HARNESS_REVIEW_QUICK_PATHS" in
+    *[![:space:]]*)
+      set +e; printf '%s\n' "$T_FILES" | grep -Evq "^($(path_regex "$HARNESS_REVIEW_QUICK_PATHS"))\$"; t_rc=$?; set -e
+      case $t_rc in
+        0) ;;
+        1) MIN=quick; because "every file matches HARNESS_REVIEW_QUICK_PATHS"; return 0 ;;
+        *) MIN=deep; because "HARNESS_REVIEW_QUICK_PATHS holds a pattern that cannot be read"; return 0 ;;
+      esac ;;
+  esac
+  MIN=standard; because "it touches $t_rel, which needs tests"
+}
+
+# F, the failing norma/review verdicts on the pull request's commits, into ROUNDS:
+# every one posted, those a later posting overwrote included - a commit's full
+# list of statuses keeps them. Empty, with the reason in UNKNOWN, when they cannot
+# be counted: a force push takes commits out of the list, a changed base can bring
+# in another pull request's - a stacked one whose parent was squash-merged keeps
+# the parent's commits and their failing verdicts - GitHub lists 250 at most, and
+# a read that fails says nothing.
+review_rounds() {
+  ROUNDS=""
+  UNKNOWN=""
+  t_ev=$(gh api --paginate "repos/$REPO/issues/$PR/timeline?per_page=100" --jq '.[] | select(.event == "head_ref_force_pushed" or .event == "base_ref_changed") | .event' 2>/dev/null) \
+    || { UNKNOWN="its timeline could not be read"; return 0; }
+  case "$t_ev" in
+    *head_ref_force_pushed*) UNKNOWN="it was force-pushed, which takes commits and their verdicts out of its list"; return 0 ;;
+    *base_ref_changed*) UNKNOWN="its base was changed, which can bring another pull request's commits and verdicts into its list"; return 0 ;;
+  esac
+  t_n=$(gh api "repos/$REPO/pulls/$PR" --jq .commits 2>/dev/null || true)
+  case "$t_n" in ''|*[!0-9]*) UNKNOWN="its commit count could not be read"; return 0 ;; esac
+  [ "$t_n" -le 250 ] || { UNKNOWN="it has $t_n commits, more than GitHub lists"; return 0; }
+  t_shas=$(gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[].sha' 2>/dev/null) \
+    || { UNKNOWN="its commits could not be listed"; return 0; }
+  [ -n "$t_shas" ] || { UNKNOWN="its commit list came back empty"; return 0; }
+  t_f=0
+  for t_sha in $t_shas; do
+    case "$t_sha" in *[!0-9a-f]*) UNKNOWN="its commit list holds something that is not a commit"; return 0 ;; esac
+    t_l=$(gh api --paginate "repos/$REPO/commits/$t_sha/statuses?per_page=100" \
+        --jq '.[] | select(.context == "norma/review" and (.state == "failure" or .state == "error")) | .state' 2>/dev/null) \
+      || { UNKNOWN="the statuses of ${t_sha%"${t_sha#???????}"} could not be read"; return 0; }
+    [ -z "$t_l" ] || t_f=$((t_f + $(printf '%s\n' "$t_l" | wc -l)))
+  done
+  ROUNDS=$t_f
+}
+
+# A minimum that left scripts/harness/ out as a norma upgrade holds only where
+# that can be told; anywhere else the merge recomputes it as deep.
+upgrade_note() {
+  [ -n "$T_UPGRADE" ] && [ "$MIN" != deep ] || return 0
+  say "scripts/harness/ counted as a norma upgrade, identical to the norma installed here - a merge run from a checkout not at ${1%"${1#???????}"}, or without that norma, recomputes the minimum as deep and refuses this tier; tier=deep avoids that" >&2
+}
+
+if [ -n "$TIERING" ] && [ -z "$PR" ]; then
+  # No head to recompute from: scripts/harness/ is never taken as an upgrade here.
+  min_tier "" floor
+  echo "$MIN"
+  printf '%s\n' "$WHY" | while IFS= read -r t_r; do say "$MIN: $t_r" >&2; done
+  [ "$HARNESS_REVIEW_TIERS" = on ] \
+    || say "HARNESS_REVIEW_TIERS is not on in config.sh on the default branch - land holds no verdict to this minimum" >&2
+  exit 0
+fi
+if [ -n "$TIERING" ]; then
+  h=$(field "$PR" "$REPO" headRefOid 2>/dev/null || true)
+  case "$h" in ''|*[!0-9a-f]*) fail "could not read the head commit of $REPO#$PR" ;; esac
+  h7=${h%"${h#???????}"}
+  if [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" = "$h" ]; then
+    min_tier "$h" floor
+  else
+    min_tier "$h" ""
+    [ "$MIN" = deep ] || say "the floor is not judged here, where the checkout is not at $h7 - --review judges it at that commit, and a lowered floor makes it deep" >&2
+  fi
+  echo "$MIN"
+  printf '%s\n' "$WHY" | while IFS= read -r t_r; do say "$MIN: $t_r" >&2; done
+  upgrade_note "$h"
+  [ "$HARNESS_REVIEW_TIERS" = on ] \
+    || say "HARNESS_REVIEW_TIERS is not on in config.sh on the default branch - land holds no verdict to this minimum" >&2
+  exit 0
+fi
+
+if [ -n "$REVIEWING" ]; then
+  h=$(field "$PR" "$REPO" headRefOid 2>/dev/null || true)
+  case "$h" in ''|*[!0-9a-f]*) fail "could not read the head commit of $REPO#$PR - no verdict posted" ;; esac
+  h7=${h%"${h#???????}"}
+  [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" = "$h" ] \
+    || fail "this checkout is not at the head of $REPO#$PR, $h7 - a verdict vouches for the code that was reviewed; review it at that commit"
+  # Staged or not, against the commit. Untracked files are not read: a worktree
+  # always has some - logs, screenshots, reports - and they are not the change.
+  git diff --quiet HEAD -- \
+    || fail "this checkout has uncommitted changes - the verdict would vouch for code that is not $h7"
+  if [ "$BLOCKING" -eq 0 ] && [ "$UNRESOLVED" -eq 0 ]; then state=success; else state=failure; fi
+  description="blocking=$BLOCKING unresolved=$UNRESOLVED"
+  if [ "$HARNESS_REVIEW_TIERS" = on ]; then
+    # The floor is judged here, once, on the head this checkout is at; the merge
+    # trusts the minimum recorded with the verdict for it, wherever it runs.
+    min_tier "$h" floor
+    [ "$(tier_rank "$TIER")" -ge "$(tier_rank "$MIN")" ] \
+      || fail "tier=$TIER is below the minimum for $REPO#$PR, $MIN: $(printf '%s\n' "$WHY" | paste -sd';' - | sed 's/;/; /g') - no verdict posted. Review it at $MIN or above, and post it with tier=$MIN"
+    [ "$TIER" = deep ] || upgrade_note "$h"
+    # The round is counted, not declared: this posting is the one after the
+    # failing ones already on the pull request's commits.
+    review_rounds
+    if [ -n "$ROUNDS" ]; then round=$((ROUNDS + 1)); else round=unknown; fi
+    description="tier=$TIER min=$MIN round=$round/$HARNESS_REVIEW_MAX_ROUNDS $description"
+  elif [ -n "$TIER" ]; then
+    say "HARNESS_REVIEW_TIERS is not on in config.sh on the default branch - tier=$TIER is not recorded" >&2
+  fi
+  gh api -X POST "repos/$REPO/statuses/$h" -f state=$state -f context=norma/review \
+    -f description="$description" >/dev/null \
+    || fail "could not post norma/review on $REPO#$PR"
+  say "norma/review $state on $h7 ($REPO#$PR)"
+  if [ "$HARNESS_REVIEW_TIERS" = on ]; then
+    say "$description"
+    if [ "$round" = unknown ]; then
+      say "the review rounds of $REPO#$PR cannot be counted - $UNKNOWN - so it is the owner's to land"
+    elif [ "$state" = failure ] && [ "$round" -ge "$HARNESS_REVIEW_MAX_ROUNDS" ]; then
+      say "round $round of $HARNESS_REVIEW_MAX_ROUNDS ended with blocking or unresolved findings - the review did not converge, and $REPO#$PR is now the owner's to land"
+    elif [ "$round" -gt "$HARNESS_REVIEW_MAX_ROUNDS" ]; then
+      say "the budget of $HARNESS_REVIEW_MAX_ROUNDS rounds was already spent with blocking findings - $REPO#$PR stays the owner's to land, whatever this verdict says"
+    fi
+  fi
+  exit 0
+fi
+
+if [ -n "$ASKING" ]; then
+  reason=$(owner_reason "$(field "$PR" "$REPO" headRefOid 2>/dev/null || true)")
+  if [ -z "$reason" ]; then echo agent; exit 0; fi
+  echo owner
+  say "$REPO#$PR is the owner's to land: $reason" >&2
+  exit 0
+fi
+
+# `--json` on `gh pr checks` arrived in gh 2.50.0, and Ubuntu 24.04 ships gh 2.45.
+# Asked at the start of the merge path - before the wait, before anything is
+# written - because a gh that cannot read the buckets at all would otherwise spend
+# the wait and update the branch, a write, only to fail after it: a refusal nobody
+# can act on, made after a head nobody asked for had been made.
+if ! gh pr checks --help 2>&1 | grep -q -- '--json'; then
+  fail "land needs gh 2.50.0 or newer (gh pr checks --json) - nothing merged"
+fi
+
+[ "$(field "$PR" "$REPO" state)" = OPEN ] || fail "$REPO#$PR is not open - nothing merged"
+if [ -n "$CO_PR" ]; then
+  [ "$(field "$CO_PR" "$CO_REPO" state)" = OPEN ] || fail "$CO_REPO#$CO_PR is not open - nothing merged"
+fi
+# A conflicting pull request gets no CI run at all, so this is checked first.
+[ "$(mergeable "$PR" "$REPO")" = MERGEABLE ] \
+  || fail "$REPO#$PR does not merge cleanly - bring the base branch into it first; nothing merged"
+
+# Both heads are read now and every merge is pinned to them: a push after this point
+# is code nobody looked at, and GitHub refuses the merge instead of landing it.
+head_of() {
+  h=$(field "$1" "$2" headRefOid || true)
+  case "$h" in ''|*[!0-9a-f]*) fail "could not read the head commit of $2#$1 - nothing merged" ;; esac
+  echo "$h"
+}
+HEAD=$(head_of "$PR" "$REPO") || exit 1
+CO_HEAD=""
+if [ -n "$CO_PR" ]; then CO_HEAD=$(head_of "$CO_PR" "$CO_REPO") || exit 1; fi
+
+# Under Landing: agent the change decides whether an agent may land it - read at the
+# head every merge is pinned to, and read again after, so the files checked are
+# that head's files.
+# The companion is held to the harness's own paths: its repository's list and floor
+# are not readable from here, and a workflow lands in a documentation site too.
+CHECKED=""
+AGENT_LANDS=""
+if [ -z "$AS_OWNER" ] && [ "$(landing_line)" = agent ]; then
+  CHECKED=1
+  AGENT_LANDS=1
+  reason=$(owner_reason "$HEAD")
+  now=$(head_of "$PR" "$REPO") || exit 1
+  [ "$now" = "$HEAD" ] || fail "$REPO#$PR moved while its files were read - nothing merged; run land again"
+  [ -z "$reason" ] || fail "$REPO#$PR is the owner's to land: $reason - nothing merged. The owner lands it with scripts/harness/land --owner $PR${CO_PR:+ $CO_REPO#$CO_PR}"
+  if [ -n "$CO_PR" ]; then
+    reason=$(paths_reason "$CO_PR" "$CO_REPO" "$HARNESS_OWN_PATHS")
+    [ -z "$reason" ] || fail "$CO_REPO#$CO_PR is the owner's to land: $reason - nothing merged. The owner lands both with scripts/harness/land --owner $PR $CO_REPO#$CO_PR"
+  fi
+fi
+
+# A project that requires a review lands only a head with a passing verdict on it,
+# asked before the wait: CI on a head nobody reviewed is time spent on nothing.
+if [ "$HARNESS_LAND_REVIEW" = required ]; then
+  CHECKED=1
+  h7=${HEAD%"${HEAD#???????}"}
+  # The combined status holds the latest of each context, thirty to a page by default.
+  verdict=$(gh api "repos/$REPO/commits/$HEAD/status?per_page=100" \
+      --jq '.statuses[] | select(.context == "norma/review") | "\(.state) \(.description)"' 2>/dev/null) \
+    || fail "could not read the review status of $REPO#$PR - nothing merged"
+  tier_arg=""
+  [ "$HARNESS_REVIEW_TIERS" != on ] || tier_arg="tier=<t> "
+  case "$verdict" in
+    'success '*) ;;
+    '') fail "$REPO#$PR has no norma/review on $h7 - nothing merged. Review it at that commit, then: scripts/harness/land --review $PR ${tier_arg}blocking=<n> unresolved=<n>" ;;
+    *) fail "norma/review on $REPO#$PR is ${verdict%% *} (${verdict#* }) at $h7 - nothing merged" ;;
+  esac
+  # The verdict names its tier, no lower than the minimum recorded with it - the
+  # floor is in that one, judged at --review on this head - nor than the minimum
+  # its files set, computed again here: a status anyone can post is held to both.
+  if [ "$HARNESS_REVIEW_TIERS" = on ]; then
+    v_tier=""
+    v_min=""
+    set -f
+    for w in ${verdict#* }; do
+      case "$w" in
+        tier=*) v_tier=${w#tier=} ;;
+        min=*) v_min=${w#min=} ;;
+      esac
+    done
+    set +f
+    [ "$(tier_rank "$v_tier")" -gt 0 ] && [ "$(tier_rank "$v_min")" -gt 0 ] \
+      || fail "norma/review on $REPO#$PR at $h7 names no tier and minimum (${verdict#* }) - nothing merged. Post it with scripts/harness/land --review $PR tier=<t> blocking=<n> unresolved=<n>"
+    [ "$(tier_rank "$v_tier")" -ge "$(tier_rank "$v_min")" ] \
+      || fail "norma/review on $REPO#$PR at $h7 is tier $v_tier, below the minimum recorded with it, $v_min - nothing merged"
+    min_tier "$HEAD" ""
+    [ "$(tier_rank "$v_tier")" -ge "$(tier_rank "$MIN")" ] \
+      || fail "norma/review on $REPO#$PR at $h7 is tier $v_tier, below the minimum its files set, $MIN: $(printf '%s\n' "$WHY" | paste -sd';' - | sed 's/;/; /g') - nothing merged. Review it at $MIN"
+  fi
+fi
+
+# The companion lives in another repository, and that repository's settings - not
+# this project's HARNESS_LAND_METHOD - say how it may be merged: a documentation
+# site that keeps a linear history refuses a merge commit, and it would refuse it
+# with the first pull request already merged. So the method is chosen before
+# anything merges: HARNESS_LAND_METHOD if the companion's repository and the rules
+# on its base take it, otherwise squash, rebase, then merge, the first they take.
+companion_method() {
+  allowed=$(gh api "repos/$CO_REPO" --jq '[if .allow_merge_commit then "merge" else empty end,
+      if .allow_squash_merge then "squash" else empty end,
+      if .allow_rebase_merge then "rebase" else empty end] | join(" ")') \
+    || fail "could not read how $CO_REPO merges pull requests - nothing merged"
+  co_base=$(field "$CO_PR" "$CO_REPO" baseRefName) \
+    || fail "could not read the base branch of $CO_REPO#$CO_PR - nothing merged"
+  # A private repository on GitHub's free plan has no rules, and answers 403 when
+  # asked for them; a failed read is taken as no rules. If that is wrong, the
+  # companion's merge is refused, which is no worse than not having asked.
+  ruled=$(gh api "repos/$CO_REPO/rules/branches/$co_base" --jq '
+      (reduce (.[] | select(.type == "pull_request") | .parameters.allowed_merge_methods // empty) as $m
+        (["merge", "squash", "rebase"]; map(select(. as $x | any($m[]; . == $x)))))
+      - (if any(.[]; .type == "required_linear_history") then ["merge"] else [] end)
+      | join(" ")' 2>/dev/null) || ruled="merge squash rebase"
+  for m in $HARNESS_LAND_METHOD squash rebase merge; do
+    case " $allowed " in *" $m "*) ;; *) continue ;; esac
+    case " $ruled " in *" $m "*) echo "$m"; return 0 ;; esac
+  done
+  fail "$CO_REPO takes none of merge, squash or rebase for $CO_REPO#$CO_PR - nothing merged"
+}
+CO_METHOD=""
+if [ -n "$CO_PR" ]; then
+  CO_METHOD=$(companion_method) || exit 1
+  [ "$CO_METHOD" = "$HARNESS_LAND_METHOD" ] \
+    || say "$CO_REPO does not take $HARNESS_LAND_METHOD - $CO_REPO#$CO_PR will merge with $CO_METHOD"
+fi
+
+# Succeeds when the pull request needs CI: no list of ignored paths, a file list
+# that came back empty, or one file outside the list. A list that cannot be read
+# refuses - silence from gh is not "nothing CI runs on".
+# A rename counts by both names, as it does for the owner's paths: moving a file out
+# of a path CI runs on still changes that path, and the API lists the old name only
+# as previous_filename.
+needs_ci() {
+  [ -n "$HARNESS_LAND_NO_CI" ] || return 0
+  files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+    --jq '.[] | .filename, (.previous_filename // empty)') \
+    || fail "could not list the files of $REPO#$PR - nothing merged"
+  [ -n "$files" ] || return 0
+  set +e; printf '%s\n' "$files" | grep -Evq "^($(path_regex "$HARNESS_LAND_NO_CI"))\$"; rc=$?; set -e
+  # grep says 1 only when every file matched; 2 is a pattern it could not read,
+  # which must not pass for "nothing CI runs on".
+  [ $rc -eq 0 ] && return 0
+  [ $rc -eq 1 ] && return 1
+  fail "HARNESS_LAND_NO_CI holds a pattern that cannot be read - nothing merged"
+}
+
+wait_for_ci() {
+  if needs_ci; then
+    say "waiting for CI on $REPO#$PR at ${HEAD%"${HEAD#???????}"}"
+    # The run appears a few seconds after the push that triggers it.
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
+      set +e; checks=$(gh pr checks "$PR" -R "$REPO" 2>&1); rc=$?; set -e
+      [ $rc -eq 0 ] || [ $rc -eq 8 ] && break
+      sleep 5
+    done
+    # Said apart from red CI: a pull request that touches only paths the workflow
+    # skips gets no checks at all, and "not green" sends whoever reads it looking
+    # for a failure that does not exist.
+    if printf '%s\n' "$checks" | grep -qi 'no checks reported'; then
+      fail "no checks appeared on $REPO#$PR in two minutes - nothing merged. If CI skips every file it touches, those paths belong in HARNESS_LAND_NO_CI in scripts/harness/config.sh"
+    fi
+    # A slower workflow can register its checks after a fast one went green, and the
+    # watch only sees the checks that exist when it starts. So it is green only if it
+    # is still green, with nothing new pending, a little after the watch said so.
+    #
+    # The exit status is not the answer. gh does not count a check that ended
+    # `cancelled` - which is how a job its workflow's timeout-minutes killed is
+    # reported - as a failure, so a pull request whose only check ran out of time
+    # left the watch green with nothing that passed. What each check ended as is read
+    # from its bucket instead: `pass` and `skipping` are green - GitHub itself treats
+    # a skipped required check as satisfied, and a `neutral` conclusion is filed in
+    # `skipping` - `pending` is what this loop is for, and `fail`, `cancel` or any
+    # other bucket stops the merge, naming the checks.
+    #
+    # The answer is a word rather than an empty line for green: `""` is also what an
+    # empty list and a read that answered nothing would leave behind, and silence is
+    # never green. So a list with no check in it says `none`, and only `green` is
+    # taken as one.
+    green=""
+    for _ in 1 2 3 4 5; do
+      gh pr checks "$PR" -R "$REPO" --watch --fail-fast --interval 20 \
+        || fail "CI is not green on $REPO#$PR - nothing merged"
+      sleep 30
+      set +e
+      notgreen=$(gh pr checks "$PR" -R "$REPO" --json name,bucket --jq '
+        [.[] | select(.bucket != "pass" and .bucket != "skipping")] as $bad
+        | [$bad[] | select(.bucket != "pending")] as $done
+        | if length == 0 then "none"
+          elif ($done | length) > 0 then $done | map("\(.name) (\(.bucket))") | join(", ")
+          elif ($bad | length) > 0 then "pending"
+          else "green" end') ; rc=$?
+      set -e
+      [ $rc -eq 0 ] || fail "could not read the checks of $REPO#$PR - nothing merged"
+      case $notgreen in
+        green) green=yes; break ;;
+        pending) ;;
+        # No check at all: a list that came back empty, or a read that answered
+        # nothing. Neither is a check that passed.
+        ''|none) fail "CI is not green on $REPO#$PR - no check was listed - nothing merged" ;;
+        # Never a check's name: a name is always followed by its bucket.
+        *) fail "CI is not green on $REPO#$PR - $notgreen - nothing merged" ;;
+      esac
+    done
+    [ -n "$green" ] || fail "checks on $REPO#$PR kept appearing - nothing merged"
+  else
+    say "$REPO#$PR touches only paths CI does not run on - no checks to wait for"
+  fi
+}
+
+# Mode B: the evidence for the head is the stamp in this checkout, checked here
+# rather than by CI. Refuses unless the checkout is clean and at the head, the
+# stamp's tree is the head's tree, its base is the tip of the pull request's base
+# branch right now - fetched, and the one GitHub reports - and it covers what the
+# base's own gate requires of the change. ACCEPTED says what was taken.
+local_evidence() {
+  h7=${HEAD%"${HEAD#???????}"}
+  [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" = "$HEAD" ] \
+    || fail "this checkout is not at the head of $REPO#$PR, $h7 - land on local evidence from the checkout that verified it; nothing merged"
+  # The gate's --explain below reads the working tree, not the head: a file
+  # changed or added here would be judged instead of the head's.
+  le_dirty=$(git status --porcelain --untracked-files=normal 2>/dev/null) && [ -z "$le_dirty" ] \
+    || fail "this checkout has changes the head does not, so what it would judge is not $h7 - commit or remove them; nothing merged"
+  [ -f .harness/stamp ] && le_text=$(cat .harness/stamp 2>/dev/null) \
+    || fail "no verification stamp in this checkout - scripts/harness/verify at $h7, then land again; nothing merged"
+  [ "$(printf '%s\n' "$le_text" | head -n 1)" = norma.stamp/2 ] \
+    || fail "the stamp in .harness/stamp is not one this land reads - verify again; nothing merged"
+  le_field() {
+    [ "$(printf '%s\n' "$le_text" | grep -c "^$1=")" = 1 ] || fail "the stamp has no single $1= - verify again; nothing merged"
+    printf '%s\n' "$le_text" | sed -n "s/^$1=//p"
+  }
+  le_tree=$(le_field tree) || exit 1
+  le_mode=$(le_field mode) || exit 1
+  le_base=$(le_field base) || exit 1
+  le_run=$(le_field run_id) || exit 1
+  le_head_tree=$(git rev-parse -q --verify "$HEAD^{tree}" 2>/dev/null || true)
+  [ -n "$le_head_tree" ] && [ "$le_tree" = "$le_head_tree" ] \
+    || fail "the stamp is for tree ${le_tree:-none}, and $h7 is tree ${le_head_tree:-unknown} - verify at $h7, then land again; nothing merged"
+  case "$le_base" in ''|-|*[!0-9a-f]*) fail "the stamp names no base - verify again with the default branch fetched; nothing merged" ;; esac
+  git merge-base --is-ancestor "$le_base" "$HEAD" 2>/dev/null \
+    || fail "the stamp's base ${le_base%"${le_base#???????}"} is not in the history of $h7 - verify again; nothing merged"
+  # The base the evidence was judged against is the base as it is now. One it has
+  # in its history is not enough: a stamp against an older base judged the change
+  # with an older policy and without what landed since. Fetched, so the gate below
+  # reads that tip, and compared with what GitHub reports, so a base that moved
+  # between the two is not taken for either.
+  le_ref=$(field "$PR" "$REPO" baseRefName 2>/dev/null || true)
+  case "$le_ref" in ''|-*|*[!A-Za-z0-9._/-]*) fail "could not read the base branch of $REPO#$PR - nothing merged" ;; esac
+  git fetch -q origin "+refs/heads/$le_ref:refs/remotes/origin/$le_ref" 2>/dev/null \
+    || fail "could not fetch $le_ref, the base of $REPO#$PR, to compare the stamp with it - nothing merged"
+  le_tip=$(git rev-parse -q --verify "refs/remotes/origin/$le_ref^{commit}" 2>/dev/null || true)
+  le_oid=$(field "$PR" "$REPO" baseRefOid 2>/dev/null || true)
+  [ -n "$le_tip" ] && [ "$le_tip" = "$le_oid" ] \
+    || fail "$le_ref is at ${le_tip:-nothing} as fetched and at ${le_oid:-nothing} as GitHub reports it - land again once they agree; nothing merged"
+  le_b7=${le_base%"${le_base#???????}"}
+  [ "$le_base" = "$le_tip" ] \
+    || fail "the stamp was verified against $le_b7, and $le_ref is now at ${le_tip%"${le_tip#???????}"} - bring $le_ref in, verify again on the current base, push, and land again; nothing merged"
+  # What the change requires, said by the base's own gate - never this checkout's,
+  # which the branch can edit - run on this checkout with --explain. It is placed
+  # two directories under the root, where it finds the root as from scripts/harness/,
+  # and under .harness/, which is ignored, so it is not part of what it judges.
+  le_dir=$(mktemp -d "$PWD/.harness/land.XXXXXX" 2>/dev/null) \
+    || fail "could not make a place in .harness/ to run the base's gate - nothing merged"
+  if git show "$le_base:scripts/harness/verify" > "$le_dir/verify" 2>/dev/null; then
+    set +e; le_explain=$(sh "$le_dir/verify" --explain 2>&1); le_rc=$?; set -e
+  else
+    le_explain=""; le_rc=nogate
+  fi
+  rm -rf "$le_dir"
+  [ "$le_rc" != nogate ] || fail "$le_ref at $le_b7 has no scripts/harness/verify to say what $REPO#$PR requires - nothing merged"
+  [ "$le_rc" = 0 ] || fail "the gate of $le_ref could not say what $REPO#$PR requires (verify --explain failed) - nothing merged"
+  le_against=$(printf '%s\n' "$le_explain" | sed -n 's/^harness: --explain - the change against \([0-9a-f][0-9a-f]*\);.*/\1/p')
+  case "$le_base" in
+    "$le_against"*) [ -n "$le_against" ] ;;
+    *) false ;;
+  esac || fail "the gate of $le_ref did not judge $REPO#$PR against $le_b7 - fetch the default branch and land again; nothing merged"
+  [ "$(printf '%s\n' "$le_explain" | grep -c '^harness: selection: ')" = 1 ] \
+    || fail "the gate of $le_ref gave no single selection for $REPO#$PR - nothing merged"
+  le_sel=$(printf '%s\n' "$le_explain" | sed -n 's/^harness: selection: //p')
+  # The evidence a stamp carries: a reused one, the run it reused, with its targets.
+  le_of=$le_mode
+  case "$le_mode" in
+    full|changed|selected|docs-only) ;;
+    reused)
+      le_of=$(le_field evidence_mode) || exit 1
+      case "$le_of" in full|changed|selected) ;; *) fail "the stamp reuses '$le_of', not a run land accepts - verify again; nothing merged" ;; esac ;;
+    *) fail "the stamp's mode '$le_mode' is not one land accepts - verify again; nothing merged" ;;
+  esac
+  # Compared as strings: the selection itself is the gate's, never repeated here.
+  case "$le_sel" in
+    "docs-only - "*) ;;
+    "FULL "*|"none - "*)
+      [ "$le_of" = full ] \
+        || fail "the gate of $le_ref requires the full suite of $REPO#$PR ($le_sel), and the stamp is $le_mode - scripts/harness/verify --full; nothing merged" ;;
+    *)
+      [ "$le_of" != docs-only ] \
+        || fail "the stamp is docs-only, and $REPO#$PR changes what needs tests - verify it with its tests; nothing merged"
+      if [ "$le_of" != full ]; then
+        le_targets=$(printf '%s\n' "$le_text" | sed -n 's/^target=//p')
+        le_missing=""
+        set -f
+        for le_t in $le_sel; do
+          printf '%s\n' "$le_targets" | grep -qxF -e "$le_t" || le_missing="$le_missing $le_t"
+        done
+        set +f
+        [ -z "$le_missing" ] \
+          || fail "the gate of $le_ref selects$le_missing for $REPO#$PR, and the stamp did not run it - verify again with what it selects; nothing merged"
+      fi ;;
+  esac
+  ACCEPTED="accepted on local evidence: stamp tree $le_tree, mode $le_mode, run $le_run"
+}
+
+# Merges a pull request pinned to a head, with a method, then deletes its branch - after moving
+# every open pull request based on that branch onto this one's base. GitHub closes,
+# rather than retargets, an open pull request whose base branch is deleted, and a
+# closed one cannot even be reopened until the branch is pushed back. So a stack is
+# moved down first, and a branch anything still depends on is kept.
+merge_pinned() {
+  head_ref=$(field "$1" "$2" headRefName || true)
+  base_ref=$(field "$1" "$2" baseRefName || true)
+  gh pr merge "$1" -R "$2" "--$4" --match-head-commit "$3" || return 1
+  [ -n "$head_ref" ] && [ -n "$base_ref" ] || { say "merged $2#$1; its branch was not deleted"; return 0; }
+  if ! children=$(gh pr list -R "$2" --base "$head_ref" --state open --json number -q '.[].number'); then
+    say "merged $2#$1; kept branch $head_ref - could not tell which pull requests are based on it"
+    return 0
+  fi
+  # A repository that deletes merged branches itself also retargets what was
+  # stacked on them, racing this edit: one that fails is moved if it already
+  # points at the base, and kept only if it does not. Through the REST API: gh pr
+  # edit fails on a deprecated GraphQL field in the gh Ubuntu ships, even when the
+  # edit went through.
+  kept=""
+  for c in $children; do
+    gh api -X PATCH "repos/$2/pulls/$c" -f base="$base_ref" >/dev/null 2>&1 \
+      || [ "$(field "$c" "$2" baseRefName 2>/dev/null || true)" = "$base_ref" ] \
+      || kept="$kept #$c"
+  done
+  if [ -n "$kept" ]; then
+    say "merged $2#$1; kept branch $head_ref, still the base of$kept - move it onto $base_ref, then delete the branch"
+    return 0
+  fi
+  [ -z "$children" ] || say "moved$(printf ' #%s' $children) onto $base_ref"
+  # A repository that deletes merged branches itself has already done this one, so
+  # a failed delete is reported only when the branch is really still there.
+  # Only a 404 counts as gone: a 403 or a network error says nothing about it.
+  gh api -X DELETE "repos/$2/git/refs/heads/$head_ref" >/dev/null 2>&1 \
+    || gh api "repos/$2/git/ref/heads/$head_ref" 2>&1 >/dev/null | grep -q '(HTTP 404)' \
+    || say "merged $2#$1; could not delete branch $head_ref"
+}
+
+# A repository that merges only branches that are up to date refuses a pull request
+# whose base moved - before the wait, or during it, when another pull request lands
+# first. Bringing it up to date makes a new head, which is pinned and waited for
+# like the first; three updates and the base is moving faster than CI.
+behind() {
+  # UNKNOWN right after a push or a refused merge; settled seconds later.
+  for _ in 1 2 3 4 5 6; do
+    st=$(field "$PR" "$REPO" mergeStateStatus 2>/dev/null || true)
+    [ "$st" = UNKNOWN ] || break
+    sleep 5
+  done
+  [ "$st" = BEHIND ]
+}
+updates=0
+while :; do
+  if behind; then
+    [ $updates -lt 3 ] || fail "$REPO#$PR is still behind its base after three updates - nothing merged"
+    # Under mode B nothing would verify the updated head: it is verified here first.
+    [ "$HARNESS_LAND_VERIFY" != local ] \
+      || fail "$REPO#$PR is behind its base, and on local evidence land does not update it - bring it up to date locally, verify, push, and land again - nothing merged"
+    # An update makes a new head, and the only thing that verifies a new head is CI.
+    # A pull request every file of which is on HARNESS_LAND_NO_CI paths has none: the
+    # update would merge the base's commits combined with this branch's - a tree
+    # neither side's checks ran on - so it refuses instead of making a head nobody
+    # will verify. Whoever runs it brings the branch up to date locally, verifies
+    # that tree and pushes it.
+    needs_ci \
+      || fail "$REPO#$PR is behind its base and no CI would verify the updated head - bring it up to date locally, verify, push, and land again - nothing merged"
+    updates=$((updates + 1))
+    say "$REPO#$PR is behind its base, and this repository merges only branches that are up to date - updating it"
+    # Through the REST API - gh pr update-branch is missing from older gh, the one
+    # Ubuntu ships among them - and only from the head that was pinned, so a push
+    # in between makes GitHub refuse rather than update code nobody pinned.
+    gh api -X PUT "repos/$REPO/pulls/$PR/update-branch" -f expected_head_sha="$HEAD" >/dev/null \
+      || fail "could not bring $REPO#$PR up to date with its base - nothing merged"
+    # The update commit takes a moment to become the head GitHub reports; until it
+    # does, the old sha would be pinned while CI runs on the new one.
+    was=$HEAD
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      HEAD=$(head_of "$PR" "$REPO") || exit 1
+      [ "$HEAD" = "$was" ] || break
+      sleep 5
+    done
+    [ "$HEAD" != "$was" ] || fail "updated $REPO#$PR, but its new head never appeared - nothing merged"
+    # A checked or reviewed head may only move by this update: a merge commit whose
+    # first parent is the head that was judged and whose second is already on the
+    # base. Anything else - a child commit, a merge of another branch - is a push
+    # nobody judged.
+    if [ -n "$CHECKED" ]; then
+      parents=$(gh api "repos/$REPO/commits/$HEAD" --jq '[.parents[].sha] | join(" ")' 2>/dev/null || true)
+      p1=${parents%% *}
+      p2=${parents#* }
+      on_base=""
+      if [ "$p1" = "$was" ] && [ -n "$p2" ] && [ "$p2" != "$parents" ] && [ "$p2" = "${p2%% *}" ]; then
+        base_ref=$(field "$PR" "$REPO" baseRefName 2>/dev/null || true)
+        on_base=$(gh api "repos/$REPO/compare/$p2...$base_ref" --jq .status 2>/dev/null || true)
+      fi
+      case "$on_base" in
+        identical|ahead) ;;
+        *) fail "$REPO#$PR moved beyond its update - $HEAD is not the update of the head that was judged; nothing merged" ;;
+      esac
+    fi
+  fi
+  if [ "$HARNESS_LAND_VERIFY" = local ]; then local_evidence; else wait_for_ci; fi
+  # The owner may have stepped in while CI ran: read again, right before the merge.
+  # What lands in the seconds between this read and the merge is not seen.
+  if [ -n "$AGENT_LANDS" ]; then
+    r=$(owner_review "$PR" "$REPO")
+    [ -z "$r" ] || fail "$REPO#$PR is the owner's to land: $r - nothing merged. The owner lands it with scripts/harness/land --owner $PR${CO_PR:+ $CO_REPO#$CO_PR}"
+    # A failing round posted while CI ran can spend the budget: count again too.
+    if [ "$HARNESS_REVIEW_TIERS" = on ]; then
+      review_rounds
+      if [ -z "$ROUNDS" ]; then
+        r="its review rounds cannot be counted - $UNKNOWN"
+      elif [ "$ROUNDS" -ge "$HARNESS_REVIEW_MAX_ROUNDS" ]; then
+        r="its review did not converge - $ROUNDS failing norma/review rounds, the budget is $HARNESS_REVIEW_MAX_ROUNDS"
+      fi
+      [ -z "$r" ] || fail "$REPO#$PR is the owner's to land: $r - nothing merged. The owner lands it with scripts/harness/land --owner $PR${CO_PR:+ $CO_REPO#$CO_PR}"
+    fi
+  fi
+  if [ "$HARNESS_LAND_VERIFY" = local ]; then
+    say "$ACCEPTED"
+    gh pr comment "$PR" -R "$REPO" --body "land: $ACCEPTED (head $HEAD)" >/dev/null \
+      || fail "could not record the acceptance on $REPO#$PR - nothing merged"
+  fi
+  if merge_pinned "$PR" "$REPO" "$HEAD" "$HARNESS_LAND_METHOD"; then break; fi
+  behind || fail "GitHub refused to merge $REPO#$PR - nothing merged"
+done
+say "merged $REPO#$PR"
+
+if [ -n "$CO_PR" ]; then
+  [ "$(mergeable "$CO_PR" "$CO_REPO")" = MERGEABLE ] \
+    || fail "$REPO#$PR merged, but $CO_REPO#$CO_PR does not merge cleanly - bring its base in and merge it by hand"
+  merge_pinned "$CO_PR" "$CO_REPO" "$CO_HEAD" "$CO_METHOD" \
+    || fail "$REPO#$PR merged, but GitHub refused to merge $CO_REPO#$CO_PR - its message is above; merge it by hand"
+  say "merged $CO_REPO#$CO_PR"
+  notify "merged, with $CO_REPO#$CO_PR"
+else
+  notify "merged"
+fi
