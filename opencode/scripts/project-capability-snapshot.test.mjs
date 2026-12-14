@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -312,6 +312,174 @@ test("--output writes JSON to file", () => {
     fs.rmSync(outFile, { force: true });
   }
 });
+
+// ── Verification authority detection ────────────────────────────────────
+
+function git(cwd, args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.test" },
+  });
+}
+
+function makeGitRepoWith(files) {
+  const tmp = makeRepoWith(files);
+  git(tmp, ["init", "-q", "."]);
+  git(tmp, ["add", "-A"]);
+  git(tmp, ["commit", "-qm", "base"]);
+  return tmp;
+}
+
+function snapshotOf(dir) {
+  return parseOutput(runSnapshot(dir));
+}
+
+test("a policy that only exists in the working tree is not authority", () => {
+  const tmp = makeGitRepoWith({ "README.md": "# Fixture\n" });
+  try {
+    const policy = JSON.stringify({
+      version: 1,
+      checks: [["true"]],
+      full: [["true"]],
+      use_cases: {},
+      map: [],
+    });
+    fs.mkdirSync(path.join(tmp, ".opencode"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, ".opencode", "verification.json"), `${policy}\n`);
+
+    const { verification } = snapshotOf(tmp);
+    assert.equal(verification.state, "detected");
+    assert.equal(verification.mode, "manual");
+    assert.equal(verification.authority, "unverified");
+    assert.equal(verification.trusted, false);
+    assert.equal(verification.reason, "presence_without_base_authority");
+    assert.equal(verification.signals.policy.at_head, "present");
+    assert.equal(verification.signals.policy.is_authority, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a Norma runner at the base is a capability, never authority without the opt-in", () => {
+  const tmp = makeGitRepoWith({
+    "README.md": "# Fixture\n",
+    "scripts/harness/VERSION": "0.30.1\n",
+    "scripts/harness/verify": "#!/bin/sh\nprintf 'EXECUTED\\n' > runner-canary.txt\nexit 0\n",
+  });
+  try {
+    fs.chmodSync(path.join(tmp, "scripts", "harness", "verify"), 0o755);
+    const { verification } = snapshotOf(tmp);
+    assert.equal(verification.mode, "manual");
+    assert.equal(verification.signals.norma.at_head, "present");
+    assert.equal(verification.authority, "unverified");
+    assert.equal(verification.trusted, false);
+    assert.equal(verification.reason, "presence_at_head_only");
+    assert.equal(verification.signals.norma.is_authority, false);
+    // Reading the repository never runs the project's runner.
+    assert.equal(fs.existsSync(path.join(tmp, "runner-canary.txt")), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("the committed opt-in is what makes Norma authority, and it still runs nothing", () => {
+  const tmp = makeGitRepoWith({
+    "README.md": "# Fixture\n",
+    ".gitignore": ".harness/\n.opencode/loops/\n.opencode/runs/\n",
+    ".opencode/verification.json": '{"version":1,"runner":"norma"}\n',
+    "scripts/harness/VERSION": "0.30.1\n",
+    "scripts/harness/verify": "#!/bin/sh\nprintf 'EXECUTED\\n' > runner-canary.txt\nexit 0\n",
+  });
+  try {
+    fs.chmodSync(path.join(tmp, "scripts", "harness", "verify"), 0o755);
+    const { verification } = snapshotOf(tmp);
+    assert.equal(verification.mode, "norma");
+    assert.equal(verification.authority, "base");
+    assert.equal(verification.trusted, true);
+    assert.equal(verification.reason, null);
+    assert.equal(verification.signals.norma.at_head, "present");
+    assert.equal(verification.signals.norma.is_authority, true);
+    assert.equal(fs.existsSync(path.join(tmp, "runner-canary.txt")), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("an opted-in runner over unignored runtime state is reported blocked, not trusted", () => {
+  const tmp = makeGitRepoWith({
+    "README.md": "# Fixture\n",
+    ".opencode/verification.json": '{"version":1,"runner":"norma"}\n',
+    "scripts/harness/VERSION": "0.30.1\n",
+    "scripts/harness/verify": "#!/bin/sh\nexit 0\n",
+  });
+  try {
+    fs.chmodSync(path.join(tmp, "scripts", "harness", "verify"), 0o755);
+    const { verification } = snapshotOf(tmp);
+    assert.equal(verification.mode, "norma");
+    assert.equal(verification.blocked, true);
+    assert.equal(verification.block_reason, "runtime_not_ignored");
+    assert.equal(verification.trusted, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a native map at the base is authority without an opt-in", () => {
+  const tmp = makeGitRepoWith({
+    "README.md": "# Fixture\n",
+    ".opencode/verification.json": `${JSON.stringify({
+      version: 1,
+      checks: [["true"]],
+      full: [["true"]],
+      use_cases: {},
+      map: [],
+    })}\n`,
+  });
+  try {
+    const { verification } = snapshotOf(tmp);
+    assert.equal(verification.mode, "policy");
+    assert.equal(verification.authority, "base");
+    assert.equal(verification.trusted, true);
+    assert.equal(verification.signals.policy.is_authority, true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a directory inside a worktree reports the mode as unknown, not guessed", () => {
+  const tmp = makeGitRepoWith({ "README.md": "# Fixture\n" });
+  try {
+    const nested = path.join(tmp, "nested");
+    fs.mkdirSync(nested);
+    const { verification, unknowns } = snapshotOf(nested);
+    assert.equal(verification.state, "unknown");
+    assert.equal(verification.mode, null);
+    assert.equal(verification.authority, "unverified");
+    assert.equal(verification.trusted, false);
+    assert.equal(verification.reason, "not_a_worktree_root");
+    assert.ok(unknowns.includes("no_verification_mode_detected"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a repository without a trusted policy reports manual with no authority", () => {
+  const tmp = makeEmptyDir();
+  try {
+    const { verification } = snapshotOf(tmp);
+    assert.equal(verification.state, "detected");
+    assert.equal(verification.mode, "manual");
+    assert.equal(verification.authority, "none");
+    assert.equal(verification.trusted, false);
+    assert.equal(verification.reason, null);
+    assert.equal(verification.signals.norma.at_head, "absent");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 
 // ── Test 13: Security domain detects SKILL.md in directory with keyword ──
 

@@ -189,6 +189,19 @@ The harness check validates:
 - `lead` contains the Auto-Forecast gate for `large`, the advisory `Strict TDD`
   block, and context quarantine wording (`minimum handoff` + `compact output`);
 - `developer` honors the `Strict TDD` block when it appears in a handoff.
+- verification has one authority: `agents/developer.md` documents the exact
+  `oak verify plan|verify|inspect` contract, the base, the three modes and their
+  precedence, the profiles, the evidence and lock, and the manual fallback; no
+  harness surface reintroduces a fixed coverage target, a timed cadence, an
+  unconditional full suite before review, or a second selector beside Norma or a
+  policy;
+- `agents/reviewer.md` consumes `diff_base`, `review_scope`, `verification` and
+  `runtime_verification` from the envelope and confirms the evidence tree and
+  base with `oak verify inspect`;
+- every closing command (`/init`, `/feature`, `/implement`, `/test`, `/loop`,
+  `/autonomous`) points at "Verification ordering" in
+  `docs/ai/harness/agents.md` and names the commit that precedes the run; the
+  `/autonomous` run summary stays under `.opencode/runs/`.
 - `/review-preflight` exists as the deterministic daily path and runs no AI.
 - `/review-orchestrated` exposes explicit `--agents` and experimental
   `--full-agents` modes without changing `/review`.

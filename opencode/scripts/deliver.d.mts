@@ -1,6 +1,12 @@
 export type DeliverErrorCode =
   | "not_completed"
   | "attestation_missing"
+  | "attestation_unbound"
+  | "attestation_stale"
+  | "unreviewed_changes"
+  | "verification_required"
+  | "verification_mismatch"
+  | "git_unavailable"
   | "default_branch"
   | "unsafe_branch"
   | "dirty_tree"

@@ -45,7 +45,8 @@ Command inference:
 2. Package-manager-prefixed: `pnpm test`, `npm test`, `yarn test`
 
 Selective command (`test_select` in the context file), recorded only from a
-high-confidence signal, otherwise `unknown`:
+high-confidence signal and used only in `manual` verification mode, otherwise
+`unknown`:
 - Vitest → `npx vitest related --run <paths>`
 - Jest → `npx jest --findRelatedTests <paths>`
 - Nx → `npx nx affected -t test --base=<base>`
@@ -66,6 +67,27 @@ Command: `pytest` or `python -m pytest`
 ### Java/Kotlin
 - `pom.xml` → `mvn test`
 - `build.gradle*` → `gradle test` or `./gradlew test`
+
+## Verification Configuration Detection
+
+Read the base commit, the same way `oak verify plan --root .` does, and record
+exactly one mode with the file that decided it. The working tree never decides:
+
+1. **Norma** - the base `.opencode/verification.json` is exactly
+   `{"version":1,"runner":"norma"}`, and the base carries
+   `scripts/harness/verify` with a `scripts/harness/VERSION` of 0.30.x. Its
+   runner is the only selector. A runner and a `VERSION` on disk are a
+   capability, not authorization: without the committed opt-in the mode is
+   `manual`.
+2. **Policy** - the base `.opencode/verification.json` is a native version 1 map
+   (`version`, `checks`, `full`, `use_cases`, `map`).
+3. **Manual** - no policy at the base, including the introduction of one.
+
+Do not create a policy, enable a parallel selector or write `.harness/` during
+detection, and do not run the project's verification. Keep `.harness/`,
+`.opencode/loops/` and `.opencode/runs/` ignored and untracked. Record the mode,
+the limitations and any blocker; the full contract is "Verification authority"
+in `agents/developer.md`.
 
 ## Convention Detection
 
@@ -110,7 +132,7 @@ Options:
 
 ### Output
 
-JSON with `stacks_detected`, `domains_detected`, `surfaces_detected`, each with `id`, `confidence`, and `evidence`.
+JSON with `stacks_detected`, `domains_detected`, `surfaces_detected`, each with `id`, `confidence`, and `evidence`, plus the `verification` block.
 
 ```json
 {
@@ -119,11 +141,27 @@ JSON with `stacks_detected`, `domains_detected`, `surfaces_detected`, each with 
   "stacks_detected": [{ "id": "node", "confidence": "high", "evidence": ["package.json"] }],
   "domains_detected": [{ "id": "orchestration", "confidence": "high", "evidence": ["agents/*.md"] }],
   "surfaces_detected": [{ "id": "harness", "confidence": "high", "evidence": ["AGENTS.md"] }],
+  "verification": {
+    "state": "detected",
+    "mode": "norma",
+    "blocked": false,
+    "authority": "base",
+    "trusted": true,
+    "reason": null
+  },
   "unknowns": [],
   "generated_by": "lead prefilter",
   "generated_at": "ISO-8601"
 }
 ```
+
+`verification` reports the base mode and whether its authority is the base
+commit. A policy or runner that only exists in the working tree is presence, not
+authority: a runner without the committed `{"version":1,"runner":"norma"}`
+opt-in reports `mode: "manual"` with `authority: "unverified"`. A repository
+whose base cannot be read reports `state: "unknown"` with a reason, never a
+guess. Reading the snapshot runs no command of the analysed project; it only
+reads Git plumbing for the base.
 
 ### Module API
 

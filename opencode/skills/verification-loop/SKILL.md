@@ -23,140 +23,58 @@ status: active
 
 # Verification Loop
 
-A comprehensive verification system that runs multi-phase quality gates before closing any non-trivial implementation.
+The checklist that surrounds the one verification authority: `oak verify`
+(`plan`, `verify`, `inspect`). The command decides what runs; this skill only
+makes sure nothing around it is skipped.
 
 ## When to Use
 
-- After completing a feature or significant code change
-- Before creating a PR
-- When you want to ensure quality gates pass
-- After refactoring
-- When the handoff requires explicit validation evidence
+- Before closing a non-trivial change and before its final review.
+- When a handoff asks for explicit validation evidence.
+- After refactoring or fixing a bug whose behavior must be proven, not asserted.
 
-## Verification Phases
+## The Loop
 
-### Phase 1: Build Verification
+1. **Read what the change requires.** `oak verify plan --root .`. Read `mode`,
+   `profile` (`checks`, `scoped`, `full`), `manual`, `blocked`, `full_reason`
+   and the change set. A `manual` plan is the full gate the repository
+   documents: `verify` refuses to invent the full command, and so do you.
+2. **Commit first.** The change and its versioned artifacts are committed before
+   the run (`oak-commit`, explicit paths, hooks intact), so the run verifies that
+   clean HEAD.
+3. **Run it.** For manual mode, run the documented full gate and report its
+   outcomes directly in step 5. For an automated, unblocked plan run `oak verify verify --root . --slug <slug>`. Do not skip selected commands: a `scoped` run is
+   complete for its selection, and only the plan can ask for `full`. A failure
+   stops the loop.
+4. **Revalidate before the review.** `oak verify inspect --root . --slug <slug>`.
+   It refuses when the tree, base, policy or runner moved since the run.
+5. **Report.** The developer's `Verification Envelope` carries the profile, the
+   evidence path, the tree, the base and `not_run`. The reviewer consumes that
+   envelope instead of re-running what it already covers.
 
-```bash
-# Check if project builds
-npm run build 2>&1 | tail -20
-# OR
-pnpm build 2>&1 | tail -20
-```
+Build, typecheck and lint run when the repository puts them in its `checks` or
+`full` command. When it defines none, that is a limitation to report, not a
+phase to invent.
 
-If build fails, STOP and fix before continuing.
+## What Is Never a Phase Here
 
-### Phase 2: Type Check
-
-```bash
-# TypeScript projects
-npx tsc --noEmit 2>&1 | head -30
-
-# Python projects
-pyright . 2>&1 | head -30
-```
-
-Report all type errors. Fix critical ones before continuing.
-
-### Phase 3: Lint Check
-
-```bash
-# JavaScript/TypeScript
-npm run lint 2>&1 | head -30
-
-# Python
-ruff check . 2>&1 | head -30
-```
-
-### Phase 4: Test Suite
-
-```bash
-# Run tests with coverage
-npm run test -- --coverage 2>&1 | tail -50
-
-# Check coverage threshold
-# Target: 80% minimum
-```
-
-Report:
-- Total tests: X
-- Passed: X
-- Failed: X
-- Coverage: X%
-
-### Phase 5: Security Scan
-
-```bash
-# Check for secrets
-grep -rn "sk-" --include="*.ts" --include="*.js" . 2>/dev/null | head -10
-grep -rn "api_key" --include="*.ts" --include="*.js" . 2>/dev/null | head -10
-
-# Check for console.log
-grep -rn "console.log" --include="*.ts" --include="*.tsx" src/ 2>/dev/null | head -10
-```
-
-### Phase 6: Diff Review
-
-```bash
-# Show what changed
-git diff --stat
-git diff HEAD~1 --name-only
-```
-
-Review each changed file for:
-- Unintended changes
-- Missing error handling
-- Potential edge cases
-
-## Output Format
-
-After running all phases, produce a verification report:
-
-```
-VERIFICATION REPORT
-==================
-
-Build:     [PASS/FAIL]
-Types:     [PASS/FAIL] (X errors)
-Lint:      [PASS/FAIL] (X warnings)
-Tests:     [PASS/FAIL] (X/Y passed, Z% coverage)
-Security:  [PASS/FAIL] (X issues)
-Diff:      [X files changed]
-
-Overall:   [READY/NOT READY] for PR
-
-Issues to Fix:
-1. ...
-2. ...
-```
-
-## Continuous Mode
-
-For long sessions, run verification every 15 minutes or after major changes:
-
-```markdown
-Set a mental checkpoint:
-- After completing each function
-- After finishing a component
-- Before moving to next task
-```
-
-## Integration with OpenCode Harness
-
-This skill complements the `Verification Envelope` in the developer contract:
-
-- **Verification Loop** runs the actual quality gates (build, type, lint, test, security, diff)
-- **Verification Envelope** documents the results for the next agent or reviewer
-- Use both: run the loop, then report in the envelope
+- A fixed coverage percentage: coverage is a repository decision, and a number
+  this skill picked is not a gate.
+- A timer: verification runs at the boundaries above, not on a cadence.
+- An unconditional full suite before every review: the plan already decides when
+  the full command runs (`full_reason`), and `scoped` is a real run.
+- A second selector beside Norma or a policy: `test_select` only helps name
+  tests in `manual` mode.
+- A reviewer re-running a suite the envelope already covers at quick or standard
+  depth (see "Proportional review by scope" in `agents/reviewer.md`).
 
 ## Verification
 
-After applying verification-loop:
+After the loop:
 
-- [ ] All 6 phases were executed in order
-- [ ] Build passes before proceeding to type check
-- [ ] Type errors are fixed before proceeding to lint
-- [ ] Test suite passes with coverage >= 80%
-- [ ] No secrets or sensitive data in changed files
-- [ ] Diff review covers all changed files
-- [ ] Verification report is produced with clear PASS/FAIL per phase
+- [ ] `oak verify plan` was read and its profile matched the change.
+- [ ] The change was committed before the run, and the tree was clean.
+- [ ] `oak verify verify` ran and its evidence is for that tree and base.
+- [ ] `oak verify inspect` passed before the review or delivery.
+- [ ] The envelope records profile, evidence, tree, base and `not_run`.
+- [ ] No secret, credential or environment value entered the evidence.

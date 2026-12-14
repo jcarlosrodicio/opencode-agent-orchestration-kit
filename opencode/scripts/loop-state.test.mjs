@@ -11,6 +11,7 @@ import {
   acquireLoop,
   attestReview,
   initLoopState,
+  inspectGitBinding,
   inspectLoopState,
   migrateLoopState,
   readLoopHistory,
@@ -695,6 +696,185 @@ test("an attestation for another contract does not complete the loop", () => {
     assert.throws(
       () => recordLoopAction({ root, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" }),
       (error) => error.code === "review_attestation_required",
+    );
+  });
+});
+
+function git(root, ...args) {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  return String(result.stdout ?? "").trim();
+}
+
+// A real repository with a real base origin, so the binding is proven against
+// git itself instead of a scripted string.
+function withGitRepo(callback) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-loop-git-"));
+  const root = path.join(base, "repo");
+  fs.mkdirSync(root);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.email", "test@example.test");
+    git(root, "config", "user.name", "Test");
+    fs.writeFileSync(path.join(root, "file.txt"), "initial\n");
+    git(root, "add", "file.txt");
+    git(root, "commit", "-q", "-m", "initial");
+    const origin = path.join(base, "origin.git");
+    git(base, "init", "-q", "--bare", "--initial-branch=main", origin);
+    git(root, "remote", "add", "origin", origin);
+    git(root, "push", "-q", "origin", "main");
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    git(root, "switch", "-q", "-c", "feat/example");
+    fs.writeFileSync(path.join(root, "file.txt"), "initial\nreviewed\n");
+    git(root, "commit", "-q", "-am", "reviewed change");
+    fs.mkdirSync(path.join(root, ".opencode/loops"), { recursive: true });
+    const contractPath = path.join(root, ".opencode/loops/example.md");
+    fs.writeFileSync(contractPath, "# Approved loop\n");
+    return callback({ root, contractPath, base });
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+
+test("binds the review attestation to the reviewed tree, base, slug and contract", () => {
+  withGitRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    const attestation = attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+
+    assert.equal(attestation.schema_version, 2);
+    assert.equal(attestation.slug, "example");
+    assert.equal(attestation.git.branch, "feat/example");
+    assert.equal(attestation.git.tree, git(root, "rev-parse", "HEAD^{tree}"));
+    assert.equal(attestation.git.base_branch, "main");
+    assert.equal(attestation.git.base_commit, git(root, "rev-parse", "origin/main"));
+
+    const completed = recordLoopAction({ root, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" });
+    assert.equal(completed.status, "completed");
+  });
+});
+
+test("a loop rooted in a subdirectory of a repository without policy still completes", () => {
+  withGitRepo(({ root }) => {
+    const packageRoot = path.join(root, "packages/app");
+    fs.mkdirSync(path.join(packageRoot, ".opencode/loops"), { recursive: true });
+    fs.writeFileSync(path.join(packageRoot, "index.js"), "export {};\n");
+    git(root, "add", "packages/app/index.js");
+    git(root, "commit", "-q", "-m", "add package");
+    const contractPath = path.join(packageRoot, ".opencode/loops/example.md");
+    fs.writeFileSync(contractPath, "# Approved loop\n");
+    initExample(packageRoot, contractPath);
+    acquireLoop({ root: packageRoot, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    attestReview({ root: packageRoot, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+
+    const completed = recordLoopAction({ root: packageRoot, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" });
+    assert.equal(completed.status, "completed");
+  });
+});
+
+test("refuses to attest unreviewed changes but ignores OAK's own state", () => {
+  withGitRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    fs.writeFileSync(path.join(root, "src.js"), "not reviewed\n");
+    assert.throws(
+      () => attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" }),
+      (error) => error instanceof LoopStateError && error.code === "unreviewed_changes",
+    );
+
+    fs.rmSync(path.join(root, "src.js"));
+    fs.appendFileSync(contractPath, "\nState update.\n");
+    const attestation = attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+    assert.equal(attestation.git.tree, git(root, "rev-parse", "HEAD^{tree}"));
+  });
+});
+
+test("completion refuses a tree that changed after the review", () => {
+  withGitRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+    fs.appendFileSync(path.join(root, "file.txt"), "unreviewed\n");
+    git(root, "commit", "-q", "-am", "after review");
+
+    assert.throws(
+      () => recordLoopAction({ root, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" }),
+      (error) => error instanceof LoopStateError && error.code === "review_attestation_required",
+    );
+  });
+});
+
+test("completion refuses a review base that moved after the review", () => {
+  withGitRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+    git(root, "update-ref", "refs/remotes/origin/main", git(root, "rev-parse", "HEAD"));
+
+    assert.throws(
+      () => recordLoopAction({ root, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" }),
+      (error) => error instanceof LoopStateError && error.code === "review_attestation_required",
+    );
+  });
+});
+
+test("a git project cannot complete on a legacy attestation without a tree", () => {
+  withGitRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+    const file = path.join(root, ".opencode/loops/example.review.json");
+    const { git: _git, ...legacy } = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ ...legacy, schema_version: 1 }));
+
+    assert.throws(
+      () => recordLoopAction({ root, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" }),
+      (error) => error instanceof LoopStateError && error.code === "review_attestation_required",
+    );
+  });
+});
+
+test("a project without git keeps local completion but records no delivery binding", () => {
+  withRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    const attestation = attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
+    assert.equal(attestation.git, null);
+    const completed = recordLoopAction({ root, slug: "example", sessionId: "session-1", actionId: "done-1", iteration: 1, completedStep: "reviewer_approved", blockingCause: null, status: "completed" });
+    assert.equal(completed.status, "completed");
+  });
+});
+
+test("the git binding ignores untracked runtime state but not tracked runtime state", () => {
+  withGitRepo(({ root }) => {
+    fs.mkdirSync(path.join(root, ".opencode/loops"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".opencode/loops/keep.json"), "{}\n");
+    git(root, "add", ".opencode/loops/keep.json");
+    git(root, "commit", "-q", "-m", "track runtime state");
+
+    fs.mkdirSync(path.join(root, ".opencode/runs"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".opencode/runs/notes.txt"), "not code\n");
+    assert.equal(inspectGitBinding({ root }).clean, true, "untracked runtime state is noise");
+
+    fs.writeFileSync(path.join(root, ".opencode/loops/keep.json"), "{\"changed\":true}\n");
+    assert.equal(inspectGitBinding({ root }).clean, false, "a tracked runtime change is real");
+  });
+});
+
+test("a diverged base is reported instead of silently binding another branch", () => {
+  withGitRepo(({ root, contractPath }) => {
+    initExample(root, contractPath);
+    acquireLoop({ root, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
+    const side = git(root, "commit-tree", "main^{tree}", "-p", "main", "-m", "unrelated base");
+    git(root, "update-ref", "refs/remotes/origin/main", side);
+
+    const snapshot = inspectGitBinding({ root });
+    assert.equal(snapshot.base_status, "diverged");
+    assert.equal(snapshot.base_branch, null);
+    assert.equal(snapshot.base_commit, null);
+    assert.throws(
+      () => attestReview({ root, slug: "example", reviewerSessionId: "child-9", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" }),
+      (error) => error instanceof LoopStateError && error.code === "base_diverged",
     );
   });
 });

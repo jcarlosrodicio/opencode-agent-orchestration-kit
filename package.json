@@ -1,6 +1,6 @@
 {
   "name": "opencode-agent-orchestration-kit",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": false,
   "description": "Open-source multi-agent orchestration harness for OpenCode with specialized agents, durable workflows, review gates, and reproducible software-engineering processes.",
   "keywords": [
@@ -43,12 +43,14 @@
     "!docker/open-design/data-lan/",
     "!docker/open-design/opencode-auth/",
     "docs/",
+    "!docs/harness/",
     "doctor.sh",
     "env.example",
     "install.sh",
     "opencode/",
     "rollback.sh",
     "scripts/",
+    "!scripts/harness/",
     "supply-chain.json",
     "uninstall.sh",
     "upgrade.sh"
@@ -71,7 +73,7 @@
     "oc-switch": "node scripts/oc-switch.mjs",
     "check:quick": "npm run contract-check",
     "check": "npm run contract-check && npm run unit-and-script-tests",
-    "check:release": "npm --prefix opencode ci --ignore-scripts && npm run check && npm run typecheck && npm run dependency-audit && npm run dependency-signature-audit && npm run installation-smoke && npm run package-smoke",
+    "check:release": "npm --prefix opencode ci --ignore-scripts && npm --prefix typecheck/v2 ci --ignore-scripts && npm run check && npm run typecheck && npm run typecheck:v2 && npm run dependency-audit && npm run dependency-signature-audit && npm run installation-smoke && npm run package-smoke",
     "lint": "npm run contract-check",
     "format": "echo 'No formatter configured. Markdown and shell are intentionally plain.'"
   }

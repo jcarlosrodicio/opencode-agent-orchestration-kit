@@ -7,12 +7,18 @@ import test from "node:test";
 
 import {
   DEFAULT_BUDGETS,
+  VERIFICATION_BRIEF_GUARANTEES,
   buildExecutionPlan,
+  buildVerificationBrief,
   cleanupWorkspace,
+  minimumReviewTier,
   parseArgs,
   prepareReviewWorkspace,
   recordReviewerResult,
+  riskDimensionsForFile,
+  riskDimensionsForPaths,
 } from "./review-orchestrated-prepare.mjs";
+import { verify } from "./adaptive-verification.mjs";
 
 function run(cwd, command, args) {
   return execFileSync(command, args, { cwd, encoding: "utf8" });
@@ -529,6 +535,336 @@ test("per-reviewer patch budget records omitted reviewer patches", () => {
     assert.equal(manifest.reviewer_patch_sets.review_tests.patches.length, 0);
     assert.equal(manifest.reviewer_patch_sets.review_tests.omitted_patches.length, 1);
     assert.equal(manifest.reviewer_patch_sets.review_tests.omitted_patches[0].reason, "max_patch_bytes_per_reviewer");
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+// ── Verification brief ──────────────────────────────────────────────────
+
+test("risk dimensions name gates, contracts, permissions, security, privacy, runtime, recovery and publication", () => {
+  const cases = [
+    ["scripts/harness/verify", "gates"],
+    [".github/workflows/check.yml", "gates"],
+    ["opencode/agents/developer.md", "contracts"],
+    ["docs/harness/mandatory-steps.md", "contracts"],
+    ["src/auth/session.mjs", "permissions"],
+    ["src/auth/session.mjs", "security"],
+    ["src/privacy/export.py", "privacy"],
+    ["opencode/runtime/v2/open-design.ts", "runtime"],
+    ["db/migrations/001_init.sql", "recovery"],
+    ["docs/releases/v1.4.0.md", "publication"],
+    ["package.json", "publication"],
+  ];
+  for (const [file, dimension] of cases) {
+    assert.ok(
+      riskDimensionsForFile(file).includes(dimension),
+      `${file} should reach ${dimension}: got ${riskDimensionsForFile(file).join(", ")}`,
+    );
+  }
+
+  const dimensions = riskDimensionsForPaths(["README.md", "src/app.js"]);
+  assert.deepEqual(Object.keys(dimensions).sort(), [
+    "contracts",
+    "gates",
+    "permissions",
+    "privacy",
+    "publication",
+    "recovery",
+    "runtime",
+    "security",
+  ]);
+  for (const id of Object.keys(dimensions)) {
+    assert.deepEqual(dimensions[id], [], `${id} should stay empty for a plain change`);
+  }
+});
+
+test("minimum review tier is a floor: quick for prose, standard for code, deep for a checked dimension", () => {
+  const files = (paths) => paths.map((file) => ({
+    path: file,
+    added: 1,
+    deleted: 0,
+    patch_filtered: false,
+  }));
+  const tierOf = (paths) => minimumReviewTier({
+    changedFiles: files(paths),
+    dimensions: riskDimensionsForPaths(paths),
+  });
+
+  assert.equal(tierOf(["README.md"]).tier, "quick");
+  assert.equal(tierOf(["src/app.js"]).tier, "standard");
+  assert.equal(tierOf(["docs/threat-model.md"]).tier, "deep");
+  assert.equal(tierOf(["src/app.js", "docs/harness/mandatory-steps.md"]).tier, "deep");
+  assert.equal(tierOf([]).tier, "none");
+  assert.equal(minimumReviewTier({
+    changedFiles: files(["src/app.js"]),
+    dimensions: riskDimensionsForPaths(["src/app.js"]),
+    escaped: ["a-mechanical-signal-of-the-project"],
+  }).tier, "deep");
+});
+
+test("a runtime surface never drops below standard, even when its patches are filtered", () => {
+  const changedFiles = [
+    { path: "src/server/bundle.chunk.js", added: 40, deleted: 10, patch_filtered: true },
+    { path: "docs/guide.md", added: 2, deleted: 0, patch_filtered: false },
+  ];
+  const floor = minimumReviewTier({
+    changedFiles,
+    dimensions: riskDimensionsForPaths(changedFiles.map((file) => file.path)),
+  });
+  assert.equal(floor.tier, "standard");
+  assert.deepEqual(floor.reasons, ["runtime:src/server/bundle.chunk.js"]);
+
+  // Deep dimensions keep their own floor: a filtered gates path is still deep.
+  const gates = minimumReviewTier({
+    changedFiles: [{ path: "scripts/harness/verify", added: 1, deleted: 0, patch_filtered: true }],
+    dimensions: riskDimensionsForPaths(["scripts/harness/verify"]),
+  });
+  assert.equal(gates.tier, "deep");
+});
+
+test("the verification brief carries counts and enums, never command content", () => {
+  const plan = {
+    state: "detected",
+    mode: "policy",
+    profile: "scoped",
+    blocked: false,
+    block_reason: null,
+    full_reason: null,
+    base: "a".repeat(40),
+    base_ref: "origin/main",
+    use_cases: ["unit"],
+    limitations: [],
+    required_count: 2,
+    checks_count: 1,
+    commands_count: 1,
+    runner: null,
+    reason: null,
+    // A plan is free to hold the argv; the brief must not copy it.
+    commands: [["SECRET_CANARY_IGNORE_THIS"]],
+    checks: [["SECRET_CANARY_IGNORE_THIS"]],
+  };
+  const evidence = {
+    slug: "task",
+    state: "valid",
+    reason: null,
+    path: ".opencode/loops/task.verification.json",
+    tree: "b".repeat(40),
+    base: "a".repeat(40),
+    profile: "scoped",
+    result: "passed",
+    required_count: 2,
+    executed_count: 2,
+    commands: [["SECRET_CANARY_IGNORE_THIS"]],
+  };
+  const brief = buildVerificationBrief({
+    options: parseArgs(["--dry-run"]),
+    plan,
+    evidence,
+    classification: "lite",
+    changedFiles: [{ path: "src/app.js", added: 3, deleted: 1, risk_flags: [], patch_filtered: false }],
+    riskFlags: [],
+    filteredFiles: [],
+    untrackedFiles: [],
+    changedLines: 4,
+  });
+
+  assert.equal(brief.stage, "preflight");
+  assert.equal(brief.minimum_tier, "standard");
+  assert.equal(brief.verification.progress.state, "complete");
+  assert.equal(brief.verification.progress.pending_count, 0);
+  assert.deepEqual(brief.verification.use_cases, ["unit"]);
+  assert.deepEqual(brief.guarantees, [...VERIFICATION_BRIEF_GUARANTEES]);
+  assert.doesNotMatch(JSON.stringify(brief), /SECRET_CANARY_IGNORE_THIS/);
+  assert.doesNotMatch(JSON.stringify(brief), /"commands"/);
+  assert.match(JSON.stringify(brief), /"required_count":2/);
+});
+
+test("evidence that proves fewer checks than required stays open", () => {
+  const plan = {
+    state: "detected",
+    mode: "policy",
+    profile: "scoped",
+    blocked: false,
+    block_reason: null,
+    full_reason: null,
+    base: "a".repeat(40),
+    base_ref: "origin/main",
+    use_cases: ["unit"],
+    limitations: [],
+    required_count: 3,
+    checks_count: 0,
+    commands_count: 3,
+    runner: null,
+    reason: null,
+  };
+  const brief = buildVerificationBrief({
+    options: parseArgs([]),
+    plan,
+    evidence: {
+      slug: "task",
+      state: "valid",
+      reason: null,
+      path: ".opencode/loops/task.verification.json",
+      tree: "b".repeat(40),
+      base: "a".repeat(40),
+      profile: "scoped",
+      result: "passed",
+      required_count: 3,
+      executed_count: 1,
+    },
+    classification: "lite",
+    changedFiles: [{ path: "src/app.js", added: 1, deleted: 0, risk_flags: [], patch_filtered: false }],
+    riskFlags: [],
+    filteredFiles: [],
+    untrackedFiles: [],
+    changedLines: 1,
+  });
+  assert.equal(brief.verification.progress.state, "open");
+  assert.equal(brief.verification.progress.source, "evidence");
+  assert.equal(brief.verification.progress.executed_count, 1);
+  assert.equal(brief.verification.progress.pending_count, 2);
+});
+
+test("manual verification never counts as a pass in the brief", () => {
+  const manualPlan = {
+    state: "detected",
+    mode: "manual",
+    profile: "full",
+    blocked: false,
+    block_reason: null,
+    full_reason: "no_policy",
+    base: null,
+    base_ref: null,
+    use_cases: [],
+    limitations: ["no_policy"],
+    required_count: 0,
+    checks_count: 0,
+    commands_count: 0,
+    runner: null,
+    reason: null,
+  };
+  const brief = buildVerificationBrief({
+    options: parseArgs([]),
+    plan: manualPlan,
+    evidence: { slug: null, state: "not_checked", reason: "no_slug", path: null, tree: null, base: null, profile: null, result: null, required_count: null, executed_count: null },
+    classification: "lite",
+    changedFiles: [{ path: "src/app.js", added: 1, deleted: 0, risk_flags: [], patch_filtered: false }],
+    riskFlags: [],
+    filteredFiles: [],
+    untrackedFiles: [],
+    changedLines: 1,
+  });
+  assert.equal(brief.verification.progress.state, "manual");
+  assert.equal(brief.verification.progress.reason, "verification_manual_full");
+  assert.equal(brief.verification.progress.pending_count, null);
+  assert.equal(brief.verification.evidence.state, "not_checked");
+  assert.match(brief.guarantees.join(" "), /manual mode never counts as a pass/);
+});
+
+test("an unreadable verification plan stays unknown instead of becoming manual", () => {
+  const unknownPlan = {
+    state: "unknown",
+    mode: null,
+    profile: null,
+    blocked: false,
+    block_reason: null,
+    full_reason: null,
+    base: null,
+    base_ref: null,
+    use_cases: [],
+    limitations: [],
+    required_count: null,
+    checks_count: null,
+    commands_count: null,
+    runner: null,
+    reason: "git_unavailable",
+  };
+  const brief = buildVerificationBrief({
+    options: parseArgs([]),
+    plan: unknownPlan,
+    evidence: { slug: "task", state: "unknown", reason: "unsafe_path", path: null, tree: null, base: null, profile: null, result: null, required_count: null, executed_count: null },
+    classification: "full",
+    changedFiles: [{ path: "src/app.js", added: 1, deleted: 0, risk_flags: [], patch_filtered: false }],
+    riskFlags: [],
+    filteredFiles: [],
+    untrackedFiles: [],
+    changedLines: 1,
+  });
+  assert.equal(brief.verification.state, "unknown");
+  assert.equal(brief.verification.mode, null);
+  assert.equal(brief.verification.reason, "git_unavailable");
+  assert.equal(brief.verification.progress.state, "unknown");
+  assert.equal(brief.diff_base.base_reason, "git_unavailable");
+});
+
+test("parseArgs validates the verification slug and the brief reaches the manifest", () => {
+  assert.throws(() => parseArgs(["--slug"]), /--slug requires a value/);
+  assert.throws(() => parseArgs(["--slug", "../escape"]), /--slug must match/);
+  assert.equal(parseArgs(["--slug", "task-1"]).slug, "task-1");
+
+  const cwd = makeRepo();
+  try {
+    writeFile(cwd, "src/app.js", "export const value = 1\n");
+    run(cwd, "git", ["add", "src/app.js"]);
+    run(cwd, "git", ["commit", "-m", "add app"]);
+    writeFile(cwd, "src/app.js", "export const value = 2\n");
+
+    const manifest = prepare(cwd);
+    assert.equal(manifest.verification_brief.schema, "oak.review.verification-brief/1");
+    assert.equal(manifest.verification_brief.minimum_tier, "standard");
+    assert.equal(manifest.verification_brief.verification.evidence.state, "not_checked");
+    assert.equal(manifest.verification_brief.diff_base.review.ref, "HEAD");
+    assert.ok(manifest.verification_brief.diff_base.verification.commit);
+    const brief = fs.readFileSync(path.join(manifest.workspace, "verification-brief.md"), "utf8");
+    assert.match(brief, /^# Verification Brief/);
+    assert.match(brief, /minimum review tier: `standard` \(floor\)/);
+    assert.match(brief, /Non-negotiable guarantees/);
+    assert.match(
+      fs.readFileSync(path.join(manifest.workspace, "shared-review-context.md"), "utf8"),
+      /## Verification Brief/,
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("evidence states stay apart: absent, valid and stale are different instructions", () => {
+  const cwd = makeRepo();
+  try {
+    writeFile(cwd, ".opencode/verification.json", `${JSON.stringify({
+      version: 1,
+      checks: [["true"]],
+      full: [["true"]],
+      use_cases: { unit: { commands: [["true"]] } },
+      map: [{ prefix: "src", use_cases: ["unit"] }],
+    })}\n`);
+    run(cwd, "git", ["add", "."]);
+    run(cwd, "git", ["commit", "-m", "add verification policy"]);
+    writeFile(cwd, "src/app.js", "export const value = 1\n");
+
+    const absent = prepare(cwd, { slug: "task" });
+    assert.equal(absent.verification_brief.verification.mode, "policy");
+    assert.equal(absent.verification_brief.verification.profile, "scoped");
+    assert.deepEqual(absent.verification_brief.verification.use_cases, ["unit"]);
+    assert.equal(absent.verification_brief.verification.evidence.state, "absent");
+    assert.equal(absent.verification_brief.verification.evidence.reason, "verification_missing");
+    assert.equal(absent.verification_brief.verification.progress.state, "open");
+    assert.ok(absent.verification_brief.verification.progress.pending_count >= 1);
+    assert.equal(absent.verification_brief.verification.progress.executed_count, null);
+
+    assert.equal(verify({ root: cwd, slug: "task" }).result, "passed");
+    const valid = prepare(cwd, { slug: "task" });
+    assert.equal(valid.verification_brief.verification.evidence.state, "valid");
+    assert.equal(valid.verification_brief.verification.evidence.path, ".opencode/loops/task.verification.json");
+    assert.equal(valid.verification_brief.verification.progress.state, "complete");
+    assert.equal(valid.verification_brief.verification.progress.pending_count, 0);
+
+    writeFile(cwd, "src/app.js", "export const value = 2\n");
+    const stale = prepare(cwd, { slug: "task" });
+    assert.equal(stale.verification_brief.verification.evidence.state, "stale");
+    assert.equal(stale.verification_brief.verification.evidence.reason, "verification_stale");
+    assert.equal(stale.verification_brief.verification.progress.state, "open");
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

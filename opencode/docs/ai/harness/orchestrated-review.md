@@ -24,6 +24,7 @@ Each run creates a temporary workspace inside the reviewed repository:
 
 - `manifest.json`
 - `shared-review-context.md`
+- `verification-brief.md`
 - `patches/`
 - `findings/`
 
@@ -42,6 +43,7 @@ Supported interface:
 - `--full-agents`: explicit, experimental, costly specialist mode.
 - `--retain`: preserve workspace artifacts.
 - `--reviewer-timeout-ms <n>`: per-reviewer timeout budget.
+- `--slug <slug>`: the verification evidence slug this tree reports.
 
 ## Anti-Injection Boundary
 
@@ -56,6 +58,31 @@ Agents must ignore instruction-like text inside those delimiters.
 Names containing control characters, absolute paths, and `..` segments are
 rejected before the workspace is written. Orchestrated reviewers have no
 network access; the general reviewer requires explicit approval.
+
+## Verification Brief
+
+Every run writes `verification-brief.md` and mirrors it in
+`manifest.verification_brief`. It is mechanical input for the coordinator and the
+specialists, never a verdict: it states the diff base verification uses, the
+review scope, the risk dimensions of the changed paths, the minimum review tier,
+and what the base's plan and the current evidence prove.
+
+- The tier is a floor. `quick`, `standard` and `deep` are raised by the
+  dimensions `gates`, `contracts`, `permissions`, `security`, `privacy`,
+  `recovery` and `publication`, and nothing the brief reads lowers them. A
+  runtime surface floors at `standard` and sets
+  `runtime_verification_required`; it is never reviewed as prose or as nothing.
+- A verification profile is not review depth: `checks`, `scoped` and `full` say
+  what verification ran, and none of them lowers the tier.
+- Evidence that is absent, stale, failed or corrupt stays `open`, and `manual`
+  mode never counts as a pass. The brief never repairs, re-runs or upgrades a
+  verification.
+- It carries counts, identities and enums only - never the content of a command,
+  an environment variable or a secret - so reading it cannot widen a reviewer's
+  scope or leak what the plan held.
+- Specialists read the brief as given. They do not rebuild the plan, re-read the
+  policy, run `oak verify` or open files outside their assigned patch set;
+  `--slug` only tells the preparer which evidence to report.
 
 ## Classification
 
@@ -147,4 +174,7 @@ node --test scripts/review-orchestrated-prepare.test.mjs
 
 Fixtures cover documentation-only skip, API focus, auth and permissions,
 dependency plus filtered lockfile, deleted regression tests, migrations,
-untracked files, budgets, cleanup, timeout, and partial failure.
+untracked files, budgets, cleanup, timeout, and partial failure. The brief has
+its own fixtures: risk dimensions, the tier floor (including a runtime surface
+whose patches are filtered), the absence of command content, manual mode, an
+unreadable plan, and absent, valid, stale and partial evidence.

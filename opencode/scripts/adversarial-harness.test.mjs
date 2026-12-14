@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -88,6 +88,23 @@ function initializeLoop(rootDir) {
 }
 
 function completedDeliveryLoop(rootDir) {
+  git(rootDir, ["init", "-q", "-b", "main"]);
+  git(rootDir, ["config", "user.email", "adversarial@example.invalid"]);
+  git(rootDir, ["config", "user.name", "Adversarial Harness"]);
+  fs.writeFileSync(path.join(rootDir, ".gitignore"), "pr-body.md\n");
+  fs.writeFileSync(path.join(rootDir, "app.txt"), "initial\n");
+  git(rootDir, ["add", ".gitignore", "app.txt"]);
+  git(rootDir, ["commit", "-q", "-m", "initial"]);
+  fs.mkdirSync(path.join(rootDir, ".opencode/runs"), { recursive: true });
+  const origin = path.join(rootDir, ".opencode/runs/origin.git");
+  git(rootDir, ["init", "-q", "--bare", "--initial-branch=main", origin]);
+  git(rootDir, ["remote", "add", "origin", origin]);
+  git(rootDir, ["push", "-q", "origin", "main"]);
+  git(rootDir, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+  git(rootDir, ["switch", "-q", "-c", "feat/x"]);
+  fs.appendFileSync(path.join(rootDir, "app.txt"), "reviewed\n");
+  git(rootDir, ["commit", "-q", "-am", "reviewed"]);
+
   const contractPath = initializeLoop(rootDir);
   acquireLoop({ root: rootDir, slug: "example", contractPath, sessionId: "session-1", actionId: "resume-1" });
   attestReview({ root: rootDir, slug: "example", reviewerSessionId: "child-1", reviewerAgent: "reviewer", reviewerVerdict: "APPROVE" });
@@ -97,11 +114,19 @@ function completedDeliveryLoop(rootDir) {
 
 function assertDeliveryRefused(rootDir, code, replies = {}) {
   const calls = [];
-  const scripted = { "git rev-parse": "feat/x", "git symbolic-ref": "origin/main", "git status": "", "git rev-list": "1", ...replies };
   const runner = (command, args) => {
     calls.push([command, ...args]);
-    const reply = scripted[`${command} ${args[0]}`];
-    return reply === undefined ? { status: 1, stdout: "" } : { status: 0, stdout: `${reply}\n` };
+    if (command === "git") {
+      const full = `git ${args.join(" ")}`;
+      const short = `git ${args[0]}`;
+      if (Object.hasOwn(replies, full)) return { status: 0, stdout: `${replies[full]}\n` };
+      if (Object.hasOwn(replies, short)) return { status: 0, stdout: `${replies[short]}\n` };
+      if (args[0] === "push") return { status: 0, stdout: "" };
+      return spawnSync("git", args, { cwd: rootDir, encoding: "utf8" });
+    }
+    if (command === "gh" && args[1] === "list") return { status: 1, stdout: "" };
+    if (command === "gh" && args[1] === "create") return { status: 0, stdout: "https://example.test/pr/1\n" };
+    return { status: 1, stdout: "" };
   };
   assert.throws(
     () => deliver({ root: rootDir, slug: "example", title: "Add x", bodyFile: "pr-body.md", runner }),
@@ -299,7 +324,7 @@ const handlers = {
   "deliver-default-branch-refused"() {
     withTempDir("opencode-adversarial-deliver-", (rootDir) => {
       completedDeliveryLoop(rootDir);
-      assertDeliveryRefused(rootDir, "default_branch", { "git rev-parse": "main" });
+      assertDeliveryRefused(rootDir, "default_branch", { "git rev-parse --abbrev-ref HEAD": "main" });
     });
   },
 

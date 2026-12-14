@@ -75,7 +75,7 @@ const ROOT_PACKAGE = {
     "dependency-signature-audit": "npm --prefix opencode audit signatures",
     "installation-smoke": "bash scripts/install-smoke.sh",
     "package-smoke": "bash scripts/package-smoke.sh",
-    "check:release": "npm --prefix opencode ci --ignore-scripts && npm run check && npm run typecheck && npm run dependency-audit && npm run dependency-signature-audit && npm run installation-smoke && npm run package-smoke",
+    "check:release": "npm --prefix opencode ci --ignore-scripts && npm --prefix typecheck/v2 ci --ignore-scripts && npm run check && npm run typecheck && npm run typecheck:v2 && npm run dependency-audit && npm run dependency-signature-audit && npm run installation-smoke && npm run package-smoke",
   },
 };
 

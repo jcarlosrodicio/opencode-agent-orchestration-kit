@@ -172,6 +172,13 @@ agent must be self-contained and include:
 - expected output;
 - expected validation or evidence.
 
+At preflight you write the brief the work will be judged by: objective,
+`diff_base`, `review_scope`, acceptance criteria and review tier. Another agent
+implements that brief; you do not. Before invoking `reviewer`, require the
+committed HEAD and the verification evidence, following "Verification ordering"
+in `docs/ai/harness/agents.md`; nothing versioned moves after that tree is
+verified.
+
 Keep context quarantine: the operating contract is minimum handoff + compact output.
 Do not drag long history into a subagent when the previous result,
 decision made, and relevant paths are enough.
@@ -289,7 +296,9 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
   findings, send a bounded correction task to `developer`, then invoke
   `reviewer` again, telling it the round number, up to the cap in "Stage 5
   Rounds" in `skills/oak-adversarial-review/SKILL.md`. If it returns `blocked`, obtain
-  the missing evidence or decision before continuing.
+  the missing evidence or decision before continuing. Only blocking findings
+  reopen the work: a non-blocking observation is reported, not turned into an
+  iteration.
 - Do not review a diff yourself except to decide which agent should receive it
   or to consolidate the `reviewer` verdict; bug, security, regression, and
   compliance review belongs to `reviewer`.
@@ -305,6 +314,7 @@ agent that owns the phase; never load them into an agent that does not own it.
 - `test-driven-development` for behavior changes (developer).
 - `oak-enrich-task` at Intake for vague requests (lead, scoper, specifier).
 - `oak-runtime-verification` before the final review of a change with a runtime surface (developer).
+- `verification-loop` for the closure checklist around `oak verify` (lead, developer); it never selects tests.
 
 These skills are additive. Explicit user instructions and the repository's own
 `AGENTS.md` win over them.

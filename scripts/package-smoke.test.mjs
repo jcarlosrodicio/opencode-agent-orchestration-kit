@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
+  isDevelopmentHarnessPath,
   parseChecksumFile,
   smokeTarball,
   validateArchiveEntries,
@@ -18,7 +19,7 @@ import {
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const HASH = "a".repeat(64);
-const BASENAME = "opencode-agent-orchestration-kit-1.4.0.tgz";
+const BASENAME = "opencode-agent-orchestration-kit-1.5.0.tgz";
 const REQUIRED = [
   "package/package.json",
   "package/supply-chain.json",
@@ -206,6 +207,46 @@ for (const ignoredMetadata of [
   });
 }
 
+// The repository vendors Norma's development harness at the root. It governs
+// contributors, never the published payload, so a tarball that contains it is
+// a leak even though npm would happily pack it from `docs/` and `scripts/`.
+for (const developmentHarness of [
+  "package/AGENTS.md",
+  "package/CLAUDE.md",
+  "package/REVIEW.md",
+  "package/docs/harness/mandatory-steps.md",
+  "package/docs/harness/architecture-rules.md",
+  "package/scripts/harness/verify",
+  "package/scripts/harness/config.sh",
+  "package/.agents/skills/run-task/SKILL.md",
+  "package/.claude/skills/run-task",
+  "package/.githooks/pre-commit",
+  "package/.harness/run.json",
+  "package/openspec/config.yaml",
+]) {
+  test(`validatePackedFileSet rejects development harness state ${developmentHarness}`, () => {
+    assert.throws(
+      () => validatePackedFileSet([...REQUIRED, developmentHarness]),
+      /forbidden/i,
+    );
+    assert.equal(
+      isDevelopmentHarnessPath(developmentHarness.slice("package/".length)),
+      true,
+    );
+  });
+}
+
+test("development harness exclusion leaves the kit's own AGENTS.md packed", () => {
+  assert.doesNotThrow(() => validatePackedFileSet([...REQUIRED, "package/opencode/AGENTS.md"]));
+  for (const payload of [
+    "opencode/AGENTS.md",
+    "opencode/docs/ai/harness/agents.md",
+    "scripts/check-harness.mjs",
+  ]) {
+    assert.equal(isDevelopmentHarnessPath(payload), false, payload);
+  }
+});
+
 // npm packs whatever `files` matches on disk, including git-ignored local state:
 // v1.0.44 shipped docker/open-design's runtime databases that way. The name
 // denylist above cannot anticipate the next one; git's tracked set can.
@@ -228,7 +269,7 @@ test("smokeTarball checks the tracked set before extraction", async () => {
   await assert.rejects(
     smokeTarball({
       repositoryRoot: ROOT,
-      tarball: "/public/opencode-agent-orchestration-kit-1.4.0.tgz",
+      tarball: "/public/opencode-agent-orchestration-kit-1.5.0.tgz",
       captureTarball(_source, destination) {
         fs.writeFileSync(destination, "fixture");
         return { size: 1 };
@@ -253,7 +294,7 @@ test("smokeTarball validates both archive listings before extraction", async () 
   await assert.rejects(
     smokeTarball({
       repositoryRoot: ROOT,
-      tarball: "/public/opencode-agent-orchestration-kit-1.4.0.tgz",
+      tarball: "/public/opencode-agent-orchestration-kit-1.5.0.tgz",
       captureTarball(_source, destination) {
         fs.writeFileSync(destination, "fixture");
         return { size: 1 };
@@ -281,6 +322,15 @@ test("the wrapper smokes a packed tarball and verifies checksum before extractio
     assert.equal(packed.status, 0, packed.stderr);
     const entries = JSON.parse(packed.stdout);
     assert.equal(entries.length, 1);
+    const paths = entries[0].files.map((file) => file.path);
+    const leaked = paths.filter((relative) => isDevelopmentHarnessPath(relative));
+    assert.deepEqual(leaked, []);
+    // The kit payload keeps its own AGENTS.md and harness docs.
+    assert.ok(paths.includes("opencode/AGENTS.md"));
+    assert.ok(paths.includes("opencode/docs/ai/harness/orchestration-contracts.json"));
+    // Control: without the `files` exclusions the same tree does contain the
+    // development harness, so the assertion above is not vacuous.
+    assert.ok(fs.existsSync(path.join(ROOT, "docs", "harness", "mandatory-steps.md")));
     const tarball = path.join(temp, entries[0].filename);
 
     const direct = spawnSync("bash", ["scripts/package-smoke.sh", tarball], {

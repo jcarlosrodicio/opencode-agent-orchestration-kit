@@ -148,9 +148,10 @@ export function checkVersionContract(options = {}) {
 
   const releaseNote = `docs/releases/v${version}.md`;
   const note = readRegularFile(path.join(repositoryRoot, releaseNote), "current release note", fsOps);
-  const firstLine = note.split(/\r?\n/, 1)[0];
-  const expectedHeading = `# v${version} - Safe lifecycle and canonical release identity`;
-  if (firstLine !== expectedHeading) throw invalid("current release note heading is invalid");
+  const firstLine = note.split(/\r?\n/, 1)[0] ?? "";
+  const headingPrefix = `# v${version} - `;
+  const title = firstLine.startsWith(headingPrefix) ? firstLine.slice(headingPrefix.length) : "";
+  if (title.trim().length === 0) throw invalid("current release note heading is invalid");
   const noteLines = new Set(note.split(/\r?\n/));
   for (const heading of [
     "## Highlights",
