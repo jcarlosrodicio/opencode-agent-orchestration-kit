@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const SESSION_TIMEOUT_MS = 180_000;
+// OpenCode 1 may first install its own plugin package, which took up to 4 minutes.
+const SESSION_TIMEOUT_MS = 360_000;
 const SECRET = "OAK_SYNTHETIC_VALUE_5d1e";
 const PLAIN = "OAK_PLAIN_VALUE_7c2a";
 

@@ -75,6 +75,10 @@ pointer itself.
 
 ## Not covered
 
+- With a custom configuration directory, the first session on OpenCode 1.18.4
+  takes one to four minutes once, while OpenCode installs its plugin package. It
+  took over 90 seconds with 1.5.0 as well. The smoke's 180 s limit failed on it
+  in two of five runs; with 360 s it passed four of four.
 - The `deny` recipe was not measured on 1.18.4 with a custom directory.
 - Customised kit files still block `oak upgrade`; the release note has the
   manual procedure.
