@@ -47,6 +47,25 @@ Two rounds in fresh sessions on a different model. No blocking finding.
   `opencode.json`. 1.5.0 shipped that value, so the check is how a preserved
   configuration learns about it; an absent rule is accepted.
 
+- Round 3, limited to the fixes after round 2 and to the `semver` update: no
+  blocking or should-fix finding. One nit corrected the release note. The other
+  is left for 1.6.0: `oak check` does not understand an inline permission map or
+  one with another indentation, and accepts it. No shipped agent uses either.
+
+`run-summary.md` was closed before round 3 and records the first two.
+
+## Dependency update
+
+GHSA-rfgr-cjwv-66j6, published on 2026-12-15, covers `semver` 6.3.1 and makes
+the release audit fail. Only that entry of `opencode/package-lock.json` changes,
+to 6.3.2, inside the `^6.3.1` range its parents declare. `npm audit` reports no
+vulnerability afterwards.
+
+## Accepted cost
+
+The owner accepted the growth of the first request, including 1,258 bytes for
+`lead` against an initial target of 1 KB.
+
 ## Removed check
 
 `check-harness` no longer requires the "Declarative routing" text in
