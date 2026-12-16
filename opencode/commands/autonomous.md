@@ -9,7 +9,7 @@ max_iterations_per_invocation: 6
 planned_iteration_budget: task_specific_1_to_6
 hard_safety_ceiling: 6
 completion_authority: reviewer_only
-canonical_review_policy: code-review-and-quality/references/review-policy.md
+canonical_review_policy: code-review-and-quality
 final_review_authority: reviewer
 validation_gate: deterministic_per_iteration
 canonical_state_path: .opencode/loops/<slug>.json
@@ -67,7 +67,7 @@ oak state resume --root . --slug <slug> --contract .opencode/loops/<slug>.md --s
 oak run event --root . --type runtime_verification surface=<none|command|endpoint|store|screen> verdict=<verdict> evidence_count=<n>
 oak state record --root . --slug <slug> --session-id <RUN> --action-id iteration-<n> --iteration <n> --completed-step <step> --blocking-cause null
 # after each review: the `oak run event --root . --type review ...` line the
-# reviewer's report ends with ("Run event" in `skills/oak-adversarial-review/SKILL.md`), verbatim
+# reviewer's report ends with ("Run event" in `oak-adversarial-review`), verbatim
 # after the final reviewer approval:
 oak state attest-review --root . --slug <slug> --reviewer-session-id <reviewer child session id> --reviewer-agent reviewer --reviewer-verdict APPROVE
 oak state record --root . --slug <slug> --session-id <RUN> --action-id completed --iteration <n> --completed-step reviewer_approved --blocking-cause null --status completed
@@ -144,8 +144,8 @@ For at most the planned iteration budget, `developer` makes one focused change,
 updates the documentation the change made stale (`oak-update-docs`), runs
 `oak-runtime-verification` when the change has a runtime surface, commits the
 code and every versioned artifact, and then runs the verification on that clean
-HEAD ("Verification ordering" in `docs/ai/harness/agents.md`): `oak verify plan`
-and the gate selected by Verification authority in `agents/developer.md`
+HEAD ("Verification ordering" in `oak-contracts`): `oak verify plan`
+and the gate its own "Verification authority" selects
 (manual FULL when unconfigured). Inspect available evidence before review. Nothing
 versioned may move after that run.
 `lead` invokes `reviewer` only as a
@@ -202,7 +202,7 @@ This list is closed. Stop only when:
 5. the harness itself blocks;
 6. two attempts at the same failure both failed; attach the output. A review
    whose last allowed round ("Stage 5 Rounds" in
-   `skills/oak-adversarial-review/SKILL.md`) still blocks lands here too: the fixes
+   `oak-adversarial-review`) still blocks lands here too: the fixes
    are not converging, so attach the review report with every round;
 7. the task looks wrong or already done.
 

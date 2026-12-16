@@ -2,7 +2,11 @@
 description: Lightweight orchestrator for research -> scoped specification. No design, implementation, or review.
 mode: primary
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow

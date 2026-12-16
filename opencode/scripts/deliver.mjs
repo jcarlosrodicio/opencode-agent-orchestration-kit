@@ -4,7 +4,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
   assertDeliveryAttestationCurrent,
   inspectDeliveryAttestation,
@@ -12,6 +11,7 @@ import {
 } from "./loop-state.mjs";
 import { isIgnorableRuntimeStatus, porcelainStates } from "./adaptive-verification.mjs";
 import { appendRunEvent } from "./task-run.mjs";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 const PRIVATE_PATHS = [
   /(?:^|[\s("'`/:<[|=])\/(?:Users|home|root)\/[^\s)"'`]+/,
@@ -214,7 +214,7 @@ export function main(argv = process.argv.slice(2)) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isEntrypoint(import.meta.url)) {
   try {
     main();
   } catch (error) {

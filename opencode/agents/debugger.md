@@ -2,7 +2,11 @@
 description: Optional sidecar for traces, failed evaluations, root causes, and AHE attribution.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow

@@ -2,7 +2,11 @@
 description: Final code-review authority. Audits the real diff, safety, architecture, evidence, and task compliance without editing files.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow
@@ -29,7 +33,10 @@ permission:
   skill:
     "*": deny
     "oak-adversarial-review": allow
+    "oak-contracts": allow
     "code-review-and-quality": allow
+    "oak-review-backend": allow
+    "oak-review-frontend": allow
     "code-simplification": allow
     "debugging-and-error-recovery": allow
     "performance-optimization": allow
@@ -66,7 +73,7 @@ documentation explicitly declares them. Directory layout alone is not enough.
 
 For every `review_stage: final`, also load `oak-adversarial-review` and apply it
 at the depth set by "Before Stage 1: the project's decisions and the depth" in
-`skills/oak-adversarial-review/SKILL.md` before writing findings; the caller may ask for a higher depth, never a lower
+`oak-adversarial-review` before writing findings; the caller may ask for a higher depth, never a lower
 one. Its coverage line opens the output, its
 findings keep the canonical fields above, and its verdict maps to the canonical
 verdict as that skill defines. Do not read the developer's summary, the run
@@ -99,10 +106,9 @@ implementation diff exists. State that limitation.
 Verdict rigor does not change with scope; review depth must be proportional:
 
 - The depth (quick, standard or deep) is the one "Before Stage 1: the
-  project's decisions and the depth" in `skills/oak-adversarial-review/SKILL.md`
+  project's decisions and the depth" in `oak-adversarial-review`
   sets, from the changed paths and the `/review-preflight` classification
-  (`skipped`, `trivial`, `lite`, `full`, defined in `docs/ai/harness/commands.md`
-  section `/review-preflight`). The caller may raise it, never lower it.
+  (`skipped`, `trivial`, `lite`, `full`, as its manifest reports it). The caller may raise it, never lower it.
 - At quick and standard depth, consume the developer's
   `Verification Envelope` first (`diff_base`, `review_scope`, `commands_run`,
   `results`, `not_run`, `evidence`, `verification`, `runtime_verification`) as

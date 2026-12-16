@@ -38,7 +38,6 @@ git clone https://github.com/<owner>/opencode-agent-orchestration-kit.git
 cd opencode-agent-orchestration-kit
 export OPENCODE_CONFIG_DIR="$PWD/opencode"
 source env.example
-(cd opencode && npm ci --ignore-scripts)
 opencode
 ```
 
@@ -235,9 +234,16 @@ you intentionally want the kit to own.
 ## After installation
 
 ```bash
-(cd "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" && npm ci --ignore-scripts)
 opencode auth login
 opencode models openai --refresh
+```
+
+Nothing else is required. The Open Design tools are the only part of the kit
+that needs npm dependencies; without them those tools answer with this same
+instruction and everything else works. To enable them:
+
+```bash
+(cd "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" && npm ci --ignore-scripts)
 ```
 
 Use `npm ci --ignore-scripts` only when the target's shipped `package.json` and

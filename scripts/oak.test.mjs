@@ -470,6 +470,29 @@ test("[O011] symlinked oak executable runs its CLI", (t) => {
   assert.equal(result.stderr, "");
 });
 
+test("every command script answers through a symlink in a path with spaces", (t) => {
+  const directory = path.join(tempRoot(t), "with space");
+  fs.mkdirSync(directory);
+  for (const script of [
+    "scripts/version.mjs",
+    "scripts/manage-installation.mjs",
+    "opencode/scripts/adaptive-verification.mjs",
+    "opencode/scripts/collect-session-evidence.mjs",
+    "opencode/scripts/deliver.mjs",
+    "opencode/scripts/loop-state.mjs",
+    "opencode/scripts/mission-status.mjs",
+    "opencode/scripts/project-capability-snapshot.mjs",
+    "opencode/scripts/review-orchestrated-prepare.mjs",
+    "opencode/scripts/skill-resolver.mjs",
+    "opencode/scripts/task-run.mjs",
+  ]) {
+    const link = path.join(directory, path.basename(script));
+    fs.symlinkSync(path.join(REPOSITORY_ROOT, script), link);
+    const result = spawnSync(process.execPath, [link, "--help"], { cwd: directory, encoding: "utf8" });
+    assert.notEqual(`${result.stdout}${result.stderr}`, "", `${script} did nothing`);
+  }
+});
+
 test("[O012] package exposes the executable oak and oc-switch binaries", () => {
   const packageJson = JSON.parse(
     fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"),

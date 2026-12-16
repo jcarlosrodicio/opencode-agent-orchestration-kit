@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-28T06:46:20Z",
+  "generated_at": "2026-12-16T16:47:09Z",
   "schema_version": 2,
   "skills": [
     {
@@ -294,6 +294,31 @@
       "origin": null
     },
     {
+      "name": "oak-contracts",
+      "source": "built-in",
+      "phase": "operate",
+      "domains": [
+        "orchestration",
+        "review"
+      ],
+      "stacks": [
+        "any"
+      ],
+      "allowed_agents": [
+        "lead",
+        "developer",
+        "reviewer"
+      ],
+      "surfaces": [
+        "quality-gates"
+      ],
+      "skill_source": "built-in",
+      "status": "active",
+      "description": "Shared run-time contracts - small-gate closeout without review, verification ordering, condensed card and durable handoff. Load it when a prompt points here.",
+      "load_path": "skills/oak-contracts/SKILL.md",
+      "origin": null
+    },
+    {
       "name": "oak-enrich-task",
       "source": "built-in",
       "phase": "define",
@@ -314,6 +339,54 @@
       "status": "active",
       "description": "Use before specifying any feature, fix or refactor that arrives as a short request, roadmap line, screenshot or one-paragraph idea - turns it into an implementable specification with scope, reuse, requirements, acceptance criteria, hostile test cases and the open questions the request leaves ambiguous.",
       "load_path": "skills/oak-enrich-task/SKILL.md",
+      "origin": null
+    },
+    {
+      "name": "oak-review-backend",
+      "source": "built-in",
+      "phase": "review",
+      "domains": [
+        "review",
+        "backend"
+      ],
+      "stacks": [
+        "any"
+      ],
+      "allowed_agents": [
+        "reviewer",
+        "lead"
+      ],
+      "surfaces": [
+        "diff-review"
+      ],
+      "skill_source": "built-in",
+      "status": "active",
+      "description": "Backend review profiles. Load with code-review-and-quality when the diff touches server, worker, persistence or backend API code.",
+      "load_path": "skills/oak-review-backend/SKILL.md",
+      "origin": null
+    },
+    {
+      "name": "oak-review-frontend",
+      "source": "built-in",
+      "phase": "review",
+      "domains": [
+        "review",
+        "frontend"
+      ],
+      "stacks": [
+        "any"
+      ],
+      "allowed_agents": [
+        "reviewer",
+        "lead"
+      ],
+      "surfaces": [
+        "diff-review"
+      ],
+      "skill_source": "built-in",
+      "status": "active",
+      "description": "Frontend review profiles. Load with code-review-and-quality when the diff touches UI, client state, navigation or client network code.",
+      "load_path": "skills/oak-review-frontend/SKILL.md",
       "origin": null
     },
     {

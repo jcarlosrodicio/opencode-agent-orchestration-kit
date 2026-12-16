@@ -32,7 +32,7 @@ Rules:
   unless you explain why that was not viable.
 - Do not expand refactors beyond the tested behavior.
 - A test change that lands in the repository follows "Verification ordering" in
-  `docs/ai/harness/agents.md`: it is committed with its code before the final
+  `oak-contracts`: it is committed with its code before the final
   verification and review, and a run summary stays under `.opencode/runs/`.
 - `verification-loop` is a checklist around `oak verify`, never a second
   selector and never a fixed coverage target or cadence.

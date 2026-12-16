@@ -4,8 +4,8 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { inspectVerification, isIgnorableRuntimeStatus, porcelainStates, resolveBaseRef } from "./adaptive-verification.mjs";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 const SCHEMA_VERSION = 2;
 const LEGACY_SCHEMA_VERSION = 1;
@@ -1518,8 +1518,7 @@ export function main(argv = process.argv.slice(2)) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
-const isDirect = process.argv[1]
-  && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const isDirect = isEntrypoint(import.meta.url);
 
 if (isDirect) {
   try {

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 const { OPEN_DESIGN_TOOLS, openDesignJsonSchema } = await import("../opencode/tools/open-design-tools.mjs");
 
@@ -84,4 +88,15 @@ test("rejects a per-call baseUrl outside the allowlist even when the override is
     if (previousList === undefined) delete process.env.OPEN_DESIGN_ALLOWED_BASE_URLS;
     else process.env.OPEN_DESIGN_ALLOWED_BASE_URLS = previousList;
   }
+});
+
+// OpenCode 1 imports every file in tools/ before the first session, so this
+// optional integration must load on an install without dependencies.
+test("OpenCode 1 wrapper loads without the plugin SDK and says how to enable it", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "oak-open-design."));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.cpSync(path.join(import.meta.dirname, "../opencode/tools"), path.join(root, "tools"), { recursive: true });
+  const { run_design: runDesign } = await import(pathToFileURL(path.join(root, "tools/open_design.ts")).href);
+  assert.deepEqual(runDesign.args, {});
+  assert.match(await runDesign.execute({}), /npm ci --ignore-scripts/);
 });

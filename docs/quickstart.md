@@ -5,18 +5,12 @@
 ```bash
 cp env.example .env
 source .env
-(cd opencode && npm ci --ignore-scripts)
+export OPENCODE_CONFIG_DIR="$PWD/opencode"
+opencode auth login
+opencode
 ```
 
-## 2. Configure Open Design
-
-```bash
-export OPEN_DESIGN_URL="https://open-design.example.com"
-```
-
-Use the base URL only.
-
-## 3. Try scope
+## 2. Try scope
 
 ```text
 /scope Research whether this repo should use Stripe Checkout or Payment Element and produce an MVP spec
@@ -24,7 +18,7 @@ Use the base URL only.
 
 Expected flow: researcher -> scoper synthesis -> specifier.
 
-## 4. Try plan
+## 3. Try plan
 
 ```text
 /plan Add a dry-run flag to the harness check without implementing it yet
@@ -32,7 +26,7 @@ Expected flow: researcher -> scoper synthesis -> specifier.
 
 Expected flow: lead -> researcher -> specifier -> reviewer, with no implementation.
 
-## 5. Try bounded direct routing
+## 4. Try bounded direct routing
 
 ```text
 Change the Settings heading to Account settings and run the smallest relevant validation.
@@ -40,7 +34,14 @@ Change the Settings heading to Account settings and run the smallest relevant va
 
 Expected flow: lead chooses the direct path and delegates the small change to developer. No full feature orchestration.
 
-## 6. Try design
+## 5. Try design (optional)
+
+Needs a running Open Design, its base URL and the tool dependencies:
+
+```bash
+export OPEN_DESIGN_URL="https://open-design.example.com"
+(cd opencode && npm ci --ignore-scripts)
+```
 
 ```text
 /design Read PRODUCT.md and DESIGN.md, create an editable Open Design project for onboarding, and return the URL
@@ -48,7 +49,7 @@ Expected flow: lead chooses the direct path and delegates the small change to de
 
 Expected flow: designer checks docs, optionally uses Impeccable, then uses Open Design.
 
-## 7. Try feature
+## 6. Try feature
 
 ```text
 /feature Add a small settings page with a saved theme preference
@@ -56,7 +57,7 @@ Expected flow: designer checks docs, optionally uses Impeccable, then uses Open 
 
 Expected flow: lead decides research/design needs, then specifier -> developer -> reviewer.
 
-## 8. Validate the harness
+## 7. Validate the harness
 
 ```bash
 node scripts/version.mjs
@@ -73,5 +74,5 @@ Release upload require separate authorization and follow
 [the supply-chain runbook](supply-chain.md).
 
 For an explicitly planned release tag, validate it locally with
-`node scripts/version.mjs --check-tag v1.0.33`. This check does not create,
+`node scripts/version.mjs --check-tag v1.5.1`. This check does not create,
 push, or publish the tag or a hosted release.

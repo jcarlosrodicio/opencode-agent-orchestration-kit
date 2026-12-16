@@ -2,7 +2,11 @@
 description: Optional sidecar for evidence-based evolution of this OpenCode harness.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow

@@ -8,6 +8,7 @@ This kit configures coding agents and an optional Open Design workbench. Treat b
 - The Docker default publishes Open Design on `127.0.0.1` only. The opt-in `lan` profile publishes only the token gateway port, leaves the daemon unpublished, never mounts container auth, and refuses to start without `OD_LAN_TOKEN`. The daemon binds the container interfaces, so the Docker host and any container joined to that network are trusted; the token protects against untrusted LAN clients, not against the host.
 - Open Design per-call base URLs and HTTP redirects are untrusted: the tool rejects loopback, link-local, metadata, and private targets, and per-call overrides need an explicit opt-in plus an allowlist.
 - Do not expose Open Design directly to the public Internet without authentication and network controls.
+- Agents ask before their `read` tool opens a `.env` file. See [what that rule covers and what it does not](docs/security.md#env-files).
 - Keep OpenCode auth files, provider credentials, sessions, logs, and `.env` files out of git.
 
 ## Threat model
@@ -19,7 +20,7 @@ operating-system sandbox.
 
 ## Report a vulnerability
 
-Open an issue with a minimal reproduction and no secrets. If the report contains sensitive information, contact the maintainer privately before publishing details.
+Report it privately through GitHub: [open a private vulnerability report](https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit/security/advisories/new). Include the OAK and OpenCode versions and a minimal reproduction, without real secrets. Please do not open a public issue for a vulnerability that has no fix yet.
 
 ## Local risks
 

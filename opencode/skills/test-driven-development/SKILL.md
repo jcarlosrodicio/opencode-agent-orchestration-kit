@@ -380,10 +380,6 @@ then verifies the test passes.
 
 This separation ensures the test is written without knowledge of the fix, making it more robust.
 
-## See Also
-
-For detailed testing patterns, examples, and anti-patterns across frameworks, see `references/testing-patterns.md`.
-
 ## Common Rationalizations
 
 | Rationalization | Reality |

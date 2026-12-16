@@ -943,16 +943,10 @@ function checkFrontmatter() {
 }
 
 function checkCanonicalReviewPolicy() {
-  const policyRel = "skills/code-review-and-quality/references/review-policy.md";
   const skillRel = "skills/code-review-and-quality/SKILL.md";
-  const profiles = [
-    ["backend", "skills/code-review-and-quality/references/profiles/backend.md"],
-    ["backend-clean-ddd-cqrs", "skills/code-review-and-quality/references/profiles/backend-clean-ddd-cqrs.md"],
-    ["frontend", "skills/code-review-and-quality/references/profiles/frontend.md"],
-    ["frontend-clean-layered", "skills/code-review-and-quality/references/profiles/frontend-clean-layered.md"],
-  ];
+  const profileRels = ["skills/oak-review-backend/SKILL.md", "skills/oak-review-frontend/SKILL.md"];
 
-  for (const rel of [policyRel, ...profiles.map(([, rel]) => rel)]) {
+  for (const rel of [skillRel, ...profileRels]) {
     if (!exists(rel)) {
       fail(`${rel}: missing canonical review surface`);
       continue;
@@ -963,8 +957,8 @@ function checkCanonicalReviewPolicy() {
     }
   }
 
-  if (exists(policyRel)) {
-    const policy = read(policyRel);
+  const skill = exists(skillRel) ? read(skillRel) : "";
+  if (skill) {
     for (const heading of [
       "## Seven Review Gates",
       "## Independent Verification",
@@ -976,9 +970,9 @@ function checkCanonicalReviewPolicy() {
       "## Specialist And Coordinator Limits",
       "## Final Review Output",
     ]) {
-      if (!policy.includes(heading)) fail(`${policyRel}: missing heading ${heading}`);
+      if (!skill.includes(heading)) fail(`${skillRel}: missing heading ${heading}`);
     }
-    const normalized = contractText(policy);
+    const normalized = contractText(skill);
     for (const token of [
       "introduced | worsened | pre_existing | unknown",
       "blocking | non_blocking | pre_existing | needs_human_verification",
@@ -987,15 +981,12 @@ function checkCanonicalReviewPolicy() {
       "Never block solely because hypothetical external callers may exist",
       "Only the general reviewer can consolidate evidence",
     ]) {
-      if (!normalized.includes(token)) fail(`${policyRel}: missing canonical token ${token}`);
+      if (!normalized.includes(token)) fail(`${skillRel}: missing canonical token ${token}`);
     }
   }
 
-  const skill = exists(skillRel) ? read(skillRel) : "";
-  for (const [profile] of profiles) {
-    if (!skill.includes(`references/profiles/${profile}.md`)) {
-      fail(`${skillRel}: missing profile routing ${profile}`);
-    }
+  for (const profile of ["backend", "backend-clean-ddd-cqrs", "frontend", "frontend-clean-layered"]) {
+    if (!skill.includes(`| \`${profile}\` |`)) fail(`${skillRel}: missing profile routing ${profile}`);
   }
   if (!contractText(skill).includes("explicit declaration") || !contractText(skill).includes("layout alone does not activate")) {
     fail(`${skillRel}: strict architecture profile requires explicit declaration`);
@@ -1453,7 +1444,7 @@ function checkSmallGateContract() {
     "test command actually executed for this change with exit 0";
   const redRule = "red, missing, skipped, or `not_run` test";
 
-  const docsRel = "docs/ai/harness/agents.md";
+  const docsRel = "skills/oak-contracts/SKILL.md";
   const docs = normalize(read(docsRel));
   for (const token of [
     greenToken,
@@ -1807,7 +1798,7 @@ function checkResultContractSurface() {
 // timed cadence, an unconditional full suite before review, a second selector
 // beside Norma or a policy, or a closing command that never commits first.
 const VERIFICATION_ORDERING_POINTER =
-  '"Verification ordering" in `docs/ai/harness/agents.md`';
+  '"Verification ordering" in `oak-contracts`';
 
 const VERIFICATION_FORBIDDEN = [
   [
@@ -1883,15 +1874,15 @@ function checkVerificationAuthorityContract() {
     }
   }
 
-  const agentsDocs = contractText(read("docs/ai/harness/agents.md"));
+  const contracts = contractText(read("skills/oak-contracts/SKILL.md"));
   for (const token of [
     "Verification ordering",
     "Nothing versioned is created or edited",
     "runtime state outside the tree identity",
     "bind that tree and base",
   ]) {
-    if (!agentsDocs.includes(token)) {
-      fail(`docs/ai/harness/agents.md: missing verification ordering token ${token}`);
+    if (!contracts.includes(token)) {
+      fail(`skills/oak-contracts/SKILL.md: missing verification ordering token ${token}`);
     }
   }
 
@@ -3268,15 +3259,15 @@ function checkHitlDurableContract() {
     text.replace(/\s+/g, " ").includes(phrase.replace(/\s+/g, " "));
   const handoffDurable = "durable `handoff_packet`";
 
-  const agentsDocs = read("docs/ai/harness/agents.md");
+  const contracts = read("skills/oak-contracts/SKILL.md");
   for (const token of [
     handoffDurable,
     "approval_status",
     ".opencode/handoffs/",
     "resumable",
   ]) {
-    if (!includesPhrase(agentsDocs, token)) {
-      fail(`docs/ai/harness/agents.md: missing HITL durable token ${token}`);
+    if (!includesPhrase(contracts, token)) {
+      fail(`skills/oak-contracts/SKILL.md: missing HITL durable token ${token}`);
     }
   }
 
@@ -3307,9 +3298,7 @@ function checkHitlDurableContract() {
 /**
  * Validate the declarative routing table contract (ADK pattern 2).
  * Ensures commands.md "Free-form Message" contains a declarative routing table
- * with the expected agent targets and a fallback adaptive note, and that
- * commands/feature.md references the table so the contract is visible during
- * /feature execution.
+ * with the expected agent targets and a fallback adaptive note.
  */
 function checkRoutingDeclarativoContract() {
   const commandDocs = read("docs/ai/harness/commands.md");
@@ -3362,11 +3351,6 @@ function checkRoutingDeclarativoContract() {
 
   if (!/adaptive fallback/i.test(freeSection)) {
     fail("docs/ai/harness/commands.md: missing declarative routing token adaptive fallback");
-  }
-
-  const featureCommand = read("commands/feature.md");
-  if (!featureCommand.includes("Declarative routing")) {
-    fail("commands/feature.md: missing declarative routing token Declarative routing");
   }
 }
 
@@ -3423,13 +3407,13 @@ const RULE_INVENTORY = [
   ["agents/developer.md", "A Blocking finding is never deferred"],
   ["agents/developer.md", "**Do not accept a finding to end the loop**"],
   ["agents/developer.md", "Never defer one on your own."],
-  ["docs/ai/harness/agents.md", "The gate holds ONLY when every condition is true:"],
-  ["docs/ai/harness/agents.md", "A red, missing, skipped, or `not_run` test is never green"],
+  ["skills/oak-contracts/SKILL.md", "The gate holds ONLY when every condition is true:"],
+  ["skills/oak-contracts/SKILL.md", "A red, missing, skipped, or `not_run` test is never green"],
   ["agents/lead.md", "**You always delegate. You do none of those things yourself.**"],
   ["commands/autonomous.md", "This list is closed. Stop only when:"],
   ["commands/autonomous.md", "Never bypass hooks or weaken a failing test."],
   ["commands/loop.md", "Do not write state, invoke `developer`, or modify files before receiving that approval."],
-  ["docs/ai/harness/agents.md", "A versioned edit after step 3 makes the evidence and the attestation stale"],
+  ["skills/oak-contracts/SKILL.md", "A versioned edit after step 3 makes the evidence and the attestation stale"],
   ["agents/developer.md", "Never edit evidence by hand"],
 ];
 
@@ -3456,6 +3440,80 @@ function headingsOf(rel) {
     else if (!fenced && /^#{1,6} /.test(line)) headings.push(line.replace(/^#{1,6} +/, "").trim());
   }
   return headings;
+}
+
+/**
+ * An installed agent works in the user's project with `external_directory`
+ * denied, so a kit file named in a prompt cannot be read there: a shared
+ * contract has to arrive as a skill body. Every kit page a prompt still names
+ * must be listed here with the reason its absence is harmless.
+ */
+const KIT_PAGES_NAMED_IN_PROMPTS = new Map([
+  ["docs/ai/harness/playbooks/lead-ahe-flow.md", "only for work in the kit's repository"],
+  ["docs/ai/harness/skill_registry.md", "optional: the prompt says to skip it when absent"],
+]);
+
+/** The action a permission resolves to: the last rule that matches wins, as in OpenCode. */
+function resolvePermission(rules, value) {
+  let action = "ask";
+  for (const [pattern, decision] of Object.entries(typeof rules === "string" ? { "*": rules } : rules)) {
+    const source = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
+    if (new RegExp(`^${source}$`, "s").test(value)) action = decision;
+  }
+  return action;
+}
+
+/** One permission of an agent's frontmatter, as a single action or as ordered rules. */
+function agentPermission(agentRel, name) {
+  const lines = frontmatterBlock(agentRel).split("\n");
+  const start = lines.findIndex((line) => line.startsWith(`  ${name}:`));
+  if (start === -1) return {};
+  const single = lines[start].slice(name.length + 3).replace(/\s*#.*$/, "").trim();
+  if (single) return stripYamlScalar(single);
+  const rules = {};
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const rule = line.match(/^    (["']?)([^"']+)\1:\s*["']?(\w+)/);
+    if (!rule) break;
+    rules[rule[2]] = rule[3];
+  }
+  return rules;
+}
+
+/**
+ * An agent's own `read` rule replaces OpenCode's default, which asks before a
+ * `.env` file. A surface without a `read` rule keeps that default.
+ */
+function checkEnvironmentFilesAsk() {
+  const surfaces = [
+    ["opencode.json", parseJson("opencode.json")?.permission?.read ?? {}],
+    ...listMarkdown("agents").map((rel) => [rel, agentPermission(rel, "read")]),
+  ];
+  for (const [rel, rules] of surfaces) {
+    for (const file of [".env", "app/.env", ".env.local", "app/.env.production"]) {
+      if (resolvePermission(rules, file) === "allow") fail(`${rel}: reads ${file} without asking`);
+    }
+  }
+}
+
+function checkInstalledContractsReachable() {
+  const prompts = harnessInstructionFiles().filter((rel) => !rel.startsWith("docs/"));
+  for (const rel of prompts) {
+    const folded = read(rel).replace(/\s+/g, " ");
+    for (const [page] of folded.matchAll(/(?<![\w./-])(?:docs\/ai\/harness|references|skills|agents|commands)\/[\w./-]+\.(?:md|json)\b/g)) {
+      if (!KIT_PAGES_NAMED_IN_PROMPTS.has(page)) {
+        fail(`${rel}: names ${page}, which an agent cannot read from a project; move the rule to a skill`);
+      }
+    }
+    const agentRel = rel.startsWith("agents/") ? rel : rel.startsWith("commands/") ? `agents/${parseFrontmatter(rel).agent}.md` : "";
+    // A command without a valid agent is reported by the frontmatter check.
+    if (!agentRel || !exists(agentRel)) continue;
+    for (const [, skill] of folded.matchAll(/"[^"]{1,120}" in `([a-z0-9-]+)`/g)) {
+      if (resolvePermission(agentPermission(agentRel, "skill"), skill) !== "allow") {
+        fail(`${rel}: points at skill ${skill}, which ${agentRel} may not load`);
+      }
+    }
+  }
 }
 
 function checkRuleOwners() {
@@ -3496,7 +3554,7 @@ function checkRetryPoliciesContract() {
   const foldedRetrySection = retrySection.replace(/\s+/g, " ");
   for (const token of [
     "maximum 2 attempts",
-    '"Stage 5 Rounds" in `skills/oak-adversarial-review/SKILL.md`',
+    '"Stage 5 Rounds" in `oak-adversarial-review`',
     "maximum 3 iterations",
     "backoff",
   ]) {
@@ -3863,6 +3921,8 @@ checkRoutingDeclarativoContract();
 checkBlockedCloseoutLanguage();
 checkRetryPoliciesContract();
 checkRuleOwners();
+checkInstalledContractsReachable();
+checkEnvironmentFilesAsk();
 checkShellExportGuardContract();
 checkRuntimePermissionPolicy();
 checkOpenDesignToolContract();

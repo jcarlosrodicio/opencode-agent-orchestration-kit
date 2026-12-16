@@ -10,7 +10,7 @@ The kit is organized as an OpenCode config directory:
 - `docs/ai/harness/`: agent-readable contracts for agents, commands, evidence, and checks.
 - `docs/ai/evolution/`: AHE benchmark and evolution records.
 - `plugins/`: bundled OpenCode/TUI plugins.
-- `references/`: reusable checklists that local skills may cite.
+- `references/`: checklists for people; agents work from the skills and do not read them.
 - `skills/`: local skills, including `open-design`.
 - `scripts/check-harness.mjs`: local harness validator.
 - `tools/`: custom TypeScript tools.

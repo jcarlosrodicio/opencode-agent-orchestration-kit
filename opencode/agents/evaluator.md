@@ -2,7 +2,11 @@
 description: Optional AHE sidecar for benchmark/smoke scenarios and observable evidence.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow

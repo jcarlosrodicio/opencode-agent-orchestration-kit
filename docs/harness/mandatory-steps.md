@@ -84,5 +84,5 @@ agent may an agent use `scripts/harness/land <pr>`. Otherwise hand the operation
 to the owner. Never pass the owner flag as an agent. Record the independent
 verdict via `scripts/harness/land --review` on the reviewed head. Local stamps
 and commit statuses are coordination evidence, not tamper-proof attestations.
-Human CODEOWNER approval, current base, strict required checks and resolved
+The `norma/review` status, current base, strict required checks and resolved
 conversations remain mandatory; do not disable protections to land a change.

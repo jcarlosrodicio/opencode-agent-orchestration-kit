@@ -199,8 +199,10 @@ async function main(argv) {
   process.stdout.write(`${formatVersion(readCanonicalVersion(repositoryRoot))}\n`);
 }
 
+// Inline on purpose: other checks copy this file alone into their fixtures.
 const isEntrypoint = process.argv[1]
-  && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  && fs.existsSync(process.argv[1])
+  && fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1]);
 
 if (isEntrypoint) {
   try {
