@@ -10,7 +10,6 @@ import {
   VERIFICATION_BRIEF_GUARANTEES,
   buildExecutionPlan,
   buildVerificationBrief,
-  cleanupWorkspace,
   minimumReviewTier,
   parseArgs,
   prepareReviewWorkspace,
@@ -18,7 +17,7 @@ import {
   riskDimensionsForFile,
   riskDimensionsForPaths,
 } from "./review-orchestrated-prepare.mjs";
-import { verify } from "./adaptive-verification.mjs";
+import { inspectVerification, verify } from "./adaptive-verification.mjs";
 
 function run(cwd, command, args) {
   return execFileSync(command, args, { cwd, encoding: "utf8" });
@@ -477,11 +476,13 @@ test("retained review workspaces are filtered when untracked are included", () =
       writeFile(cwd, `.opencode-review-/run-old/artifact-${index}.json`, "{}\n");
     }
     writeFile(cwd, ".opencode-review-/run-old/manifest.json", "{}\n");
+    writeFile(cwd, ".opencode/runs/review-old/manifest.json", "{}\n");
     writeFile(cwd, "src/new.js", "export const created = true\n");
     const manifest = prepare(cwd, { includeUntracked: true });
 
     assert.ok(manifest.filtered_files.includes(".opencode-review-/run-old/manifest.json"));
     assert.ok(manifest.generated_files.includes(".opencode-review-/run-old/manifest.json"));
+    assert.ok(manifest.generated_files.includes(".opencode/runs/review-old/manifest.json"));
     assert.deepEqual(manifest.patches.map((patch) => patch.file), ["src/new.js"]);
     assert.equal(manifest.classification, "lite");
   } finally {
@@ -829,6 +830,25 @@ test("parseArgs validates the verification slug and the brief reaches the manife
   }
 });
 
+test("a preflight leaves the verification evidence valid", () => {
+  const cwd = makeRepo();
+  try {
+    writeFile(cwd, ".opencode/verification.json", `${JSON.stringify({
+      version: 1, checks: [], full: [["true"]], use_cases: { unit: { commands: [["true"]] } }, map: [{ prefix: "src", use_cases: ["unit"] }],
+    })}\n`);
+    run(cwd, "git", ["add", "."]);
+    run(cwd, "git", ["commit", "-m", "add verification policy"]);
+    writeFile(cwd, "src/app.js", "export const value = 1\n");
+    assert.equal(verify({ root: cwd, slug: "task" }).result, "passed");
+
+    const manifest = prepareDefaultWorkspace(cwd, { slug: "task" });
+    assert.ok(fs.existsSync(path.join(manifest.workspace, "patches")));
+    assert.doesNotThrow(() => inspectVerification({ root: cwd, slug: "task" }));
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("evidence states stay apart: absent, valid and stale are different instructions", () => {
   const cwd = makeRepo();
   try {
@@ -876,32 +896,13 @@ test("parseArgs rejects invalid invocation shapes", () => {
   assert.throws(() => parseArgs(["--max-reviewers", "0"]), /max_reviewers must be a positive number/);
 });
 
-test("cleanup removes workspace unless retained", () => {
-  const cwd = makeRepo();
-  try {
-    fs.appendFileSync(path.join(cwd, "README.md"), "\nMore docs.\n");
-    const cleanupManifest = prepare(cwd, { retain: false });
-    assert.equal(cleanupManifest.workspace_retention, "cleanup");
-    cleanupWorkspace(cleanupManifest);
-    assert.equal(fs.existsSync(cleanupManifest.workspace), false);
-
-    const retainedManifest = prepare(cwd, { retain: true });
-    assert.equal(retainedManifest.workspace_retention, "retain");
-    cleanupWorkspace(retainedManifest);
-    assert.equal(fs.existsSync(retainedManifest.workspace), true);
-    fs.rmSync(retainedManifest.workspace, { recursive: true, force: true });
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
 test("default workspace is created inside the repo", () => {
   const cwd = makeRepo();
   try {
     fs.appendFileSync(path.join(cwd, "README.md"), "\nMore docs.\n");
     const manifest = prepareDefaultWorkspace(cwd);
 
-    assert.ok(manifest.workspace.startsWith(path.join(cwd, ".opencode-review-")));
+    assert.ok(manifest.workspace.startsWith(path.join(cwd, ".opencode", "runs", "review-")));
     assert.ok(fs.existsSync(path.join(manifest.workspace, "manifest.json")));
     fs.rmSync(manifest.workspace, { recursive: true, force: true });
   } finally {

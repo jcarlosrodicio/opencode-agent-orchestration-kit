@@ -13,10 +13,17 @@ permission:
   lsp: allow
   edit: ask
   bash:
-    "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "git log*": allow
+    # `deny`, not `ask`: this agent reads web content and `--auto` approves every
+    # `ask`. Its work needs no other command.
+    "*": deny
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "rtk git status *": allow
+    "rtk git diff *": allow
+    "rtk git log *": allow
+    "*>*": deny
+    "*git *--output*": deny
   webfetch: allow
   websearch: allow
   skill:

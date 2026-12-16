@@ -15,7 +15,9 @@ Contract: `lead` runs lightweight repository calibration and persists context.
 4. Read `oak verify plan --root .` and record `verification: norma | policy | manual`
    following "Verification Configuration Detection" below. A detected
    runner alone does not activate verification. Report blocked plans.
-5. Write `PROJECT_CONTEXT.md` at the repo root, or `docs/ai/project-context.md` if the user prefers.
+5. Delegate one write to `developer`: the complete content of `PROJECT_CONTEXT.md`
+   at the repo root, or `docs/ai/project-context.md` if the user prefers. `lead`
+   cannot edit files.
 6. Return detection summary, confidence, and next action.
 
 ## Criteria

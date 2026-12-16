@@ -14,14 +14,23 @@ permission:
   edit: allow
   bash:
     "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "git log*": allow
-    "npm test*": allow
-    "pnpm test*": allow
-    "bun test*": allow
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "git rev-parse *": allow
+    "npm test *": allow
+    "pnpm test *": allow
+    "bun test *": allow
+    "yarn test *": allow
     "npm run test*": allow
     "pnpm run test*": allow
+    "pytest *": allow
+    "python -m pytest *": allow
+    "go test *": allow
+    "cargo test *": allow
+    "mvn test *": allow
+    "gradle test *": allow
+    "./gradlew test *": allow
     "npm run lint*": allow
     "pnpm run lint*": allow
     "npm run typecheck*": allow
@@ -29,8 +38,11 @@ permission:
     "git switch -c *": allow
     "git add *": allow
     "git commit -m *": allow
+    "oak verify *": allow
+    "oak state *": allow
     "oak run *": allow
     "oak deliver *": allow
+    "mkdir -p .opencode/*": allow
     "git add -A*": deny
     "git add --all*": deny
     "git add -u*": deny

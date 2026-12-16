@@ -430,7 +430,7 @@ Criteria:
 - Returns `review_stage: preflight` and `verdict: not_run`.
 - Reports level, risk flags, considered and filtered files, recommended
   reviewers, budgets, and workspace state.
-- `--retain` preserves artifacts; otherwise the workspace is cleaned.
+- The workspace is kept under `.opencode/runs/`; `--retain` changes nothing.
 
 ## `/review-orchestrated`
 
@@ -457,7 +457,7 @@ Criteria:
 - Filters lockfiles, bundles, sourcemaps, minified assets, and generated files
   from reviewer patches while retaining them as risk signals.
 - Does not automatically exclude database migrations.
-- Cleans the workspace by default; `--retain` preserves it.
+- Keeps the workspace under `.opencode/runs/`, which Git should ignore.
 
 ## `/init`
 

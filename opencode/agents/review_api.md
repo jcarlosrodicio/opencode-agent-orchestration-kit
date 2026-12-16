@@ -12,11 +12,15 @@ permission:
   list: allow
   edit: deny
   bash:
-    "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "rtk": allow
-    "rtk *": ask
+    # `deny`, not `ask`: `--auto` approves every `ask`, and a reviewer must not
+    # change what it judges. The last two rules stop these commands from writing.
+    "*": deny
+    "git status *": allow
+    "git diff *": allow
+    "rtk git status *": allow
+    "rtk git diff *": allow
+    "*>*": deny
+    "*git *--output*": deny
   webfetch: deny
   websearch: deny
   skill:

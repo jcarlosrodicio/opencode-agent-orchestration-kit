@@ -754,6 +754,41 @@ test("binds the review attestation to the reviewed tree, base, slug and contract
   });
 });
 
+// The sequence is read from each prompt, so a prompt that documents commands the
+// runtime refuses fails here and not in the middle of somebody's loop.
+function documentedStateCommands(command) {
+  const prompt = fs.readFileSync(new URL(`../commands/${command}.md`, import.meta.url), "utf8");
+  return prompt.split("\n").filter((line) => /^oak state /.test(line));
+}
+
+for (const command of ["loop", "autonomous"]) {
+  test(`the state commands /${command} documents finish an approved loop`, () => {
+    withGitRepo(({ root }) => {
+      const steps = documentedStateCommands(command);
+      assert.deepEqual(steps.map((line) => line.split(" ")[2]), ["init", "resume", "record", "attest-review", "record", "release"]);
+      const execute = (line) => spawnSync(process.execPath, [scriptPath, ...line
+        .replaceAll("<slug>", "example")
+        .replace("<BASE>", git(root, "rev-parse", "HEAD"))
+        .replace(/<(?:SESSION|RUN)>/, "session-1")
+        .replace(/<(?:N|1-6)>/, "2")
+        .replaceAll("<n>", "1")
+        .replace("<step>", "implemented")
+        .replace("<reviewer child session id>", "child-9")
+        .split(" ").slice(2)], { cwd: root, encoding: "utf8" });
+
+      for (const line of steps.slice(0, 3)) assert.equal(execute(line).status, 0, line);
+      const unattested = execute(steps[4]);
+      assert.notEqual(unattested.status, 0);
+      assert.equal(inspectLoopState({ root, slug: "example" }).status, "running");
+      for (const line of steps.slice(3)) {
+        const result = execute(line);
+        assert.equal(result.status, 0, `${line}\n${result.stderr}`);
+      }
+      assert.equal(inspectLoopState({ root, slug: "example" }).status, "completed");
+    });
+  });
+}
+
 test("a loop rooted in a subdirectory of a repository without policy still completes", () => {
   withGitRepo(({ root }) => {
     const packageRoot = path.join(root, "packages/app");

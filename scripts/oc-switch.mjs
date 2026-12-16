@@ -215,12 +215,22 @@ function readState(filePath, env, now) {
   }
 }
 
-function atomicWrite(filePath, contents) {
+// The rename replaces the path it is given: writing through a link has to
+// rename over its target, and a file that exists keeps its own mode.
+function atomicWrite(requestedPath, contents) {
+  let filePath = requestedPath;
+  let mode = 0o600;
+  try {
+    filePath = fs.realpathSync(requestedPath);
+    mode = fs.statSync(filePath).mode & 0o777;
+  } catch (cause) {
+    if (cause?.code !== "ENOENT") throw cause;
+  }
   const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   try {
     fs.writeFileSync(temporaryPath, contents, { mode: 0o600 });
-    fs.chmodSync(temporaryPath, 0o600);
+    fs.chmodSync(temporaryPath, mode);
     fs.renameSync(temporaryPath, filePath);
   } catch (cause) {
     try { fs.rmSync(temporaryPath, { force: true }); } catch { /* best effort */ }

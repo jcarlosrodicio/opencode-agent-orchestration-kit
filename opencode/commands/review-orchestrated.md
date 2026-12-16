@@ -42,13 +42,12 @@ Run preparation exactly once with all arguments:
   after preflight, and do not write or list `findings/`. For `lite`, return at most one finding backed by an assigned patch.
 - `--full-agents`: experimental parallel mode with at most four specialists,
   `--reviewer-timeout-ms` budgets, and partial-failure reporting.
-- `--retain`: preserve the workspace.
 - `--slug`: report the verification evidence of this tree in the brief; without
   it the brief reports the evidence as not checked.
 - Designed options: `--base`, `--staged`, `--include-untracked`.
 
 Return stage, `verdict: not_run`, level, specialist states, findings,
-limitations, and workspace state.
+limitations, and the workspace path, which is kept.
 Always enumerate `review_quality`, `review_security`, `review_tests`, and
 `review_api` as executed, omitted, failed, or timed out. Explain `skipped`
 classification explicitly.

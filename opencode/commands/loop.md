@@ -26,21 +26,35 @@ history_path: .opencode/loops/<slug>.history.jsonl
 lock_path: .opencode/loops/<slug>.lock
 human_view_path: .opencode/loops/<slug>.md
 worktree_mode: explicit_opt_in
-state_runtime: ${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs
+state_runtime: oak state
 state_runtime_missing: stop_and_report
 ```
 
 ## State runtime
 
-The state writer is the kit's own `loop-state.mjs`, installed in the OpenCode
-config directory, not in the project. Every `loop-state.mjs` subcommand in this
-command (`inspect`, `init`, `resume`, `record`, `repair`, `migrate`, `release`)
-runs as `node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs" <subcommand>`
-from the project root. A project-local `scripts/loop-state.mjs` is never used.
+`oak state` is the only state writer, the same one `/autonomous` uses. Run it
+from the project root with `--root .`. If `oak` is not available, stop and
+report it. Never create, copy, or hand-write a state writer, and never write the
+JSON or JSONL files under `.opencode/loops/` directly.
 
-If that file does not exist, stop and report the missing path. Never create,
-copy, or hand-write a state writer, and never write `.opencode/loops/` files
-directly.
+`developer` runs these exactly, in this order. `<SESSION>` is one identifier
+chosen for this invocation, the same in every command. `<BASE>` is the output of
+`git rev-parse HEAD` before the first change. `<N>` is the planned iteration
+budget, from 1 to 6. Every `--action-id` is new.
+
+```bash
+oak state init --root . --slug <slug> --contract .opencode/loops/<slug>.md --git-baseline <BASE> --session-id <SESSION> --action-id init-1 --planned-iterations <N>
+oak state resume --root . --slug <slug> --contract .opencode/loops/<slug>.md --session-id <SESSION> --action-id resume-1
+# after each iteration <n>:
+oak state record --root . --slug <slug> --session-id <SESSION> --action-id iteration-<n> --iteration <n> --completed-step <step> --blocking-cause null
+# only after the final reviewer approval, before completing:
+oak state attest-review --root . --slug <slug> --reviewer-session-id <reviewer child session id> --reviewer-agent reviewer --reviewer-verdict APPROVE
+oak state record --root . --slug <slug> --session-id <SESSION> --action-id completed --iteration <n> --completed-step reviewer_approved --blocking-cause null --status completed
+oak state release --root . --slug <slug> --session-id <SESSION> --action-id release
+```
+
+Completing without a current attestation is refused: it binds the approval to
+the committed tree that `reviewer` read.
 
 The three-iteration value limits one invocation. The persisted
 `planned_iteration_budget` (`planned_iterations` in canonical state) is the total budget for the mission and may not
@@ -77,8 +91,8 @@ Before any write or handoff to `developer`:
 
 1. Read `AGENTS.md`, `PROJECT_CONTEXT.md`, or `docs/ai/project-context.md` when
    present, plus git state and the minimum relevant repository documentation.
-2. For resume, run only `node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs" inspect` and read the
-   requested Markdown. If state is missing or corrupt, stop; do not silently
+2. For resume, run only `oak state inspect --root . --slug <slug>` and read
+   the requested Markdown. If state is missing or corrupt, stop; do not silently
    repair or replace it. `inspect` is read-only and does not acquire the lock.
 3. Identify pre-existing local changes and mark them protected. If the loop must
    touch an already modified path, stop and request a human decision.
@@ -106,10 +120,8 @@ writes. Approval of the original objective is not approval of the concrete
 After approval, delegate only:
 
 1. for a new loop, creation or update of `.opencode/loops/<slug>.md`, followed
-   by `node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs" init` with git baseline, session, and a
-   unique `action_id`;
-2. for an approved resume, `node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs" resume` with slug,
-   contract, session, and a new `action_id`.
+   by `oak state init` and `oak state resume`, which takes the lease;
+2. for an approved resume, only `oak state resume`.
 
 Do not edit those files as `lead`.
 
@@ -131,7 +143,7 @@ modify `.gitignore` unless explicitly requested.
 JSON is the source of truth for schema version, approved contract hash, git
 baseline, session, approval, lease, status, iteration, last completed step,
 blocking cause, and last action ID. Record every transition with
-`node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs" record`. Repeating identical content with the same
+`oak state record`. Repeating identical content with the same
 `action_id` is idempotent; reusing it for different content is an error.
 Transitions from the same session are serialized inside the durable lock. A
 retry succeeds only when journal, snapshot, and locks prove a complete commit;
@@ -160,9 +172,8 @@ For each available iteration:
 6. On `needs_changes`, make the blocking findings the only next action: that is
    the only thing that reopens the work. On `blocked`, pause immediately.
 7. Mark `completed` only when every criterion passes and `reviewer` returns
-   `pass` or `pass_with_observations`. If runtime state requires historical
-   `APPROVE`, record it only as a translation of either successful canonical
-   verdict. A `developer` completion claim is never sufficient.
+   `pass` or `pass_with_observations`. Run `oak state attest-review` first:
+   its `APPROVE` is only a translation of either successful canonical verdict. A `developer` completion claim is never sufficient.
 
 ## Stop conditions
 
@@ -192,8 +203,7 @@ For sensitive paths use `blocked` or `paused`; never create a silent exception.
 ## Recovery and repair
 
 - An interrupted write can leave the journal ahead of the snapshot. Run
-  `node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/loop-state.mjs" repair` to rebuild JSON from the latest complete
-  event.
+  `oak state repair` to rebuild JSON from the latest complete event.
 - Repair validates continuity of slug, contract, baseline, approval, iteration,
   and lease before trusting `state_after`.
 - `--truncate-tail` removes only an incomplete final JSON line; middle

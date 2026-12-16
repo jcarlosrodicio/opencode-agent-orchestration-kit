@@ -839,7 +839,6 @@ function checkAutonomousContract() {
 }
 
 const KIT_SCRIPTS_DIR = '"${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts';
-const LOOP_STATE_COMMAND = `node ${KIT_SCRIPTS_DIR}/loop-state.mjs"`;
 const MISSION_STATUS_COMMAND = `node ${KIT_SCRIPTS_DIR}/mission-status.mjs"`;
 
 function checkLoopContract() {
@@ -868,19 +867,18 @@ function checkLoopContract() {
 
   const phase1 = text.split("## Phase 1")[1]?.split("## Phase 2")[0] || "";
   const phase2 = text.split("## Phase 2")[1]?.split("## Phase 3")[0] || "";
-  if (!phase1.includes(`${LOOP_STATE_COMMAND} inspect`)) {
-    fail(`${rel}: resume preflight must use read-only loop-state inspect`);
+  if (!phase1.includes("oak state inspect")) {
+    fail(`${rel}: resume preflight must use read-only oak state inspect`);
   }
-  if (/loop-state\.mjs"?\s+resume/.test(phase1)) {
-    fail(`${rel}: loop-state resume cannot run before approval`);
+  if (phase1.includes("oak state resume")) {
+    fail(`${rel}: oak state resume cannot run before approval`);
   }
-  if (!phase2.includes(`${LOOP_STATE_COMMAND} resume`)) {
-    fail(`${rel}: loop-state resume must run after approval`);
+  if (!phase2.includes("oak state resume")) {
+    fail(`${rel}: oak state resume must run after approval`);
   }
-  // The runtime ships in the config directory, not in the project: a
-  // project-relative call is not executable and led agents to improvise one.
-  if (/node\s+(?:\.\/)?scripts\/loop-state\.mjs/.test(text)) {
-    fail(`${rel}: loop-state must run from the config directory, not project-relative scripts/`);
+  // One writer and one way to call it: a script path led agents to improvise.
+  if (text.includes("loop-state.mjs")) {
+    fail(`${rel}: loop state must be written through oak state, not loop-state.mjs`);
   }
   if (!text.includes("state_runtime_missing: stop_and_report")) {
     fail(`${rel}: missing state_runtime_missing: stop_and_report`);
@@ -1101,7 +1099,6 @@ function checkOrchestratedReviewContract() {
       "at most one finding",
       "Do not use `git diff`",
       "--reviewer-timeout-ms",
-      "--retain",
       "Do not claim an AI review was performed",
       "preflight_only",
       "Do not ask follow-up questions",
@@ -1146,11 +1143,10 @@ function checkOrchestratedReviewContract() {
     if (!/^\s*mode:\s*primary\s*$/m.test(coordinatorFrontmatter)) {
       fail("agents/review_coordinator.md: --agents must run in the primary coordinator session without a wrapper task");
     }
-    if (!/^\s*"ls\*":\s*allow\s*$/m.test(coordinatorFrontmatter)) {
+    if (resolvePermission(agentPermission("agents/review_coordinator.md", "bash"), "ls scripts") !== "allow") {
       fail("agents/review_coordinator.md: harmless preparer existence checks must not abort --agents");
     }
     for (const token of [
-      "node *scripts/review-orchestrated-prepare.mjs*",
       "OPENCODE_CONFIG_DIR",
       "Call it once",
       "execution_plan.mode",
@@ -1226,7 +1222,6 @@ function checkOrchestratedReviewContract() {
       "`--full-agents` is experimental, parallel",
       "There is no concurrent writer",
       "timed_out",
-      "workspace is cleaned by default",
       "requires_human_verification",
     ]) {
       if (!doc.includes(token)) fail(`${docRel}: missing ${token}`);
@@ -1247,7 +1242,6 @@ function checkOrchestratedReviewContract() {
       "max_total_patch_bytes",
       "reviewer_timeout_ms",
       "workspace_retention",
-      ".opencode-review-",
       "reviewer_patch_sets",
       "dropped_patches",
       "execution_plan",
@@ -1284,7 +1278,7 @@ function checkOrchestratedReviewContract() {
       "reviewer timeout and failure statuses",
       "parseArgs rejects invalid invocation shapes",
       "budget overflow",
-      "cleanup removes workspace",
+      "leaves the verification evidence valid",
     ]) {
       if (!tests.includes(token)) fail(`${prepareTestRel}: missing scenario ${token}`);
     }
@@ -1327,26 +1321,6 @@ function checkLeadRouterContract() {
 
   if (!/^\s*edit:\s*deny\s*$/m.test(frontmatter)) {
     fail("agents/lead.md: lead edit permission must remain deny");
-  }
-
-  // Only the `bash:` block: `task` also defaults to `"*": deny`, and matching
-  // the whole frontmatter would let an `ask` pass.
-  const leadBash = (frontmatter.match(/^  bash:\n((?:    .*\n)+)/m) || [])[1] || "";
-  if (!/^\s*"\*":\s*deny\s*$/m.test(leadBash)) {
-    fail('agents/lead.md: bash must default to deny - with --auto an "ask" is auto-approved, which let lead implement instead of delegating');
-  }
-
-  for (const command of [
-    '"cd": allow',
-    '"cd *": allow',
-    '"which": allow',
-    '"which *": allow',
-    '"node *scripts/loop-state.mjs inspect*": allow',
-    '"node *scripts/mission-status.mjs*": allow',
-  ]) {
-    if (!frontmatter.includes(command)) {
-      fail(`agents/lead.md: missing bash allow ${command}`);
-    }
   }
 
   // --- Structural tokens (exact literals, agent identifiers) ---
@@ -3453,11 +3427,15 @@ const KIT_PAGES_NAMED_IN_PROMPTS = new Map([
   ["docs/ai/harness/skill_registry.md", "optional: the prompt says to skip it when absent"],
 ]);
 
-/** The action a permission resolves to: the last rule that matches wins, as in OpenCode. */
+/**
+ * The action a permission resolves to, as in OpenCode: the last rule that
+ * matches wins, and a final " *" also matches the command without arguments.
+ */
 function resolvePermission(rules, value) {
   let action = "ask";
   for (const [pattern, decision] of Object.entries(typeof rules === "string" ? { "*": rules } : rules)) {
-    const source = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
+    const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replaceAll("*", ".*").replaceAll("?", ".").replace(/ \.\*$/, "( .*)?");
     if (new RegExp(`^${source}$`, "s").test(value)) action = decision;
   }
   return action;
@@ -3469,13 +3447,18 @@ function agentPermission(agentRel, name) {
   const start = lines.findIndex((line) => line.startsWith(`  ${name}:`));
   if (start === -1) return {};
   const single = lines[start].slice(name.length + 3).replace(/\s*#.*$/, "").trim();
-  if (single) return stripYamlScalar(single);
+  const unsupported = (text) => {
+    fail(`${agentRel}: cannot check permission ${name}: write one rule per line, as the kit's agents do (found ${text.trim()})`);
+    return {};
+  };
+  if (single) return /^["']?(?:allow|ask|deny)["']?$/.test(single) ? stripYamlScalar(single) : unsupported(single);
   const rules = {};
   for (const line of lines.slice(start + 1)) {
     if (/^\s*(?:#.*)?$/.test(line)) continue;
-    const rule = line.match(/^    (["']?)([^"']+)\1:\s*["']?(\w+)/);
-    if (!rule) break;
-    rules[rule[2]] = rule[3];
+    if (/^ {0,2}\S/.test(line)) break;
+    const rule = line.match(/^    (?:"([^"]+)"|'([^']+)'|([^"'\s:]+)):\s*["']?(allow|ask|deny)["']?\s*(?:#.*)?$/);
+    if (!rule) return unsupported(line);
+    rules[rule[1] ?? rule[2] ?? rule[3]] = rule[4];
   }
   return rules;
 }
@@ -3492,6 +3475,57 @@ function checkEnvironmentFilesAsk() {
   for (const [rel, rules] of surfaces) {
     for (const file of [".env", "app/.env", ".env.local", "app/.env.production"]) {
       if (resolvePermission(rules, file) === "allow") fail(`${rel}: reads ${file} without asking`);
+    }
+  }
+}
+
+// Roles that judge or coordinate. `--auto` approves every `ask`, so what they
+// must not do has to resolve to `deny`.
+const AGENTS_WITHOUT_SHELL_WRITES = [
+  "lead", "reviewer", "review_api", "review_coordinator", "review_quality",
+  "review_security", "review_tests", "researcher", "specifier",
+];
+const SHELL_WRITES = [
+  "touch out.txt",
+  "find . -name x -exec touch out.txt ;",
+  "rg --pre ./tool x",
+  "git status > out.txt",
+  "git diff --output=out.txt",
+  "git difftool -y -x ./tool",
+  "npm test > out.txt",
+  "node -e 1 scripts/mission-status.mjs",
+  "rtk proxy touch out.txt",
+];
+
+/** The kit commands a prompt spells out, with their arguments. */
+function kitCommandsIn(rel) {
+  const text = read(rel).replace(/^---\n[\s\S]*?\n---\n/, "");
+  const fenced = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].flatMap((match) => match[1].split("\n"));
+  const inline = [...text.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`]+)`/g)].map((match) => match[1].replace(/\s+/g, " "));
+  return [...fenced, ...inline].map((line) => line.replace(/\s#.*$/, "").replace(/<[^<>]*>/g, "x").replace(/\s+/g, " ").trim())
+    .filter((line) => /^(?:oak \w+ \w|node ".*\.mjs" |git (?:switch|rev-parse) |mkdir )/.test(line));
+}
+
+/**
+ * What a prompt orders must be allowed to the agent that runs it, and a role
+ * that cannot write must not reach a write through its shell. A command run by
+ * `lead` may be delegated, so `developer` also counts for it.
+ */
+function checkShellPermissionsMatchContracts() {
+  const shell = (agent) => agentPermission(`agents/${agent}.md`, "bash");
+  for (const rel of [...listMarkdown("agents"), ...listMarkdown("commands")]) {
+    const owner = rel.startsWith("agents/") ? path.basename(rel, ".md") : parseFrontmatter(rel).agent;
+    const runners = rel.startsWith("commands/") && owner === "lead" ? ["lead", "developer"] : [owner];
+    for (const command of kitCommandsIn(rel)) {
+      if (!runners.some((agent) => resolvePermission(shell(agent), command) === "allow")) {
+        fail(`${rel}: orders \`${command}\`, which ${runners.join(" and ")} may not run`);
+      }
+    }
+  }
+  for (const agent of AGENTS_WITHOUT_SHELL_WRITES) {
+    for (const command of SHELL_WRITES) {
+      const action = resolvePermission(shell(agent), command);
+      if (action !== "deny") fail(`agents/${agent}.md: shell can write: \`${command}\` resolves to ${action}, and --auto approves an ask`);
     }
   }
 }
@@ -3668,6 +3702,9 @@ function checkRuntimePermissionPolicy() {
     const declared = parsePortableAgentPermissions(rel);
     if (declared.repositoryWrite !== policy.repository_write) {
       fail(`runtime permission policy: ${agentId} repository_write diverges from frontmatter`);
+    }
+    if (resolvePermission(agentPermission(rel, "bash"), "unlisted-command") !== policy.shell) {
+      fail(`runtime permission policy: ${agentId} shell diverges from frontmatter`);
     }
     if (declared.taskDefault !== policy.task_default) {
       fail(`runtime permission policy: ${agentId} task_default diverges from frontmatter`);
@@ -3923,6 +3960,7 @@ checkRetryPoliciesContract();
 checkRuleOwners();
 checkInstalledContractsReachable();
 checkEnvironmentFilesAsk();
+checkShellPermissionsMatchContracts();
 checkShellExportGuardContract();
 checkRuntimePermissionPolicy();
 checkOpenDesignToolContract();

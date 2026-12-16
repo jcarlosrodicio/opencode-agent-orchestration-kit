@@ -210,7 +210,7 @@ The harness check validates:
   cannot pass, and only introduced or worsened findings may block.
 - The orchestrated-review contract covers the temporary workspace,
   anti-injection boundary, classification, budgets, filtered lockfiles and
-  generated files, timeout, partial failure, cleanup/retention, and deferred
+  generated files, timeout, partial failure, workspace retention, and deferred
   concurrency.
 - Sensitive fixtures validate `auth/permissions -> review_security`,
   `dependencies + filtered lockfile -> review_security`, and

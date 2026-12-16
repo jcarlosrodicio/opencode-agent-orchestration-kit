@@ -562,7 +562,7 @@ test("orchestration catalog preserves approved behavior", async (t) => {
 });
 
 const kitScriptsDir = '"${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts';
-const loopStateCommand = `node ${kitScriptsDir}/loop-state.mjs"`;
+const loopStateCommand = "oak state";
 
 const validLoopCommand = `---
 description: Run a bounded and verifiable engineering loop.
@@ -780,7 +780,7 @@ test("adversarial surface rejects an allowlisted rtk wrapper", () => {
     write(
       rel,
       fs.readFileSync(path.join(cwd, rel), "utf8")
-        .replace('"rtk *": ask', '"rtk *": allow'),
+        .replace('"rtk git diff *": allow', '"rtk *": allow'),
       cwd,
     );
 
@@ -1052,18 +1052,18 @@ test("harness rejects loop resume writes before approval", () => {
     assert.notEqual(result.status, 0, "checker accepted resume before approval");
     assert.match(
       result.stderr,
-      /commands\/loop\.md: resume preflight must use read-only loop-state inspect/,
+      /commands\/loop\.md: resume preflight must use read-only oak state inspect/,
     );
     assert.match(
       result.stderr,
-      /commands\/loop\.md: loop-state resume cannot run before approval/,
+      /commands\/loop\.md: oak state resume cannot run before approval/,
     );
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("harness rejects a project-relative loop-state call", () => {
+test("harness rejects a loop that calls the state script directly", () => {
   const cwd = makeFixture();
   try {
     writeLoopFixture(
@@ -1072,10 +1072,10 @@ test("harness rejects a project-relative loop-state call", () => {
     );
 
     const result = runHarness(cwd);
-    assert.notEqual(result.status, 0, "checker accepted a project-relative loop-state call");
+    assert.notEqual(result.status, 0, "checker accepted a direct loop-state call");
     assert.match(
       result.stderr,
-      /commands\/loop\.md: loop-state must run from the config directory, not project-relative scripts\//,
+      /commands\/loop\.md: loop state must be written through oak state, not loop-state\.mjs/,
     );
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
@@ -1116,24 +1116,50 @@ test("harness rejects a project-relative mission-status call", () => {
   }
 });
 
-test("harness rejects a lead allowlist that only matches project-relative loop-state", () => {
-  const cwd = makeFixture();
-  try {
-    const lead = fs.readFileSync(path.join(cwd, "agents/lead.md"), "utf8");
-    write(
+test("harness rejects a shell that cannot run its orders or that can write", async (t) => {
+  for (const [label, rel, mutate, pattern] of [
+    [
+      "a required command left to ask",
+      "agents/developer.md",
+      (source) => source.replace('    "oak verify *": allow\n', ""),
+      /agents\/developer\.md: orders `oak verify plan --root \.`, which developer may not run/,
+    ],
+    [
+      "a command of lead that nobody may run",
+      "agents/developer.md",
+      (source) => source.replace('    "oak state *": allow\n', ""),
+      /commands\/loop\.md: orders `oak state init [^`]*`, which lead and developer may not run/,
+    ],
+    [
+      "a reviewer that asks, which --auto approves",
+      "agents/reviewer.md",
+      (source) => source.replace('    "*": deny\n    "git status', '    "*": ask\n    "git status'),
+      /agents\/reviewer\.md: shell can write: `touch out\.txt` resolves to ask/,
+    ],
+    [
+      "an inspection command that executes",
       "agents/lead.md",
-      lead.replace('"node *scripts/loop-state.mjs inspect*"', '"node scripts/loop-state.mjs inspect*"'),
-      cwd,
-    );
-
-    const result = runHarness(cwd);
-    assert.notEqual(result.status, 0, "checker accepted a lead allowlist that denies the kit runtime");
-    assert.match(
-      result.stderr,
-      /agents\/lead\.md: missing bash allow "node \*scripts\/loop-state\.mjs inspect\*": allow/,
-    );
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
+      (source) => source.replace('    "ls *": allow\n', '    "ls *": allow\n    "find *": allow\n'),
+      /agents\/lead\.md: shell can write: `find [^`]*` resolves to allow/,
+    ],
+    [
+      "rules the checker cannot read",
+      "agents/reviewer.md",
+      (source) => source.replace(/\n  read:\n(?:    .*\n)+/, '\n  read: {"*": allow}\n'),
+      /agents\/reviewer\.md: cannot check permission read: write one rule per line/,
+    ],
+  ]) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        write(rel, mutate(fs.readFileSync(path.join(cwd, rel), "utf8")), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, "checker accepted a shell that contradicts its contract");
+        assert.match(result.stderr, pattern);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
   }
 });
 

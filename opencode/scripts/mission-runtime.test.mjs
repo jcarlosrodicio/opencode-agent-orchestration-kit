@@ -69,8 +69,23 @@ test("ignores child sessions and duplicate events", async () => {
     root_session_id: "root-3",
     child_session_ids: ["child-1"],
     event_count: 5,
-    unique_event_count: 2,
   });
+});
+
+test("notifies every change of activity once, however often its event repeats", async () => {
+  const activities = [];
+  const observer = createMissionObserver({ notify: async value => activities.push(value.activity) });
+
+  await observer.observe(rootCreated("root-5"));
+  for (let turn = 0; turn < 3; turn += 1) {
+    await observer.observe(status("root-5", "busy"));
+    await observer.observe({ type: "message.part.updated", properties: { sessionID: "root-5", part: { text: `${turn}` } } });
+    await observer.observe({ type: "chat.message", properties: { sessionID: "root-5" } });
+    await observer.observe(status("root-5", "idle"));
+    await observer.observe({ type: "session.idle", properties: { sessionID: "root-5" } });
+  }
+
+  assert.deepEqual(activities, ["running", "idle", "running", "idle", "running", "idle"]);
 });
 
 test("notification failures are logged and never escape the observer", async () => {

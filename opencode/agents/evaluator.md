@@ -15,8 +15,8 @@ permission:
     "docs/ai/evolution/**": allow
   bash:
     "*": ask
-    "git status*": allow
-    "git diff*": allow
+    "git status *": allow
+    "git diff *": allow
     "opencode run --format json --thinking *": allow
     "npm test*": allow
     "pnpm test*": allow

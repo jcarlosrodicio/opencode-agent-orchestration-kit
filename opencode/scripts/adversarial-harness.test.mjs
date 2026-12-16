@@ -252,7 +252,9 @@ const handlers = {
       "review_tests.md",
       "review_api.md",
     ]) {
-      assert.match(readAgent(path.join("agents", name)), /"rtk \*": ask/);
+      const content = readAgent(path.join("agents", name));
+      assert.match(content, /^ {4}"\*": deny$/m);
+      assert.deepEqual(content.match(/"rtk (?!git (?:status|diff|log) \*)[^"]*"/g), null);
     }
   },
 
