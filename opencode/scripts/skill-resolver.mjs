@@ -24,6 +24,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 // ── Constants ────────────────────────────────────────────────────────────
 
@@ -577,8 +578,7 @@ function main() {
 
 // Run CLI when invoked directly
 const isMainModule =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  isEntrypoint(import.meta.url);
 
 if (isMainModule) {
   main();

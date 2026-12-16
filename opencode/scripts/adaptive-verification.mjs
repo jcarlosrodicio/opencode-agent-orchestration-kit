@@ -140,8 +140,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 export const PLAN_SCHEMA = "oak.verification.plan/1";
 export const EVIDENCE_SCHEMA = "oak.verification/1";
@@ -1325,30 +1327,49 @@ function invalidateEvidence(file) {
 
 // --- commands -------------------------------------------------------------
 
+const OUTPUT_TAIL_BYTES = 4096;
+
+/**
+ * Run a command and keep only the end of its output, for the failure message.
+ * The output goes to a file that is unlinked as soon as it is open: nothing
+ * stays on disk, and a background process that inherits it cannot block the
+ * run the way an open pipe would.
+ */
+function runWithTail(context, command, args) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "oak-verify-"));
+  const file = path.join(directory, "output");
+  const fd = fs.openSync(file, "wx+", 0o600);
+  fs.rmSync(directory, { recursive: true, force: true });
+  try {
+    const result = spawnSync(command, args, {
+      cwd: context.root,
+      stdio: ["ignore", fd, fd],
+      shell: false,
+      env: process.env,
+    });
+    const { size } = fs.fstatSync(fd);
+    const tail = Buffer.alloc(Math.min(size, OUTPUT_TAIL_BYTES));
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+    return { result, output: stripVTControlCharacters(tail.toString("utf8")).trim() };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function runCommand(context, argv) {
-  const result = spawnSync(argv[0], argv.slice(1), {
-    cwd: context.root,
-    stdio: ["ignore", "ignore", "ignore"],
-    shell: false,
-    env: process.env,
-  });
-  if (result.error) return { ok: false, code: "spawn_error" };
-  if (result.signal) return { ok: false, code: "signaled" };
-  return { ok: result.status === 0, code: result.status === 0 ? null : `exit_${result.status}` };
+  const { result, output } = runWithTail(context, argv[0], argv.slice(1));
+  if (result.error) return { ok: false, code: "spawn_error", output: result.error.message };
+  if (result.signal) return { ok: false, code: "signaled", output };
+  return { ok: result.status === 0, code: result.status === 0 ? null : `exit_${result.status}`, output };
 }
 
 function runNorma(context) {
   if (notSupportedPlatform()) return { ok: false, code: "unsupported_platform" };
   const runner = path.join(context.root, NORMA_RUNNER_PATH);
-  const result = spawnSync("sh", [runner, "--changed"], {
-    cwd: context.root,
-    stdio: ["ignore", "ignore", "ignore"],
-    shell: false,
-    env: process.env,
-  });
-  if (result.error) return { ok: false, code: "runner_unavailable" };
-  if (result.signal) return { ok: false, code: "runner_signaled" };
-  return { ok: result.status === 0, code: result.status === 0 ? null : `runner_exit_${result.status}` };
+  const { result, output } = runWithTail(context, "sh", [runner, "--changed"]);
+  if (result.error) return { ok: false, code: "runner_unavailable", output: result.error.message };
+  if (result.signal) return { ok: false, code: "runner_signaled", output };
+  return { ok: result.status === 0, code: result.status === 0 ? null : `runner_exit_${result.status}`, output };
 }
 
 // --- stamp ----------------------------------------------------------------
@@ -1541,13 +1562,13 @@ export function verify({ root, slug, now = () => new Date() } = {}) {
         policy: null,
         runner: extra.runner ?? null,
         now,
-        error: new VerificationError(extra.code ?? "verification_failed", message),
+        error: new VerificationError(extra.code ?? "verification_failed", message, { output: extra.output }),
       });
 
       const before = stampMarker(context);
       const startedMs = Date.now();
       const run = runNorma(context);
-      if (!run.ok) failNorma(`scripts/harness/verify --changed failed (${run.code})`);
+      if (!run.ok) failNorma(`scripts/harness/verify --changed failed (${run.code})`, { output: run.output });
       const read = readStamp(context);
       if (!read.ok) failNorma(`the runner left no usable stamp (${read.error})`);
       // Exit 0 without writing inherits nothing: the stamp must be new on disk.
@@ -1611,6 +1632,7 @@ export function verify({ root, slug, now = () => new Date() } = {}) {
           now,
           error: new VerificationError("verification_failed", `a required command failed (${run.code})`, {
             command: argv,
+            output: run.output,
           }),
         });
       }
@@ -1817,11 +1839,14 @@ export function main(argv = process.argv.slice(2), io = { stdout: process.stdout
   } catch (error) {
     const code = error instanceof VerificationError ? error.code : "error";
     io.stderr.write(`${code}: ${error.message}\n`);
+    const { command: failed, output } = error.details ?? {};
+    if (failed) io.stderr.write(`command: ${JSON.stringify(failed)}\n`);
+    if (output) io.stderr.write(`end of its output (not recorded in the evidence):\n${output}\n`);
     return code === "invalid_argument" ? 2 : 1;
   }
 }
 
-const isDirect = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const isDirect = isEntrypoint(import.meta.url);
 if (isDirect) {
   process.exitCode = main();
 }

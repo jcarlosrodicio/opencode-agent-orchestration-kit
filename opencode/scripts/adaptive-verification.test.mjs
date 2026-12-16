@@ -344,6 +344,27 @@ test("the loops directory may not be a symlink", (t) => {
   assert.throws(() => verify({ root, slug: "x" }), assertCode("unsafe_path"));
 });
 
+test("a failed command is named with the end of its output, outside the evidence", (t) => {
+  const { root } = policyRepo(t, {
+    unit: [
+      process.execPath,
+      "-e",
+      "console.log('FIRST-LINE'); console.log('x'.repeat(20000)); console.error('\\u001b[31mgot ' + (40 + 2) + '\\u001b[0m'); process.exit(3)",
+    ],
+  });
+  write(root, "src/a.js", "export const a = 2;\n");
+  let stderr = "";
+  const io = { stdout: { write() {} }, stderr: { write: (text) => { stderr += text; } } };
+
+  assert.equal(main(["verify", "--root", root, "--slug", "diagnosis"], io), 1);
+  assert.match(stderr, /^verification_failed: a required command failed \(exit_3\)\ncommand: \[.*process\.exit\(3\)/);
+  assert.match(stderr, /\nx+\ngot 42\n$/);
+  assert.equal(stderr.includes("FIRST-LINE\n"), false);
+  assert.ok(stderr.length < 5000);
+  assert.equal(evidenceText(root, "diagnosis").includes("got 42"), false);
+  assert.equal(readEvidence(root, "diagnosis").result, "failed");
+});
+
 test("output and environment are never persisted", (t) => {
   const secret = "OAK_SECRET_VALUE_9f3c";
   process.env.OAK_TEST_SECRET = secret;
@@ -611,7 +632,7 @@ schema=norma.stamp/2
   printf 'run_id=-\\n'
 } > .harness/stamp
 exit_code=$(get exit)
-[ -z "$exit_code" ] || exit "$exit_code"
+[ -z "$exit_code" ] || { echo "fake runner refused"; exit "$exit_code"; }
 `;
 
 function normaRepo(t, { version = "0.30.0", optIn = true, ignored = true, runner = true } = {}) {
@@ -693,7 +714,10 @@ test("inspect refuses evidence once the runner changed", (t) => {
 test("a runner exit code or an unusable stamp is a failed run, not a pass", (t) => {
   const { root } = normaRepo(t);
   setFake(root, { marker: marker(t), exit: 1 });
-  assert.throws(() => verify({ root, slug: "exit" }), assertCode("verification_failed"));
+  let stderr = "";
+  const io = { stdout: { write() {} }, stderr: { write: (text) => { stderr += text; } } };
+  assert.equal(main(["verify", "--root", root, "--slug", "exit"], io), 1);
+  assert.match(stderr, /runner_exit_1[\s\S]*not recorded in the evidence\):\nfake runner refused\n$/);
   assert.equal(readEvidence(root, "exit").result, "failed");
 
   setFake(root, { marker: marker(t), stamp: "bad" });

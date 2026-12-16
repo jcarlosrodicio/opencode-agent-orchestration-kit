@@ -15,7 +15,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 import {
   EVIDENCE_DIR,
@@ -25,6 +24,7 @@ import {
   VerificationError,
   verificationPlan,
 } from "./adaptive-verification.mjs";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 // ── Directories to always skip ──────────────────────────────────────────
 
@@ -578,8 +578,7 @@ function main() {
 
 // Run CLI when invoked directly (not imported as module)
 const isMainModule =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  isEntrypoint(import.meta.url);
 
 if (isMainModule) {
   main();

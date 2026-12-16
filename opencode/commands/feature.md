@@ -10,9 +10,8 @@ $ARGUMENTS
 
 Run the feature flow with explicit barriers.
 
-> Routing: for free-form messages without a command, `lead` uses the declarative
-> routing table in `docs/ai/harness/commands.md` (section "Declarative routing").
-> In `/feature` the mandatory flow below applies and takes precedence.
+> Routing: the mandatory flow below takes precedence over the routing `lead`
+> applies to free-form messages.
 
 ## Init/context policy
 
@@ -57,7 +56,7 @@ turn init into technical discovery.
     criteria and review tier. `lead` writes the brief; another agent implements
     it.
 11. The handoff to review follows "Verification ordering" in
-    `docs/ai/harness/agents.md`: `developer` commits the code and every
+    `oak-contracts`: `developer` commits the code and every
     versioned artifact, runs `oak verify` on that clean HEAD, and only then
     invites the review.
 12. Invoke `reviewer` after implementation with the task/spec, the brief, diff

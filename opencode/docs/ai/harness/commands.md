@@ -93,7 +93,7 @@ Criteria:
 - `lead` writes the preflight brief (`objective`, `diff_base`, `review_scope`,
   acceptance criteria, review tier) and another agent implements it.
   Verification and review then follow "Verification ordering" in
-  `docs/ai/harness/agents.md`: commit first, verify the clean HEAD, review it.
+  `oak-contracts`: commit first, verify the clean HEAD, review it.
 - Only blocking findings reopen the work; a non-blocking observation is
   reported, not turned into an iteration.
 - `lead` does not replace `reviewer`; it only consolidates the verdict and sends
@@ -176,7 +176,7 @@ Criteria:
   authority to approve or escalate.
 - `developer` commits the change and its versioned artifacts, then verifies that
   clean HEAD before the review, following "Verification ordering" in
-  `docs/ai/harness/agents.md`. Only blocking findings are the next action.
+  `oak-contracts`. Only blocking findings are the next action.
 - `developer` synchronizes the verdict into state without mixing in
   implementation changes; this administrative write does not consume an
   iteration and stays under `.opencode/` so the verified tree does not move.
@@ -208,7 +208,7 @@ its autonomy log under `docs/ai/runs/` with each iteration, keeps its review
 rounds and run summary under `.opencode/runs/`, and ends at an open pull
 request through `oak deliver`, with CI classified; it never merges. `/loop`
 retains its human gate and three-iteration bound. Its iterations follow
-"Verification ordering" in `docs/ai/harness/agents.md`: nothing versioned moves
+"Verification ordering" in `oak-contracts`: nothing versioned moves
 after the verification.
 
 Its rules (iteration budget, cycle, stop reasons, hard limits, denylist and
@@ -234,7 +234,7 @@ must respect them; there is no automatic temporal backoff (no runtime).
   twice, `lead` escalates to `reviewer` or closes with `status: blocked` and
   `blocking_questions` instead of retrying indefinitely.
 - **`reviewer`**: a final review runs at most the rounds "Stage 5 Rounds" in
-  `skills/oak-adversarial-review/SKILL.md` allows; when the last one still blocks, `lead`
+  `oak-adversarial-review` allows; when the last one still blocks, `lead`
   declares it blocked. `/plan` keeps its single correction pass.
 - **`/loop`**: maximum 3 iterations per invocation (unchanged; reference to the
   `/loop` contract).
@@ -276,7 +276,7 @@ Criteria:
 - Keep reasonable minimum validation and do not add mandatory review/evaluation
   unless the parent flow requires it.
 - A change that will be reviewed or delivered follows "Verification ordering" in
-  `docs/ai/harness/agents.md`: commit, then verify the clean HEAD, then review.
+  `oak-contracts`: commit, then verify the clean HEAD, then review.
 
 ### `/test`
 
@@ -290,7 +290,7 @@ Criteria:
 - Does not replace `/feature` when research, design, spec, or scope decisions
   are missing.
 - A test change that lands in the repository follows "Verification ordering" in
-  `docs/ai/harness/agents.md`; `verification-loop` is its checklist, never a
+  `oak-contracts`; `verification-loop` is its checklist, never a
   second selector, a coverage target or a cadence.
 
 ### `/code-simplify`
@@ -483,6 +483,6 @@ Criteria:
   a second selector beside Norma or a policy.
 - The context file is a versioned artifact: it is committed before the
   verification and review of the change that produced it ("Verification
-  ordering" in `docs/ai/harness/agents.md`).
+  ordering" in `oak-contracts`).
 - `lead` reads `PROJECT_CONTEXT.md` at the start of `/feature` and `/plan` when
   it exists.

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   LoopStateError,
   inspectLoopState,
   readLoopHistory,
 } from "./loop-state.mjs";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
@@ -119,8 +119,7 @@ export function main(argv = process.argv.slice(2), output = process.stdout) {
   return mission;
 }
 
-const isDirect = process.argv[1]
-  && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const isDirect = isEntrypoint(import.meta.url);
 
 if (isDirect) {
   try {

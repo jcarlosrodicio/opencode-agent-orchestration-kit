@@ -33,6 +33,7 @@ scripts/check-use-cases.mjs
 scripts/check-use-cases.test.mjs
 scripts/package-smoke.sh
 scripts/package-smoke.mjs
+scripts/first-session-smoke.mjs
 scripts/package-smoke.test.mjs
 scripts/benchmark-tool-paths.mjs
 scripts/benchmark-tool-paths.test.mjs
@@ -83,6 +84,8 @@ opencode/runtime/v2/mission-events.d.mts
 opencode/runtime/v2/mission-events.test.mjs
 opencode/plugins/mission-runtime.test.mjs
 opencode/tools/open_design.ts
+opencode/tools/plugin-sdk.mjs
+opencode/tools/plugin-sdk.d.mts
 opencode/tools/open-design-http.mjs
 opencode/tools/open-design-tools.mjs
 opencode/tools/open-design-tools.d.mts
@@ -114,6 +117,7 @@ opencode/scripts/shell-export-policy.test.mjs
 opencode/scripts/task-run.mjs
 opencode/scripts/task-run.d.mts
 opencode/scripts/task-run.test.mjs
+opencode/scripts/entrypoint.mjs
 opencode/scripts/deliver.mjs
 opencode/scripts/deliver.d.mts
 opencode/scripts/deliver.test.mjs
@@ -124,6 +128,9 @@ opencode/commands/test.md
 opencode/commands/code-simplify.md
 opencode/docs/ai/harness/README.md
 opencode/docs/ai/harness/agents.md
+opencode/skills/oak-contracts/SKILL.md
+opencode/skills/oak-review-backend/SKILL.md
+opencode/skills/oak-review-frontend/SKILL.md
 opencode/docs/ai/harness/commands.md
 opencode/docs/ai/harness/evidence.md
 opencode/docs/ai/harness/checks.md

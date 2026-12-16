@@ -56,7 +56,7 @@ minimum is mechanical, from the Stage 1 file list and, when `lead` ran
 `risk_flags`:
 
 - **deep** when any file touches a protected path of "Small-gate closeout
-  without review" in `docs/ai/harness/agents.md` (auth/sessions, secrets or
+  without review" in `oak-contracts` (auth/sessions, secrets or
   `.env`, exported public API, migrations, CI, or the harness itself: `agents/`,
   `commands/`, `skills/`, `docs/ai/harness/`, `scripts/`, `AGENTS.md`), matched
   with or without a leading directory such as `opencode/`; or payments or

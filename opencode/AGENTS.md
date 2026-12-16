@@ -1,7 +1,9 @@
 # Global Rules for OpenCode
 
-This file is the short map for the harness. Detailed contracts live in
-`docs/ai/harness/`; harness evolution records live in `docs/ai/evolution/`.
+This file is the short map for the harness. A heading quoted from a skill,
+such as `oak-contracts`, is a pointer: load that skill and apply that section.
+`docs/ai/harness/` and `docs/ai/evolution/` belong to the kit's own repository;
+in any other project they are out of reach and nothing you need is only there.
 
 ## Work model
 
@@ -30,7 +32,7 @@ This file is the short map for the harness. Detailed contracts live in
 - `debugger`: optional traces, root causes, and attribution sidecar.
 - `evolver`: sidecar only for OpenCode harness evolution.
 
-See `docs/ai/harness/agents.md` for full contracts.
+Contracts several agents share are in `oak-contracts`.
 
 ## Base flows
 
@@ -41,8 +43,6 @@ See `docs/ai/harness/agents.md` for full contracts.
 - Design: `designer -> open design`.
 - Bounded manual loop: human gate -> `developer -> reviewer -> developer (state sync)`, at most 3 iterations per invocation.
 - AHE evolution: `evaluator -> debugger -> evolver -> lead approval -> developer -> evaluator -> debugger -> reviewer`.
-
-See `docs/ai/harness/commands.md` for command contracts.
 
 ## General rules
 
@@ -61,7 +61,7 @@ See `docs/ai/harness/commands.md` for command contracts.
   exact pinned version and explicit human approval before installation.
 - Human approval requiring HITL is persisted in a durable `handoff_packet`
   (`.opencode/handoffs/<slug>.md` with `approval_status`) to survive session
-  restarts; see `docs/ai/harness/agents.md`.
+  restarts; see "Durable `handoff_packet` (resumable HITL)" in `oak-contracts`.
 - Persistent memory/MCP context is a hint (`memory-as-hint`), not a source of
   truth. Verify against current repository/artifact state before acting when it
   affects decisions.
@@ -94,8 +94,6 @@ Evidence types:
 - `transcript_replay`: `opencode run --format json --thinking` execution.
 - `live_smoke`: real repo, app, browser, or runtime check.
 - `manual_oracle`: documented human judgment.
-
-See `docs/ai/harness/evidence.md` for evidence thresholds.
 
 ## AHE evolution
 

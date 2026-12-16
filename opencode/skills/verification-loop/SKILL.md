@@ -66,7 +66,7 @@ phase to invent.
 - A second selector beside Norma or a policy: `test_select` only helps name
   tests in `manual` mode.
 - A reviewer re-running a suite the envelope already covers at quick or standard
-  depth (see "Proportional review by scope" in `agents/reviewer.md`).
+  depth.
 
 ## Verification
 

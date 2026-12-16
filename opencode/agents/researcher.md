@@ -2,7 +2,11 @@
 description: Technical and product researcher. Verifies docs, code, APIs, libraries, alternatives, and risks.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow

@@ -435,6 +435,12 @@ test("[D004] doctor diagnostic dependencies validates direct installed packages 
   fs.rmSync(path.join(healthy.targetRoot, "node_modules", "@opentui", "solid"), { recursive: true });
   const missing = await healthy.manager.run("doctor", { targetRoot: healthy.targetRoot });
   assert.equal(missing.report.checks.find((entry) => entry.id === "dependencies").status, "action-required");
+
+  // A fresh install has none of them, and only the optional tools need them.
+  fs.rmSync(path.join(healthy.targetRoot, "node_modules"), { recursive: true });
+  const fresh = await healthy.manager.run("doctor", { targetRoot: healthy.targetRoot });
+  assert.equal(fresh.report.checks.find((entry) => entry.id === "dependencies").status, "info");
+  assert.equal(fresh.exitCode, 0);
 });
 
 test("[D005] doctor diagnostic required-configuration accepts valid managed configuration", async (t) => {
@@ -1761,6 +1767,26 @@ test("[S016] rollback recovers an interrupted forward operation to exact pre-sta
   assert.equal(fs.existsSync(path.join(targetRoot, "agents/lead.md")), false);
   assert.equal(fs.existsSync(path.join(targetRoot, ".oak", "transaction.json")), false);
   assert.equal(fs.existsSync(path.join(targetRoot, ".oak", "lock.json")), false);
+});
+
+test("install names the optional dependency step until it is done", async (t) => {
+  const fixture = makeFixture(t);
+  put(fixture.sourceRoot, "package.json", "{}\n");
+  const run = async (...args) => {
+    const stdout = capture();
+    const code = await main([...args, "--target", fixture.targetRoot], {
+      sourceRoot: fixture.sourceRoot,
+      versionProvider: () => "1.0.0",
+      stdout: stdout.stream,
+      stderr: capture().stream,
+    });
+    assert.equal(code, 0);
+    return stdout.read();
+  };
+  assert.doesNotMatch(await run("install", "--dry-run"), /npm ci/);
+  assert.match(await run("install"), /^next: .*run npm ci --ignore-scripts in "\//m);
+  fs.mkdirSync(path.join(fixture.targetRoot, "node_modules"));
+  assert.doesNotMatch(await run("upgrade"), /npm ci/);
 });
 
 function preservedFixture(t) {

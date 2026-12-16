@@ -4,7 +4,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
 import { SESSION_TABLES_SQL, pickSessionSchemas, sessionQueries } from "./session-sources.mjs";
 import {
   EVIDENCE_LIMITS,
@@ -18,6 +17,7 @@ import {
   sanitizeForPublic,
   writeFileAtomicSecure,
 } from "./session-evidence-storage.mjs";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 function fail(message) {
   console.error(message);
@@ -897,7 +897,7 @@ export async function main(argv = process.argv.slice(2)) {
   console.log(`Evidence root: ${root}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntrypoint(import.meta.url)) {
   main().catch((error) => {
     console.error(error.message);
     process.exit(1);

@@ -12,6 +12,7 @@ import {
   resolveBaseRef,
   verificationPlan,
 } from "./adaptive-verification.mjs";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 const DEFAULT_BUDGETS = {
   max_reviewers: 3,
@@ -1121,7 +1122,7 @@ function cleanupWorkspace(manifest) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntrypoint(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
     const manifest = prepareReviewWorkspace(options);

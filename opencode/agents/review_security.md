@@ -2,7 +2,11 @@
 description: Focused reviewer for security, auth, permissions, secrets, migrations, infrastructure, and supply chain.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow
@@ -18,6 +22,8 @@ permission:
   skill:
     "*": deny
     "code-review-and-quality": allow
+    "oak-review-backend": allow
+    "oak-review-frontend": allow
   lsp: allow
   external_directory: deny
 ---

@@ -433,7 +433,7 @@ After a tagged release is published, you can install the same CLI directly
 from GitHub without keeping a checkout:
 
 ```bash
-npm install --global "git+https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git#v1.5.0"
+npm install --global "git+https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git#v1.5.1"
 oc-switch
 ```
 
@@ -463,13 +463,7 @@ shell.
 Pi has its own independent `pi-switch`; its catalog comes only from Pi's
 `pi --list-models` command.
 
-### 3. Install local plugin dependencies
-
-```bash
-(cd opencode && npm ci --ignore-scripts)
-```
-
-### 4. Load the kit without global installation
+### 3. Load the kit without global installation
 
 ```bash
 export OPENCODE_CONFIG_DIR="$PWD/opencode"
@@ -478,6 +472,8 @@ opencode
 ```
 
 OpenCode now loads the configuration from this repository instead of your default global config.
+Only the optional Open Design tools need dependencies; see
+[after installation](docs/installation.md#after-installation).
 
 Try one of these commands:
 
@@ -563,7 +559,8 @@ Use `--force` only on initial install to authorize replacement of colliding regu
 
 It never authorizes directory or symlink replacement, unsafe paths, state repair, upgrade conflicts, or deletion of user-modified files.
 
-After global installation, install the OpenCode config dependencies:
+OpenCode starts with the kit as soon as it is installed. The Open Design tools
+are the only part that needs npm dependencies; if you use them, run:
 
 ```bash
 (cd "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" && npm ci --ignore-scripts)
@@ -912,7 +909,7 @@ Validate only the canonical identity and current release note with:
 
 ```bash
 npm run check:version
-node scripts/version.mjs --check-tag v1.5.0
+node scripts/version.mjs --check-tag v1.5.1
 ```
 
 Tag validation compares an explicitly supplied tag with the package identity.
@@ -1020,7 +1017,7 @@ The shipped OpenCode configuration contains:
 | `skills/` | Local process skills |
 | `tools/` | Custom TypeScript tools |
 | `plugins/` | Bundled OpenCode/TUI plugins |
-| `references/` | Reusable checklists referenced by skills |
+| `references/` | Checklists for people; agents work from the skills |
 | `docs/ai/harness/` | Agent, command, evidence, and validation contracts |
 | `docs/ai/evolution/` | Harness-evolution benchmark and evidence records |
 | `scripts/check-harness.mjs` | Mechanical harness validation |
@@ -1029,7 +1026,7 @@ The shipped OpenCode configuration contains:
 
 The default OpenCode permissions are conservative:
 
-- Reads are allowed.
+- Reads are allowed, except `.env` files, which ask. See [what that covers](docs/security.md#env-files).
 - Edits ask by default.
 - Bash commands ask by default.
 - External directories are denied.
@@ -1078,11 +1075,8 @@ Also verify that `opencode` is available on `PATH`.
 Verify:
 
 1. `tui.json` contains the bundled plugin entry.
-2. `npm ci --ignore-scripts` was run in the OpenCode config directory while
-   its shipped manifests were intact (or preserved manifests were reviewed and
-   merged before selecting another install command).
-3. OpenCode was restarted.
-4. The current OpenCode TUI exposes child-session information to plugins.
+2. OpenCode was restarted.
+3. The current OpenCode TUI exposes child-session information to plugins.
 
 ### Designer cannot access Open Design
 

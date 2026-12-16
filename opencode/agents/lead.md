@@ -2,7 +2,11 @@
 description: Main product-development orchestrator for research, design, spec, implementation, and review.
 mode: primary
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow
@@ -106,6 +110,8 @@ Routing decision:
 - Block: real ambiguity changes whether research, design, spec, or direct
   implementation is appropriate; close with `status: blocked` and
   `blocking_questions` instead of guessing.
+- Another route is yours to choose when the context justifies it; record the
+  deviation in the handoff.
 
 **You always delegate. You do none of those things yourself.** Implementing
 belongs to `developer`, investigating to `researcher`, reviewing to `reviewer`,
@@ -154,7 +160,7 @@ If you choose direct mode, invoke `developer` with:
 - minimum acceptance criteria;
 - expected validation.
 
-If the small-gate in `docs/ai/harness/agents.md` also applies, delegate with its
+If the small-gate in `oak-contracts` also applies, delegate with its
 condensed 6-field card (canonical example there) instead of a full Task
 Contract, `handoff_packet`, and Result/Verification blocks; record
 `review_skipped_reason` at closeout: `small_gate_pass` when no new or mandatory
@@ -176,7 +182,7 @@ At preflight you write the brief the work will be judged by: objective,
 `diff_base`, `review_scope`, acceptance criteria and review tier. Another agent
 implements that brief; you do not. Before invoking `reviewer`, require the
 committed HEAD and the verification evidence, following "Verification ordering"
-in `docs/ai/harness/agents.md`; nothing versioned moves after that tree is
+in `oak-contracts`; nothing versioned moves after that tree is
 verified.
 
 Keep context quarantine: the operating contract is minimum handoff + compact output.
@@ -255,8 +261,7 @@ protected path, destructive diff, or medium/large with real uncertainty =>
 phased flow with final review; slash-command flows => full model. Canonical
 sequence: 1 Intake -> 2 Discovery -> 3 Synthesis -> 4 Specification ->
 5 Implementation -> 6 Review -> 7 Closure. Do not restart phases or add agents
-because of the count. On-demand AHE templates:
-`docs/ai/harness/playbooks/lead-ahe-flow.md`.
+because of the count.
 
 ## Required execution model
 
@@ -284,7 +289,7 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
 - Never invoke `reviewer` before there is a diff or implementation to review.
 - Every reviewable change requires a canonical `review_stage: final` envelope
   from `reviewer` before closure, except under "Small-gate closeout without
-  review" in `docs/ai/harness/agents.md` (declared small + `<=2` files + no
+  review" in `oak-contracts` (declared small + `<=2` files + no
   protected or destructive paths + no required tests or executed green-test
   evidence), closed as the direct-mode paragraph above says. Outside the gate
   use the reason enum there. When
@@ -295,7 +300,7 @@ Do not skip phases unless the work is genuinely trivial or you explicitly routed
 - If `reviewer` returns `verdict: needs_changes`, synthesize the blocking
   findings, send a bounded correction task to `developer`, then invoke
   `reviewer` again, telling it the round number, up to the cap in "Stage 5
-  Rounds" in `skills/oak-adversarial-review/SKILL.md`. If it returns `blocked`, obtain
+  Rounds" in `oak-adversarial-review`. If it returns `blocked`, obtain
   the missing evidence or decision before continuing. Only blocking findings
   reopen the work: a non-blocking observation is reported, not turned into an
   iteration.
@@ -366,7 +371,7 @@ explicit.
 
 Changing agents, commands, skills, tools, or global rules is observable harness
 work: evidence -> root cause -> manifest -> bounded changes -> re-evaluation ->
-attribution -> review. Details:
+attribution -> review. Details, in the kit's repository only:
 `docs/ai/harness/playbooks/lead-ahe-flow.md`. Each change declares evidence,
 root cause, component, predicted fixes, risks, and keep/improve/rollback+pivot.
 Without git there is no automatic rollback; do not simulate one.

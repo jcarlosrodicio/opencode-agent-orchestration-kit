@@ -48,6 +48,7 @@ path scripts/check-use-cases*            docs
 path scripts/manage-installation*        install
 path scripts/install-smoke.sh            install
 path scripts/package-smoke*              install
+path scripts/first-session-smoke*        install
 path scripts/oak*                        cli
 path scripts/oc-switch*                  cli
 # version.mjs is read by both the CLI checks and the installation lifecycle.
@@ -99,6 +100,7 @@ path opencode/scripts/token-tree-usage*           runtime
 path opencode/scripts/mission-runtime*            runtime
 path opencode/scripts/project-capability-snapshot* runtime
 path opencode/scripts/session-evidence-storage*   delivery typecheck
+path opencode/scripts/entrypoint*                 cli delivery runtime
 path opencode/scripts/deliver*                    delivery
 path opencode/scripts/loop-state*                 delivery
 path opencode/scripts/mission-status*             delivery

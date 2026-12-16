@@ -118,6 +118,9 @@ publication has been authorized:
 
 ```bash
 npm run check:release
+for LINE in opencode opencode_v2; do
+  npm run first-session-smoke -- "$(node -p "require('./compatibility.json').${LINE}.stable_tested")"
+done
 VERSION="$(node -p "require('./package.json').version")"
 mkdir -p dist
 npm pack --pack-destination dist
@@ -129,6 +132,11 @@ TAG="$(git describe --tags --exact-match)"
 node scripts/version.mjs --check-tag "$TAG"
 npm publish "./dist/opencode-agent-orchestration-kit-${VERSION}.tgz"
 ```
+
+`first-session-smoke` installs the packed kit into an empty `HOME` and opens a
+real OpenCode session from another project, with a scripted provider instead of
+a model. It is the only check that sees what a new user sees, so run it on the
+tested version of both OpenCode lines before every release.
 
 Keep the leading `./`: npm reads `dist/<name>.tgz` as a GitHub `owner/repo`
 shorthand and fails with a git error. With two-factor authentication, npm asks

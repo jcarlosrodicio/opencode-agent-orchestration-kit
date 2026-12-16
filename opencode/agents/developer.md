@@ -2,7 +2,11 @@
 description: Senior developer. Implements approved tasks, changes code, and runs validation.
 mode: all
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow
@@ -77,6 +81,7 @@ permission:
     "api-and-interface-design": allow
     "code-simplification": allow
     "oak-commit": allow
+    "oak-contracts": allow
     "debugging-and-error-recovery": allow
     "documentation-and-adrs": allow
     "oak-runtime-verification": allow
@@ -207,7 +212,7 @@ copying the log into context.
 
 Small-scope exemption: if the handoff includes the condensed 6-field card
 (objective, success, validation, diff base, constraints, output) and the task
-meets the small-gate defined uniquely in `docs/ai/harness/agents.md`, work
+meets the small-gate defined uniquely in `oak-contracts`, work
 against that card without expanding the full Task Contract or `handoff_packet`.
 In that case the card's `output` absorbs the essentials of the Result Contract
 and Verification Envelope in a short summary; otherwise the full blocks above
@@ -272,6 +277,10 @@ it is never a second selector beside Norma or a policy.
 - Evidence is `.opencode/loops/<slug>.verification.json`, written `0600`
   through a temporary file beside the target and renamed into place. Stdout,
   stderr, environment and credentials are never written.
+- A failed command is named on stderr with the last 4 KB of its output, so fix
+  from that instead of running the suite again to see it.
+- `oak verify verify` runs the project's suite: give the shell call a timeout
+  longer than that suite takes.
 - The previous evidence is removed before anything runs: stale evidence that
   looks fresh is worse than none. A failed command, a moved tree, base, policy
   or runner, or a corrupt record publishes no pass.
@@ -292,7 +301,7 @@ Local evidence detects drift; it does not prevent deliberate falsification.
 Never put credentials in command arguments: verification records argv.
 
 A change that will be reviewed or delivered commits first and verifies after
-("Verification ordering" in `docs/ai/harness/agents.md`). Closeout artifacts
+("Verification ordering" in `oak-contracts`). Closeout artifacts
 under `.opencode/runs/` move nothing; a versioned edit after the verification
 means verifying and reviewing again.
 

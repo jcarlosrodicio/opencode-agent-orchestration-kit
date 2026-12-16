@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isEntrypoint } from "./entrypoint.mjs";
 
 export const RUN_EVENT_TYPES = Object.freeze(["agent_session", "review", "runtime_verification", "verify", "delivery", "ci"]);
 const SLUG = /^[A-Za-z0-9._-]{1,120}$/;
@@ -214,7 +214,7 @@ export function main(argv = process.argv.slice(2)) {
   process.stdout.write(`${JSON.stringify(result ?? null, null, 2)}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isEntrypoint(import.meta.url)) {
   try {
     main();
   } catch (error) {

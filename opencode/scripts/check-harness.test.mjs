@@ -581,7 +581,7 @@ state_runtime_missing: stop_and_report
 
 developer -> reviewer -> developer (state sync)
 
-"Verification ordering" in \`docs/ai/harness/agents.md\`
+"Verification ordering" in \`oak-contracts\`
 commit the change before the verification
 
 ## Phase 1
@@ -633,7 +633,7 @@ reviewer_evidence: required_subagent_attestation
 
 developer -> reviewer -> developer (state sync)
 
-"Verification ordering" in \`docs/ai/harness/agents.md\`
+"Verification ordering" in \`oak-contracts\`
 
 oak state init --root .
 task reviewer
@@ -1349,7 +1349,7 @@ test("harness rejects a closing command without the verification ordering", asyn
   for (const [label, mutate, pattern] of [
     [
       "ordering pointer removed",
-      (source) => source.replace(/"Verification ordering" in\n`docs\/ai\/harness\/agents\.md`/, ""),
+      (source) => source.replace(/"Verification ordering" in\n`oak-contracts`/, ""),
       /missing the verification ordering pointer/,
     ],
     [
@@ -1966,7 +1966,7 @@ test("harness rejects invalid router scenario canonical schema records", async (
 test("harness rejects the tested small-gate token without executed-test evidence", () => {
   const cwd = makeFixture();
   try {
-    const rel = "docs/ai/harness/agents.md";
+    const rel = "skills/oak-contracts/SKILL.md";
     const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
     assert.ok(docs.includes("exit 0"), "canonical docs lost the exit 0 condition");
     write(rel, docs.replace("exit 0", "a green suite"), cwd);
@@ -1979,7 +1979,7 @@ test("harness rejects the tested small-gate token without executed-test evidence
     );
     assert.match(
       result.stderr,
-      /docs\/ai\/harness\/agents\.md: missing small-gate token/,
+      /skills\/oak-contracts\/SKILL\.md: missing small-gate token/,
     );
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
@@ -1989,7 +1989,7 @@ test("harness rejects the tested small-gate token without executed-test evidence
 test("harness rejects small-gate docs that promise runtime enforcement", () => {
   const cwd = makeFixture();
   try {
-    const rel = "docs/ai/harness/agents.md";
+    const rel = "skills/oak-contracts/SKILL.md";
     const docs = fs.readFileSync(path.join(cwd, rel), "utf8");
     assert.ok(docs.includes("prompt-level conformance"), "canonical docs lost the conformance note");
     write(
@@ -2006,7 +2006,7 @@ test("harness rejects small-gate docs that promise runtime enforcement", () => {
     );
     assert.match(
       result.stderr,
-      /docs\/ai\/harness\/agents\.md: missing small-gate token prompt-level conformance/,
+      /skills\/oak-contracts\/SKILL\.md: missing small-gate token prompt-level conformance/,
     );
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
@@ -2479,19 +2479,19 @@ test("harness rejects existing review command invoking orchestrated review", () 
   }
 });
 
-test("harness rejects agents.md without HITL durable approval_status", () => {
+test("harness rejects oak-contracts without HITL durable approval_status", () => {
   const cwd = makeFixture();
   try {
     write(
-      "docs/ai/harness/agents.md",
-      fs.readFileSync(path.join(cwd, "docs/ai/harness/agents.md"), "utf8")
+      "skills/oak-contracts/SKILL.md",
+      fs.readFileSync(path.join(cwd, "skills/oak-contracts/SKILL.md"), "utf8")
         .replace(/approval_status/g, "approval_state"),
       cwd,
     );
 
     const result = runHarness(cwd);
-    assert.notEqual(result.status, 0, "checker accepted agents.md without HITL durable approval_status");
-    assert.match(result.stderr, /docs\/ai\/harness\/agents\.md: missing HITL durable token approval_status/);
+    assert.notEqual(result.status, 0, "checker accepted oak-contracts without HITL durable approval_status");
+    assert.match(result.stderr, /skills\/oak-contracts\/SKILL\.md: missing HITL durable token approval_status/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -2543,7 +2543,7 @@ test("harness rejects a pointer to a heading its target no longer has", () => {
 
     const result = runHarness(cwd);
     assert.notEqual(result.status, 0, "checker accepted a dead pointer");
-    assert.match(result.stderr, /points at "Stage 5 Rounds" in skills\/oak-adversarial-review\/SKILL\.md, which has no such heading/);
+    assert.match(result.stderr, /points at "Stage 5 Rounds" in oak-adversarial-review, which has no such heading/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -2560,6 +2560,89 @@ test("harness rejects a pointer to a file that does not exist", () => {
     assert.match(result.stderr, /agents\/lead\.md: points at "Stage 5 Rounds" in skills\/oak-review\/SKILL\.md, which does not exist/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("harness rejects an agent or a config that reads .env without asking", async (t) => {
+  const block = /\n  read:\n    "\*": allow\n    "\*\.env": ask\n/;
+  for (const [label, rel, mutate, pattern] of [
+    [
+      "agent back to read: allow",
+      "agents/researcher.md",
+      (source) => source.replace(/\n  read:\n(?:    .*\n)+/, "\n  read: allow\n"),
+      /agents\/researcher\.md: reads \.env without asking/,
+    ],
+    [
+      "the same permission, quoted and commented",
+      "agents/researcher.md",
+      (source) => source.replace(/\n  read:\n(?:    .*\n)+/, "\n  read: \"allow\" # everything\n"),
+      /agents\/researcher\.md: reads \.env without asking/,
+    ],
+    [
+      "a later wildcard after a comment",
+      "agents/researcher.md",
+      (source) => source.replace(block, "\n  read:\n    \"*.env\": ask\n    # everything else\n    '*': allow\n"),
+      /agents\/researcher\.md: reads app\/\.env without asking/,
+    ],
+    [
+      "a later wildcard wins over the rule",
+      "agents/researcher.md",
+      (source) => source.replace(block, '\n  read:\n    "*.env": ask\n    "*": allow\n'),
+      /agents\/researcher\.md: reads app\/\.env without asking/,
+    ],
+    [
+      "global config back to read: allow",
+      "opencode.json",
+      (source) => JSON.stringify({ ...JSON.parse(source), permission: { ...JSON.parse(source).permission, read: "allow" } }),
+      /opencode\.json: reads \.env without asking/,
+    ],
+    [
+      "global config that is not JSON, reported without a crash",
+      "opencode.json",
+      (source) => `// mine\n${source}`,
+      /opencode\.json: invalid JSON/,
+    ],
+  ]) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        write(rel, mutate(fs.readFileSync(path.join(cwd, rel), "utf8")), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, "checker accepted an unguarded .env");
+        assert.match(result.stderr, pattern);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("harness rejects a contract an installed agent cannot reach", async (t) => {
+  for (const [label, rel, mutate, pattern] of [
+    [
+      "rule left in a kit page",
+      "commands/implement.md",
+      (source) => `${source}\nFollow the small gate of \`docs/ai/harness/agents.md\`.\n`,
+      /commands\/implement\.md: names docs\/ai\/harness\/agents\.md, which an agent cannot read from a project/,
+    ],
+    [
+      "skill the agent may not load",
+      "agents/developer.md",
+      (source) => source.replace('    "oak-contracts": allow\n', ""),
+      /agents\/developer\.md: points at skill oak-contracts, which agents\/developer\.md may not load/,
+    ],
+  ]) {
+    await t.test(label, () => {
+      const cwd = makeFixture();
+      try {
+        write(rel, mutate(fs.readFileSync(path.join(cwd, rel), "utf8")), cwd);
+        const result = runHarness(cwd);
+        assert.notEqual(result.status, 0, "checker accepted an unreachable contract");
+        assert.match(result.stderr, pattern);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
   }
 });
 
@@ -2581,12 +2664,12 @@ test("harness rejects a missing canonical review profile", () => {
   const cwd = makeFixture();
   try {
     fs.rmSync(
-      path.join(cwd, "skills/code-review-and-quality/references/profiles/frontend.md"),
+      path.join(cwd, "skills/oak-review-frontend/SKILL.md"),
     );
 
     const result = runHarness(cwd);
     assert.notEqual(result.status, 0, "checker accepted a missing frontend review profile");
-    assert.match(result.stderr, /frontend\.md: missing canonical review surface/);
+    assert.match(result.stderr, /oak-review-frontend\/SKILL\.md: missing canonical review surface/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

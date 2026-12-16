@@ -2,7 +2,11 @@
 description: Visual designer, UX/UI agent, and Open Design handoff producer.
 mode: subagent
 permission:
-  read: allow
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow

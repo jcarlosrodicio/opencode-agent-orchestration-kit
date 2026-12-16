@@ -19,7 +19,7 @@ max_iterations_per_invocation: 3
 planned_iteration_budget: task_specific_1_to_6
 hard_safety_ceiling: 6
 completion_authority: reviewer_only
-canonical_review_policy: code-review-and-quality/references/review-policy.md
+canonical_review_policy: code-review-and-quality
 final_review_authority: reviewer
 canonical_state_path: .opencode/loops/<slug>.json
 history_path: .opencode/loops/<slug>.history.jsonl
@@ -52,8 +52,7 @@ The durable `handoff_packet` (`.opencode/handoffs/<slug>.md` with
 `approval_status`) persists human approval to survive session restarts. `/loop`
 keeps `.opencode/loops/<slug>.json` as canonical state,
 `.opencode/loops/<slug>.history.jsonl` as append-only history, and
-`.opencode/loops/<slug>.md` as the human view. See
-`docs/ai/harness/agents.md` section "Durable `/loop` state".
+`.opencode/loops/<slug>.md` as the human view.
 
 Each iteration follows:
 
@@ -146,7 +145,7 @@ For each available iteration:
    protected changes, one next action, and expected validation.
 2. `developer` makes one focused change, commits it with its versioned
    artifacts, and runs the verification on that clean HEAD following
-   "Verification ordering" in `docs/ai/harness/agents.md`. It records evidence
+   "Verification ordering" in `oak-contracts`. It records evidence
    in state. It cannot expand scope or declare the objective complete.
 3. Send the committed diff, contract, brief, verification evidence and
    Verification Envelope to `reviewer`.

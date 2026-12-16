@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkCompatibility } from "./check-compatibility.mjs";
 import { parseStableVersion, readCanonicalVersion, formatVersion, compareStableVersions } from "./version.mjs";
+import { isEntrypoint } from "../opencode/scripts/entrypoint.mjs";
 
 export const SCHEMA_VERSION = 1;
 export const PROTECTED_ROOT_FILES = [
@@ -1481,15 +1482,19 @@ export function createInstallationManager(options) {
       throw invalid("installed dependency contract is invalid");
     }
     const problems = [];
+    const uninstalled = inspectTargetPath(targetRoot, "node_modules", fsOps).kind === "absent";
     for (const name of Object.keys(dependencies).sort()) {
       const expected = dependencies[name];
       const locked = lockRoot.dependencies[name];
       const lockEntry = packageLock.packages?.[`node_modules/${name}`];
       const installed = readTargetJson(targetRoot, `node_modules/${name}/package.json`);
       if (typeof expected !== "string" || locked !== expected
-        || lockEntry?.version !== expected || installed?.version !== expected) {
+        || lockEntry?.version !== expected || (!uninstalled && installed?.version !== expected)) {
         problems.push(name);
       }
+    }
+    if (uninstalled && problems.length === 0) {
+      return doctorCheck("dependencies", "info", "not installed; OAK needs them only for the optional Open Design tools");
     }
     return problems.length === 0
       ? doctorCheck("dependencies", "pass", `${Object.keys(dependencies).length} direct dependencies are installed`)
@@ -2280,6 +2285,16 @@ export function createInstallationManager(options) {
   return { run };
 }
 
+// The kit starts without dependencies; only the optional Open Design tools need
+// them on OpenCode 1. A user-owned package.json gets no command that could not match it.
+function dependencyHint(sourceRoot, targetRoot) {
+  const manifests = [sourceRoot, targetRoot].map((root) => path.join(root, "package.json"));
+  if (fs.existsSync(path.join(targetRoot, "node_modules")) || !manifests.every((file) => fs.existsSync(file))) return "";
+  const [source, target] = manifests.map((file) => fs.readFileSync(file));
+  if (!source.equals(target)) return "";
+  return `next: restart OpenCode. Optional, for the Open Design tools: run npm ci --ignore-scripts in ${JSON.stringify(targetRoot)}\n`;
+}
+
 export async function main(argv, options = {}) {
   const stdout = options.stdout ?? process.stdout;
   const stderr = options.stderr ?? process.stderr;
@@ -2347,6 +2362,9 @@ export async function main(argv, options = {}) {
     } else if (command !== "doctor" || !parsed.acceptPreserved) {
       const changes = result.plan?.entries?.length ?? 0;
       stdout.write(`${command}: ${result.exitCode === 0 ? "ok" : "action required"}${result.plan ? ` (${changes} planned changes)` : ""}\n`);
+      if (result.exitCode === 0 && !parsed.dryRun && ["install", "upgrade"].includes(command)) {
+        stdout.write(dependencyHint(sourceRoot, targetRoot));
+      }
     }
     return result.exitCode;
   } catch (error) {
@@ -2355,9 +2373,6 @@ export async function main(argv, options = {}) {
   }
 }
 
-const isEntrypoint = process.argv[1]
-  && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
-
-if (isEntrypoint) {
+if (isEntrypoint(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));
 }
