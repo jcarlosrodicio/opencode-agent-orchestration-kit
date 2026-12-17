@@ -46,6 +46,12 @@ only approves what would ask:
 - In all of them, redirection and Git's `--output` are refused. The kit
   commands they may run change no project file: they write the review workspace,
   under `.opencode/runs/`, and Git objects inside `.git/`.
+- Only `lead`, `scoper` and `review_coordinator` start other agents, and only the
+  ones their role names: a subagent works with its own permissions, not with
+  those of its caller. OpenCode 2 also has tools that open a session of any
+  agent without a question, or schedule work that outlives the session. Every
+  agent is refused them (`opencode_*` and `automation_*`), and all but `designer`,
+  which needs it for Open Design, are refused Code Mode (`execute`).
 
 What they do not guarantee:
 
@@ -69,10 +75,39 @@ export OPENCODE_CONFIG_CONTENT='{
 }'
 ```
 
-`review_tests` takes the same rule. A plugin that rewrites commands, such as RTK,
-does it before the permission check. The agents that refuse by default already allow the
-RTK forms of their Git reads; allow any other you need, for example `rtk pytest`
-or `rtk lint`. The other agents ask for them.
+`review_tests` takes the same rule.
+
+### With RTK
+
+RTK is optional. Its plugin rewrites a command before OpenCode checks the
+permission: `npm run test` is checked as `rtk npm run test`. The kit therefore
+lists the forms RTK 0.42.0 produces for what `developer` and the agents that
+refuse by default may already run, and refuses to `developer` the RTK form of
+every Git and GitHub command it refuses without RTK.
+
+RTK saves nothing on OpenCode 2 today. Its plugin has the OpenCode 1 format:
+OpenCode 2.0.18 and 2.6.1 load the file and never call it, so commands run as
+written. The rules below still apply to an adapted plugin.
+
+- **Never allow `rtk *`, `rtk lint *`, `rtk proxy *`, `rtk run *`, `rtk test *`,
+  `rtk err *`, `rtk summary *` or `rtk npx *`.** They run whatever program they
+  are given: `rtk lint touch file` creates the file. With one of those rules an
+  agent that cannot write can. `oak check` and `oak doctor` report it.
+- **`rtk lint` is not allowed.** RTK turns `npm run lint` into it, and it runs
+  ESLint instead of the project's `lint` script, so its result says nothing about
+  that script. A reviewer refuses it and reports the limitation; `developer`
+  asks. Exclude the command in RTK to lint without a question, as below.
+- `designer`, `scoper`, `debugger`, `evaluator` and `evolver` ask for the RTK
+  form of a command they run without asking otherwise.
+- Another version of RTK may produce other forms. They are refused or asked
+  for, never allowed by default.
+
+To leave a command as it is, list it in RTK's own configuration file:
+
+```toml
+[hooks]
+exclude_commands = ["npm run lint", "pnpm run lint"]
+```
 
 ## `.env` files
 

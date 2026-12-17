@@ -26,8 +26,10 @@ permission:
     "rtk git log *": allow
     "cd *": allow
     "ls *": allow
+    "rtk ls *": allow
     "which *": allow
     "wc *": allow
+    "rtk wc *": allow
     "oak verify plan *": allow
     "oak verify inspect *": allow
     "oak state inspect *": allow
@@ -37,6 +39,9 @@ permission:
     "*git *--output*": deny
   webfetch: allow
   websearch: allow
+  execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   todowrite: allow
   external_directory: deny
   skill: allow

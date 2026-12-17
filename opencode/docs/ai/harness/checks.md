@@ -127,6 +127,12 @@ The harness check validates:
 - routing replay surface: deterministic/live runners and the metrics aggregator
   as regular files, one synthetic fixture per corpus ID, and documented
   tri-state, opt-in, and privacy contracts;
+- effective permissions: `scripts/runtime-permission-policy.mjs` resolves the
+  rules written in each agent as OpenCode does (the last match wins) and reports
+  any agent that goes beyond its role. No second list of permissions exists.
+  `oak doctor` applies the same limits to an installed agent that differs from
+  the kit's. It reads one agent file at a time: rules merged from another
+  configuration layer are outside it;
 - portable adversarial corpus at
   `docs/ai/evolution/benchmarks/adversarial-scenarios.jsonl`, with exactly
   fourteen threats and one real defense per scenario;
@@ -163,10 +169,8 @@ The harness check validates:
   scoped to the Evidence section because other sections legitimately name things
   like `/autonomous`; outside Evidence only the document-wide literal list of
   known temp, home and volume roots applies. A versioned workspace must also
-  ignore `.oak/`. Both permission forms are parsed: the
-  `external_directory` decision must resolve to `deny` as a string or as an
-  object rule set, in `opencode.json` and in the `agents/developer.md`
-  frontmatter, where every occurrence counts and prose cannot mask it. An
+  ignore `.oak/`. Every `external_directory` rule must be `deny`, in
+  `opencode.json` and in the `agents/developer.md` frontmatter. An
   installed target keeps the user's own `opencode.json` and `.gitignore`, so
   there the skill's instruction to ignore `.oak/` is the contract;
 - session evidence is private by default:

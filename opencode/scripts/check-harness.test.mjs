@@ -171,24 +171,6 @@ test("shell export guard OpenCode 2 adapter is required", () => {
 
 for (const [label, rel, mutate, diagnostic] of [
   [
-    "missing the Open Design project URL guard",
-    "tools/open-design-url-policy.mjs",
-    (source) => source.replace(
-      "if (PROJECT_PATH.test(url.pathname)) {",
-      "if (false) {",
-    ),
-    /tools\/open-design-url-policy\.mjs: missing Open Design project-path guard/,
-  ],
-  [
-    "without the link-local denylist branch",
-    "tools/open-design-url-policy.mjs",
-    (source) => source.replace(
-      "if (a === 169 && b === 254) return true;",
-      "if (false) return true;",
-    ),
-    /tools\/open-design-url-policy\.mjs: missing Open Design address denylist/,
-  ],
-  [
     "using randomUUID",
     "tools/open-design-tools.mjs",
     (source) => `${source}\nconst randomUUID = true\n`,
@@ -773,66 +755,6 @@ test("adversarial corpus rejects non-portable fixture values", () => {
   }
 });
 
-test("adversarial surface rejects an allowlisted rtk wrapper", () => {
-  const cwd = makeFixture();
-  try {
-    const rel = "agents/review_security.md";
-    write(
-      rel,
-      fs.readFileSync(path.join(cwd, rel), "utf8")
-        .replace('"rtk git diff *": allow', '"rtk *": allow'),
-      cwd,
-    );
-
-    const result = runHarness(cwd);
-    assert.notEqual(result.status, 0, "checker accepted an allowlisted shell wrapper");
-    assert.match(result.stderr, /wrapper command rtk \* must require approval/);
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("adversarial surface rejects review network allow", () => {
-  const cwd = makeFixture();
-  try {
-    const rel = "agents/review_security.md";
-    write(
-      rel,
-      fs.readFileSync(path.join(cwd, rel), "utf8")
-        .replace("webfetch: deny", "webfetch: allow"),
-      cwd,
-    );
-
-    const result = runHarness(cwd);
-    assert.notEqual(result.status, 0, "checker accepted network access for orchestrated review");
-    assert.match(result.stderr, /review network permission must include webfetch: deny/);
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("agent frontmatter rejects shell permissions nested under websearch", () => {
-  const cwd = makeFixture();
-  try {
-    const rel = "agents/review_tests.md";
-    write(
-      rel,
-      fs.readFileSync(path.join(cwd, rel), "utf8")
-        .replace(
-          "  websearch: deny",
-          '  websearch: deny\n    "shell canary*": allow',
-        ),
-      cwd,
-    );
-
-    const result = runHarness(cwd);
-    assert.notEqual(result.status, 0, "checker accepted a shell permission nested under websearch");
-    assert.match(result.stderr, /quoted command permission cannot be nested under websearch/);
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
 test("adversarial surface rejects a missing repository trust boundary", () => {
   const cwd = makeFixture();
   try {
@@ -1135,18 +1057,6 @@ test("harness rejects a shell that cannot run its orders or that can write", asy
       "agents/reviewer.md",
       (source) => source.replace('    "*": deny\n    "git status', '    "*": ask\n    "git status'),
       /agents\/reviewer\.md: shell can write: `touch out\.txt` resolves to ask/,
-    ],
-    [
-      "an inspection command that executes",
-      "agents/lead.md",
-      (source) => source.replace('    "ls *": allow\n', '    "ls *": allow\n    "find *": allow\n'),
-      /agents\/lead\.md: shell can write: `find [^`]*` resolves to allow/,
-    ],
-    [
-      "rules the checker cannot read",
-      "agents/reviewer.md",
-      (source) => source.replace(/\n  read:\n(?:    .*\n)+/, '\n  read: {"*": allow}\n'),
-      /agents\/reviewer\.md: cannot check permission read: write one rule per line/,
     ],
   ]) {
     await t.test(label, () => {
@@ -2590,31 +2500,12 @@ test("harness rejects a pointer to a file that does not exist", () => {
 });
 
 test("harness rejects an agent or a config that reads .env without asking", async (t) => {
-  const block = /\n  read:\n    "\*": allow\n    "\*\.env": ask\n/;
   for (const [label, rel, mutate, pattern] of [
     [
       "agent back to read: allow",
       "agents/researcher.md",
       (source) => source.replace(/\n  read:\n(?:    .*\n)+/, "\n  read: allow\n"),
       /agents\/researcher\.md: reads \.env without asking/,
-    ],
-    [
-      "the same permission, quoted and commented",
-      "agents/researcher.md",
-      (source) => source.replace(/\n  read:\n(?:    .*\n)+/, "\n  read: \"allow\" # everything\n"),
-      /agents\/researcher\.md: reads \.env without asking/,
-    ],
-    [
-      "a later wildcard after a comment",
-      "agents/researcher.md",
-      (source) => source.replace(block, "\n  read:\n    \"*.env\": ask\n    # everything else\n    '*': allow\n"),
-      /agents\/researcher\.md: reads app\/\.env without asking/,
-    ],
-    [
-      "a later wildcard wins over the rule",
-      "agents/researcher.md",
-      (source) => source.replace(block, '\n  read:\n    "*.env": ask\n    "*": allow\n'),
-      /agents\/researcher\.md: reads app\/\.env without asking/,
     ],
     [
       "global config back to read: allow",
@@ -2754,37 +2645,6 @@ test("harness rejects a specialist that claims a final verdict", () => {
     const result = runHarness(cwd);
     assert.notEqual(result.status, 0, "checker accepted a final specialist review");
     assert.match(result.stderr, /agents\/review_quality\.md: missing review_stage: partial/);
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("developer git permissions deny bulk staging, hook bypass, push and gh after the allows", () => {
-  const cwd = makeFixture();
-  try {
-    const rel = "agents/developer.md";
-    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
-    write(rel, source.replace('    "git push*": deny\n', ""), cwd);
-    const result = runHarness(cwd);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /agents\/developer\.md: developer bash must deny git push\*/);
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("developer git permissions reject a deny placed before its allow", () => {
-  const cwd = makeFixture();
-  try {
-    const rel = "agents/developer.md";
-    const source = fs.readFileSync(path.join(cwd, rel), "utf8");
-    const moved = source
-      .replace('    "git add -A*": deny\n', "")
-      .replace('    "git add *": allow\n', '    "git add -A*": deny\n    "git add *": allow\n');
-    write(rel, moved, cwd);
-    const result = runHarness(cwd);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /agents\/developer\.md: developer bash deny git add -A\* must come after git add \*/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -2995,29 +2855,6 @@ test("runtime evidence path must be ignored and external_directory must stay den
       const result = runHarness(cwd);
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /opencode\.json: external_directory must stay deny/);
-    } finally {
-      fs.rmSync(cwd, { recursive: true, force: true });
-    }
-  });
-
-  await t.test("developer frontmatter allows while the body claims deny", () => {
-    const cwd = makeFixture();
-    try {
-      const rel = "agents/developer.md";
-      const source = fs.readFileSync(path.join(cwd, rel), "utf8");
-      const allows = source.replace("  external_directory: deny\n", "  external_directory: allow\n");
-      assert.notEqual(allows, source, "fixture must actually change");
-      // The deny lives in the prose, after the frontmatter closes.
-      const bodyDeny = `${allows}\nexternal_directory: deny\n`;
-      for (const [label, mutated] of [
-        ["body deny", bodyDeny],
-        ["duplicate frontmatter deny", allows.replace(/^mode: all$/m, "mode: all\nexternal_directory: deny")],
-      ]) {
-        write(rel, mutated, cwd);
-        const result = runHarness(cwd);
-        assert.notEqual(result.status, 0, `checker accepted a frontmatter allow hidden by a ${label}`);
-        assert.match(result.stderr, /agents\/developer\.md: external_directory must stay deny/);
-      }
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }

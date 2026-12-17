@@ -33,10 +33,21 @@ permission:
     "mvn test *": allow
     "gradle test *": allow
     "./gradlew test *": allow
+    # The same commands as RTK rewrites them.
+    "rtk npm run test*": allow
+    "rtk pnpm run test*": allow
+    "rtk pytest *": allow
+    "rtk go test *": allow
+    "rtk cargo test *": allow
+    "rtk gradlew test *": allow
     "*>*": deny
     "*git *--output*": deny
   webfetch: deny
   websearch: deny
+  task: deny
+  execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   skill:
     "*": deny
     "code-review-and-quality": allow

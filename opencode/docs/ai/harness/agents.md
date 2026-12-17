@@ -51,9 +51,19 @@ generate or modify frontmatter.
   same reason. A refused command is a limitation to report, not something to
   work around. The last two rules of these agents refuse redirection and Git's
   `--output` even inside an allowed command.
+- An agent that `orchestration-contracts.json` gives no delegates has
+  `task: deny`. OpenCode allows what no rule mentions, so without it a reviewer
+  could hand the work to `developer`. OpenCode 2 also has tools that open a
+  session of any agent without a question, or schedule work that outlives the
+  session: every agent denies `opencode_*` and `automation_*`. `execute: deny`
+  removes Code Mode as well; on its own it is not enough, because OpenCode then
+  offers those tools directly. `designer` keeps Code Mode for the Open Design
+  tools.
 - A shell plugin that rewrites commands does it before the permission check, so
-  its rewritten forms need their own rule. The RTK forms of the Git reads are
-  included.
+  its rewritten forms need their own rule. The exact RTK forms of what these
+  agents, `lead` and `developer` may run are included, and so are the RTK forms
+  of what `developer` refuses. `rtk lint` is not: RTK turns `npm run lint` into
+  it, and it runs ESLint, or the program named after it, instead of the script.
 - `lead` emits its routing decision as **fields, not prose**: `route`,
   `confidence`, `skipped` and `why` (one line, only when `confidence` is `low`).
   It does not justify the agents it discards. Measured on the

@@ -113,15 +113,14 @@ function writeValidDocumentation(root) {
   fs.mkdirSync(path.join(root, "docs/releases"), { recursive: true });
   fs.writeFileSync(path.join(root, "docs/supply-chain.md"), canonicalPolicy());
   fs.writeFileSync(
-    path.join(root, "README.md"),
-    `npm ci --ignore-scripts\nsqlite3\nsudo apt-get install -y sqlite3\n`,
+    path.join(root, "CONTRIBUTING.md"),
+    `npm ci --ignore-scripts\nsqlite3\nsudo apt-get install -y sqlite3\nnpm run check:release\n`,
   );
   fs.writeFileSync(
     path.join(root, "docs/docker-open-design.md"),
     `node:${VALID.external_refs.node_image.tag}@${VALID.external_refs.node_image.digest}\nOPEN_DESIGN_REF=${VALID.external_refs.open_design.commit}\nOPENCODE_AI_VERSION=${VALID.external_refs.opencode_ai.version}\npnpm@${VALID.external_refs.pnpm.version} with pnpm install --frozen-lockfile\n`,
   );
   fs.writeFileSync(path.join(root, "docs/installation.md"), "npm ci --ignore-scripts\n");
-  fs.writeFileSync(path.join(root, "docs/quickstart.md"), "npm ci --ignore-scripts\nnpm run check:release\n");
   fs.writeFileSync(path.join(root, "docs/compatibility.md"), "core smoke\ndefault-config smoke\n");
   fs.writeFileSync(path.join(root, "docs/security.md"), "npm audit signatures\npackage-smoked tarball\nSHA-256 checksum\n");
   fs.writeFileSync(path.join(root, "docs/workflows.md"), "package artifact\nchecksum\npost-publication verification\n");
@@ -804,8 +803,8 @@ for (const [relative, current, replacement, message] of [
   ["docs/docker-open-design.md", `pnpm@${VALID.external_refs.pnpm.version}`, "pnpm@10.0.0", /docker-open-design\.md.*pnpm version/i],
   ["docs/security.md", "npm audit signatures", "npm audit --omit=dev", /security\.md.*signature audit/i],
   ["docs/security.md", "package-smoked tarball", "package directory", /security\.md.*package-smoked tarball/i],
-  ["README.md", "sudo apt-get install -y sqlite3", "missing sqlite3 prerequisite", /README\.md.*sqlite3.*(prerequisite|install command)/i],
-  ["docs/quickstart.md", "npm run check:release", "npm run check", /quickstart\.md.*release gate/i],
+  ["CONTRIBUTING.md", "sudo apt-get install -y sqlite3", "missing sqlite3 prerequisite", /CONTRIBUTING\.md.*sqlite3.*(prerequisite|install command)/i],
+  ["CONTRIBUTING.md", "npm run check:release", "npm run check", /CONTRIBUTING\.md.*release gate/i],
   ["docs/workflows.md", "post-publication verification", "publication", /workflows\.md.*post-publication verification/i],
 ]) {
   test(`documentation validation rejects active drift in ${relative}: ${message.source}`, () => {

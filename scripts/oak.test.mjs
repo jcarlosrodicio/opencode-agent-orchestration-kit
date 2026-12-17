@@ -96,6 +96,8 @@ test("[O002] global and command help are deterministic", () => {
     const deps = runnerDeps();
     assert.equal(dispatchOak(argv, deps), 0);
     assert.match(deps.stdout.read(), /^Usage: oak <command>/);
+    for (const command of OAK_COMMANDS) assert.match(deps.stdout.read(), new RegExp(`^  ${command} +[A-Z]`, "m"));
+    assert.match(deps.stdout.read(), /^First time: oak install --dry-run/m);
     assert.equal(deps.stderr.read(), "");
   }
 

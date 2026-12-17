@@ -322,7 +322,9 @@ test("[D001] doctor diagnostic report exposes the closed schema in canonical ord
     "optional-plugins",
     "plugin-entries",
     "permissions",
+    "agent-permissions",
     "executable-scripts",
+    "oak-command",
     "skill-registry",
     "compatibility",
     "legacy-residue",
@@ -345,7 +347,7 @@ test("[D001] doctor diagnostic report exposes the closed schema in canonical ord
     "notApplicable",
     "pass",
   ]);
-  assert.equal(Object.values(result.report.summary).reduce((sum, value) => sum + value, 0), 13);
+  assert.equal(Object.values(result.report.summary).reduce((sum, value) => sum + value, 0), 15);
 });
 
 test("[D002] doctor diagnostic node-version uses the canonical engine", async (t) => {
@@ -560,6 +562,21 @@ test("[D020] doctor diagnostic plugin-entries reports a referenced entry that is
   assert.equal(JSON.stringify(result.report).includes(fixture.targetRoot), false);
 });
 
+test("doctor says whether the agents can call oak, without running it", async (t) => {
+  const { sourceRoot, targetRoot } = makeFixture(t);
+  put(sourceRoot, "agents/lead.md", "lead\n");
+  const bin = path.join(path.dirname(targetRoot), "bin");
+  const status = async () => {
+    const { report } = await managerFixture(sourceRoot, { environment: { PATH: bin } }).run("doctor", { targetRoot });
+    return report.checks.find((check) => check.id === "oak-command");
+  };
+  const missing = await status();
+  assert.equal(missing.status, "info");
+  assert.match(missing.summary, /npm install --global opencode-agent-orchestration-kit/);
+  put(bin, "oak", "#!/bin/sh\nexit 1\n");
+  assert.equal((await status()).status, "pass");
+});
+
 test("[D021] doctor diagnostic plugin-entries degrades an unreadable cli.json instead of aborting", async (t) => {
   const fixture = await installedDoctorFixture(t);
   put(fixture.targetRoot, "cli.json", "{bad\n");
@@ -572,7 +589,7 @@ test("[D021] doctor diagnostic plugin-entries degrades an unreadable cli.json in
   assert.equal(entries.summary, "cli.json cannot be read");
   assert.match(entries.action, /restore or fix cli\.json/);
   assert.equal(result.exitCode, 1);
-  assert.equal(result.report.checks.length, 13);
+  assert.equal(result.report.checks.length, 15);
   assert.equal(result.report.checks.find((entry) => entry.id === "dependencies").status, "pass");
   assert.equal(JSON.stringify(result.report).includes(fixture.targetRoot), false);
 });
@@ -858,7 +875,10 @@ test("[D011] doctor diagnostic legacy-residue recognizes an unmanaged harness wi
   fs.mkdirSync(path.join(targetRoot, "commands"), { recursive: true });
   const before = fs.readdirSync(targetRoot).sort();
   const result = await managerFixture(sourceRoot).run("doctor", { targetRoot });
-  assert.equal(result.report.checks.find((entry) => entry.id === "legacy-residue").status, "action-required");
+  const unmanaged = result.report.checks.find((entry) => entry.id === "legacy-residue");
+  assert.equal(unmanaged.status, "action-required");
+  assert.match(unmanaged.summary, /OAK did not install this configuration, so oak upgrade does not apply/);
+  assert.match(unmanaged.action, /oak install --dry-run/);
   assert.deepEqual(fs.readdirSync(targetRoot).sort(), before);
   assert.equal(fs.existsSync(path.join(targetRoot, ".oak")), false);
 });
@@ -889,7 +909,9 @@ test("[D012] doctor diagnostic CLI renders ordered findings and immediate action
     "optional-plugins",
     "plugin-entries",
     "permissions",
+    "agent-permissions",
     "executable-scripts",
+    "oak-command",
     "skill-registry",
     "compatibility",
     "legacy-residue",
@@ -985,7 +1007,7 @@ test("[S020] CLI parsing, help, target precedence, and exit codes are determinis
   await t.test("all public wrappers are thin and propagate deterministic CLI exits", () => {
     const usages = {
       install: "Usage: ./install.sh [--dry-run] [--force] [--target PATH]",
-      upgrade: "Usage: ./upgrade.sh [--dry-run] [--target PATH]",
+      upgrade: "Usage: ./upgrade.sh [--dry-run] [--keep FILE]... [--target PATH]",
       doctor: "Usage: ./doctor.sh [--accept-preserved PATH] [--target PATH]",
       uninstall: "Usage: ./uninstall.sh [--dry-run] [--yes] [--target PATH]",
       rollback: "Usage: ./rollback.sh [--dry-run] [--target PATH]",
@@ -1787,6 +1809,193 @@ test("install names the optional dependency step until it is done", async (t) =>
   assert.match(await run("install"), /^next: .*run npm ci --ignore-scripts in "\//m);
   fs.mkdirSync(path.join(fixture.targetRoot, "node_modules"));
   assert.doesNotMatch(await run("upgrade"), /npm ci/);
+});
+
+// An installation of 1.0.27 whose source has moved on to 1.0.28, driven through
+// the CLI. `lead.md` and `designer.md` change in the kit; `stable.md` does not.
+async function customisedFixture(t) {
+  const fixture = makeFixture(t);
+  const { sourceRoot, targetRoot } = fixture;
+  let version = "1.0.27";
+  for (const name of ["designer", "lead", "stable"]) put(sourceRoot, `agents/${name}.md`, `${name} v1\n`);
+  const run = async (...args) => {
+    const stdout = capture();
+    const stderr = capture();
+    const code = await main([...args, "--target", targetRoot], {
+      sourceRoot,
+      versionProvider: () => version,
+      compatibilityProvider: () => doctorCompatibility(),
+      commandRunner: successfulDoctorCommand,
+      nodeVersionProvider: () => "v24.14.1",
+      ...deterministicDeps(),
+      stdin: Readable.from([]),
+      stdout: stdout.stream,
+      stderr: stderr.stream,
+    });
+    return { code, stdout: stdout.read(), stderr: stderr.read() };
+  };
+  const release = (next, changed) => {
+    version = next;
+    for (const name of changed) put(sourceRoot, `agents/${name}.md`, `${name} ${next}\n`);
+  };
+  const text = (name) => fs.readFileSync(path.join(targetRoot, "agents", `${name}.md`), "utf8");
+  const manifest = () => JSON.parse(fs.readFileSync(path.join(targetRoot, ".oak", "manifest.json"), "utf8"));
+  const doctor = async (id) => (await run("doctor")).stdout.split("\n").find((line) => line.includes(`] ${id}:`));
+  assert.equal((await run("install")).code, 0);
+  return { ...fixture, run, release, text, manifest, doctor };
+}
+
+test("upgrade --keep updates the rest, keeps the file byte for byte and rolls back", async (t) => {
+  const kit = await customisedFixture(t);
+  put(kit.targetRoot, "agents/designer.md", "mine\n");
+  put(kit.targetRoot, "agents/stable.md", "mine too\n");
+  kit.release("1.0.28", ["designer", "lead"]);
+  const before = snapshotTree(kit.targetRoot);
+
+  const refused = await kit.run("upgrade");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /^Conflict: agents\/designer\.md \(owned-modified\)$/m);
+  assert.match(refused.stderr, /oak upgrade --target \S+ --keep agents\/designer\.md --keep agents\/stable\.md$/m);
+  const partial = await kit.run("upgrade", "--keep", "agents/designer.md");
+  assert.equal(partial.code, 1);
+  assert.match(partial.stderr, /--keep agents\/designer\.md --keep agents\/stable\.md$/m);
+  assert.match(await kit.doctor("file-drift"), /action-required.*agents\/designer\.md, agents\/stable\.md/);
+
+  const keep = ["--keep", "agents/designer.md", "--keep", "agents/stable.md"];
+  const preview = await kit.run("upgrade", "--dry-run", ...keep);
+  assert.equal(preview.code, 0);
+  assert.match(preview.stdout, /^  keep agents\/designer\.md\n  update agents\/lead\.md\n  keep agents\/stable\.md$/m);
+  assert.deepEqual(snapshotTree(kit.targetRoot), before, "a refusal or a dry run wrote something");
+
+  const upgraded = await kit.run("upgrade", ...keep);
+  assert.equal(upgraded.code, 0);
+  assert.match(upgraded.stdout, /warning: agents\/designer\.md is your version/);
+  assert.doesNotMatch(upgraded.stdout, /warning: agents\/stable\.md/);
+  assert.deepEqual(["designer", "stable", "lead"].map(kit.text), ["mine\n", "mine too\n", "lead 1.0.28\n"]);
+  assert.deepEqual(kit.manifest().owned_files.map((entry) => entry.path), ["agents/lead.md"]);
+  assert.deepEqual(kit.manifest().preserved_files.map((entry) => entry.path), ["agents/designer.md", "agents/stable.md"]);
+  assert.equal(kit.manifest().kit_version, "1.0.28");
+  assert.match(await kit.doctor("file-drift"), /action-required.*the kit changed files you keep: agents\/designer\.md$/);
+
+  put(kit.targetRoot, "agents/designer.md", "mine, edited again\n");
+  assert.equal((await kit.run("rollback")).code, 0);
+  assert.equal(kit.text("lead"), "lead v1\n");
+  assert.equal(kit.text("designer"), "mine, edited again\n");
+  assert.equal(kit.manifest().kit_version, "1.0.27");
+  assert.equal(kit.manifest().preserved_files.length, 0);
+});
+
+test("a kept file stays kept on the next upgrades, and the kit's copy makes it managed again", async (t) => {
+  const kit = await customisedFixture(t);
+  put(kit.targetRoot, "agents/designer.md", "mine\n");
+  kit.release("1.0.28", ["designer"]);
+  assert.equal((await kit.run("upgrade", "--keep", "agents/designer.md")).code, 0);
+
+  kit.release("1.0.29", ["lead"]);
+  assert.equal((await kit.run("upgrade", "--keep", "agents/designer.md")).code, 0, "repeating --keep must be harmless");
+  kit.release("1.0.30", ["designer", "lead"]);
+  const plain = await kit.run("upgrade");
+  assert.equal(plain.code, 0);
+  assert.match(plain.stdout, /warning: agents\/designer\.md is your version/);
+  assert.deepEqual([kit.text("designer"), kit.text("lead")], ["mine\n", "lead 1.0.30\n"]);
+
+  put(kit.targetRoot, "agents/designer.md", "designer 1.0.30\n");
+  assert.equal((await kit.run("upgrade")).code, 0);
+  assert.equal(kit.manifest().preserved_files.length, 0);
+  kit.release("1.0.31", ["designer"]);
+  // The same way out of a conflict: take the new file instead of keeping yours.
+  put(kit.targetRoot, "agents/lead.md", "mine\n");
+  assert.equal((await kit.run("upgrade")).code, 1);
+  put(kit.targetRoot, "agents/lead.md", "lead 1.0.30\n");
+  assert.equal((await kit.run("upgrade")).code, 0);
+  assert.equal(kit.text("designer"), "designer 1.0.31\n");
+});
+
+test("upgrade --keep covers a file the kit drops and a file of the user it would overwrite", async (t) => {
+  const kit = await customisedFixture(t);
+  put(kit.targetRoot, "agents/stable.md", "mine\n");
+  put(kit.targetRoot, "agents/new.md", "my own agent\n");
+  fs.rmSync(path.join(kit.sourceRoot, "agents", "stable.md"));
+  kit.release("1.0.28", ["new"]);
+  assert.equal((await kit.run("upgrade")).code, 1);
+  const kept = await kit.run("upgrade", "--keep", "agents/stable.md", "--keep", "agents/new.md");
+  assert.equal(kept.code, 0);
+  assert.match(kept.stdout, /the kit no longer has agents\/stable\.md/);
+  assert.deepEqual([kit.text("stable"), kit.text("new")], ["mine\n", "my own agent\n"]);
+  assert.deepEqual(kit.manifest().preserved_files.map((entry) => entry.path), ["agents/new.md"]);
+});
+
+test("upgrade --keep refuses a path it cannot keep and writes nothing", async (t) => {
+  const kit = await customisedFixture(t);
+  put(kit.targetRoot, "agents/designer.md", "mine\n");
+  put(kit.targetRoot, "agents/other.md", "not in the kit\n");
+  fs.rmSync(path.join(kit.targetRoot, "agents", "stable.md"));
+  kit.release("1.0.28", ["designer"]);
+  const before = snapshotTree(kit.targetRoot);
+  for (const [file, reason] of [
+    [path.join(kit.targetRoot, "agents/designer.md"), /relative POSIX/],
+    ["../outside.md", /not normalized/],
+    [".oak/manifest.json", /reserved/],
+    ["agents/other.md", /does not manage this file/],
+    ["agents/lead.md", /no local changes/],
+    ["agents/stable.md", /no file to keep/],
+  ]) {
+    const result = await kit.run("upgrade", "--keep", "agents/designer.md", "--keep", file);
+    assert.equal(result.code, 2, file);
+    assert.match(result.stderr, reason);
+  }
+  assert.deepEqual(snapshotTree(kit.targetRoot), before);
+
+  fs.rmSync(path.join(kit.targetRoot, "agents", "designer.md"));
+  fs.symlinkSync("other.md", path.join(kit.targetRoot, "agents", "designer.md"));
+  const linked = await kit.run("upgrade", "--keep", "agents/designer.md");
+  assert.equal(linked.code, 2);
+  assert.match(linked.stderr, /symlink is not allowed: agents\/designer\.md/);
+});
+
+test("doctor reports a kept agent without the limits of its role, even once it is acknowledged", async (t) => {
+  const kit = await customisedFixture(t);
+  const agent = (shell) => `---\nmode: subagent\npermission:\n  edit: deny\n  webfetch: deny\n  websearch: deny\n  task: deny\n  execute: deny\n  "opencode_*": deny\n  "automation_*": deny\n  external_directory: deny\n  bash:\n    "*": ${shell}\n---\n`;
+  put(kit.sourceRoot, "agents/review_api.md", agent("deny"));
+  kit.release("1.0.28", []);
+  assert.equal((await kit.run("upgrade")).code, 0);
+  assert.match(await kit.doctor("agent-permissions"), /^\[pass\]/);
+
+  put(kit.targetRoot, "agents/review_api.md", `${agent("deny")}mine\n`);
+  assert.equal((await kit.run("upgrade", "--keep", "agents/review_api.md")).code, 0);
+  assert.match((await kit.run("doctor")).stdout, /^\[pass\] file-drift:/m);
+  assert.match(await kit.doctor("agent-permissions"), /^\[pass\]/);
+
+  put(kit.targetRoot, "agents/review_api.md", agent("ask"));
+  const unsafe = await kit.run("doctor");
+  assert.equal(unsafe.code, 1);
+  assert.match(unsafe.stdout, /^doctor: action required;/);
+  assert.match(unsafe.stdout, /^\[action-required\] agent-permissions: .*agents\/review_api\.md shell can write: `touch out\.txt` resolves to ask/m);
+
+  put(kit.targetRoot, "agents/review_api.md", agent("deny").replace("permission:", "request: {}\npermission:"));
+  const mixed = (await kit.run("doctor")).stdout;
+  assert.match(mixed, /agent that has `request`, so remove that field\n.*correct that in your agents\/review_api\.md/);
+});
+
+test("a configuration OAK did not install is left alone, with a way to go on", async (t) => {
+  const kit = await customisedFixture(t);
+  fs.rmSync(path.join(kit.targetRoot, ".oak"), { recursive: true });
+  put(kit.targetRoot, "agents/lead.md", "my fork\n");
+  put(kit.sourceRoot, "opencode.json", "{}\n");
+  put(kit.targetRoot, "opencode.json", '{"mine":true}\n');
+  const before = snapshotTree(kit.targetRoot);
+  const upgrade = await kit.run("upgrade");
+  assert.equal(upgrade.code, 2);
+  assert.match(upgrade.stderr, /OAK did not install this configuration/);
+  const install = await kit.run("install", "--dry-run");
+  assert.equal(install.code, 1);
+  assert.match(install.stderr, /^Conflict: agents\/lead\.md \(unowned-conflict\)\nNothing was changed\./m);
+  assert.match(install.stderr, /oak install --target \.\/oak-compare/);
+  assert.match(install.stderr, /--force replaces the files above/);
+  assert.deepEqual(snapshotTree(kit.targetRoot), before);
+
+  put(kit.targetRoot, "agents/lead.md", "lead v1\n");
+  assert.match((await kit.run("install")).stdout, /^kept as your own files, without the kit's content: opencode\.json\./m);
 });
 
 function preservedFixture(t) {

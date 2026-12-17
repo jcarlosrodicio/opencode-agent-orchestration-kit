@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 // its content, and never print the secret.
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const ACTIVE_GUIDES = ["docs/docker-open-design.md", "README.md"];
+const ACTIVE_GUIDES = ["docs/docker-open-design.md"];
 const TOKEN = "0123456789abcdef".repeat(4);
 const TOKEN_STEP = [
   "umask 077",

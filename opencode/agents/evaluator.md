@@ -19,7 +19,6 @@ permission:
     "git diff *": allow
     "node scripts/collect-session-evidence.mjs --iteration *": allow
     "node scripts/preflight-audit.mjs --iteration *": allow
-    "opencode run --format json --thinking *": allow
     "npm test*": allow
     "pnpm test*": allow
     "npm run test*": allow
@@ -28,6 +27,10 @@ permission:
     "pnpm run lint*": allow
   webfetch: ask
   websearch: ask
+  task: deny
+  execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   external_directory: deny
 ---
 

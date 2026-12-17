@@ -28,8 +28,13 @@ One repository and one installed payload serve both lines.
 - OpenCode 2 does not send per-agent `temperature` to models yet.
 - `compaction.prune` is ignored.
 - `lsp`, `list` and `todowrite` are not OpenCode 2 tools.
-- MCP tools default to Code Mode. Set `codemode: false` on a server to restore
-  its direct tools.
+- MCP tools default to Code Mode, which the kit refuses to every agent except
+  `designer` ([why](security.md#what-the-agent-permissions-guarantee)). OpenCode
+  2.4.1 and later then offer them directly. On 2.0.18, set `codemode: false` on a
+  server to give its tools to the agents.
+- The kit refuses OpenCode's own `opencode_*` and `automation_*` tools, so an
+  agent cannot rename or move the session, create a worktree, list models or read
+  MCP resources with them. Removing a worktree follows the `edit` permission.
 - `tui.json` is replaced by the global `cli.json`.
 - The `instructions` array is accepted but not applied.
 - Commands with `subtask: true` run as background child sessions.

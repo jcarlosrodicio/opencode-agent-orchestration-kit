@@ -1,5 +1,25 @@
 # Troubleshooting
 
+## oak upgrade stops with a conflict
+
+You changed a kit file. The message names it and prints the command that keeps
+it: see [Keep a kit file you changed](installation.md#keep-a-kit-file-you-changed).
+
+## oak upgrade says it requires a valid active manifest
+
+OAK did not install that configuration: see
+[A configuration OAK did not install](installation.md#a-configuration-oak-did-not-install).
+
+## OpenCode starts with its own agent instead of lead
+
+Your own `opencode.json` was kept. Add `"default_agent": "lead"` to it.
+
+## An agent cannot find oak
+
+The agents call `oak` by name. Install it with
+`npm install --global opencode-agent-orchestration-kit` and check `oak version`
+in the same terminal that starts OpenCode.
+
 ## OPEN_DESIGN_URL is empty
 
 Export the base URL:
@@ -53,6 +73,11 @@ Run `opencode plugin list`. A plugin listed with the ID `-` failed to load.
 For details, run `opencode api plugin.list`, find the entry whose
 `source.path` matches, and read its `state`. Right after the server starts,
 the list can be empty until plugins activate; run the command again.
+
+## Token usage does not appear in the TUI
+
+Check that `tui.json` has the [plugin entry](configuration.md), restart OpenCode,
+and remember that it depends on OpenCode exposing child sessions to plugins.
 
 ## Docker permissions
 

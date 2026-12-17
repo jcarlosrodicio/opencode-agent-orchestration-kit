@@ -14,9 +14,9 @@ that skill cannot know about this project.
 - A dependency the owner did not approve, even when pinned, or a lockfile
   regenerated outside the canonical install path.
 - A widened agent permission: write, delegate or network for a reviewer, a
-  speculative `scoper` write, or a policy exception in
-  `opencode/scripts/runtime-permission-policy.mjs` not stated in the agents'
-  contracts.
+  speculative `scoper` write, or a limit
+  removed from `opencode/scripts/runtime-permission-policy.mjs` without saying so
+  in the agents' contracts.
 - An Open Design change that loosens the LAN fail-closed rule, the auth gateway,
   the token handling or the URL policy (loopback, private ranges, redirects).
 - An installation lifecycle change (`install.sh`, `uninstall.sh`, `upgrade.sh`,

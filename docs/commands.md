@@ -15,4 +15,31 @@
 - `/review`: direct reviewer task for current diff.
 - `/evolve`: optional AHE harness evolution flow.
 
+- `/review-preflight`: prepares the review workspace without calling a reviewer.
+- `/review-orchestrated`: partial findings from focused reviewers.
+- `/loop-status`: the state of a loop, read-only.
+- `/init`: project context for the workflow.
+
+## Examples
+
+```text
+/feature Create onboarding with plan selection and welcome screen
+
+/plan Add a dry-run flag to the harness check without implementing it yet
+
+/scope Research Stripe Checkout integration and generate an MVP spec
+
+/loop Add request retries with focused tests and independent review
+
+/loop resume request-retries
+
+/mvp-spec Email notifications when an agent finishes a task
+
+/design Read PRODUCT.md and DESIGN.md, create an editable Open Design project, and generate a first version
+
+/test Reproduce the checkout regression with a focused test
+
+/code-simplify Simplify the parser branch without changing behavior
+```
+
 Detailed command contracts live in `opencode/docs/ai/harness/commands.md`.

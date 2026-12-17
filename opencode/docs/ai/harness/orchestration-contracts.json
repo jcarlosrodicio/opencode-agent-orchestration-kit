@@ -13,7 +13,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "unspecified",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -22,7 +22,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "ask",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -31,7 +31,7 @@
       "mode": "all",
       "permission_invariants": {
         "repository_write": "allow",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -40,7 +40,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "unspecified",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -49,7 +49,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "unspecified",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -76,7 +76,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "ask",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -85,7 +85,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "deny",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -108,7 +108,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "deny",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -117,7 +117,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "deny",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -126,7 +126,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "deny",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -135,7 +135,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "deny",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     },
@@ -156,7 +156,7 @@
       "mode": "subagent",
       "permission_invariants": {
         "repository_write": "ask",
-        "task_default": "unspecified"
+        "task_default": "deny"
       },
       "delegates_to": []
     }

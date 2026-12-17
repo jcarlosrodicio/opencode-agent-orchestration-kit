@@ -9,7 +9,7 @@ engines as the shell wrappers; it does not add a second implementation.
 | Command | Behavior |
 | --- | --- |
 | `oak install` | Install the portable harness with the existing ownership-safe lifecycle |
-| `oak upgrade` | Preview or apply a compatible upgrade |
+| `oak upgrade` | Preview or apply a compatible upgrade; `--keep FILE` [keeps a kit file you changed](installation.md#keep-a-kit-file-you-changed) |
 | `oak doctor` | Run actionable environment and installation diagnostics |
 | `oak check` | Validate an installed harness with the checker shipped by this package |
 | `oak replay` | Run the packaged deterministic routing corpus and fixtures |

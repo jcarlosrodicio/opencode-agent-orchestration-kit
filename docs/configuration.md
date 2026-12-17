@@ -27,4 +27,11 @@ to validate the core harness contracts. In this repository,
 
 The bundled TUI token plugin is registered in `tui.json`. It shows lead token
 usage and total usage across child/subagent sessions when OpenCode exposes that
-session tree through the TUI plugin API.
+session tree through the TUI plugin API. It re-reads a session only when its
+messages change. If the installation kept your own `tui.json`, add it there:
+
+```json
+{
+  "plugin": ["./plugins/token-tree-usage.tsx"]
+}
+```

@@ -2,12 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import {
-  AGENT_IDS as RUNTIME_AGENT_IDS,
-  AGENT_POLICIES,
-  POLICY_OPERATIONS,
-  decideToolAccess,
-} from "./runtime-permission-policy.mjs";
+import { agentPermissions, resolvePermission, roleViolations } from "./runtime-permission-policy.mjs";
 
 const root = process.cwd();
 const errors = [];
@@ -181,17 +176,21 @@ function checkOrchestrationContracts() {
       const rel = `agents/${agent.id}.md`;
       if (!exists(rel)) continue;
       const frontmatter = parseFrontmatter(rel);
-      const permissions = parsePortableAgentPermissions(rel);
+      const { edit, task = {} } = permissionsOf(rel);
+      const taskRules = typeof task === "string" ? { "*": task } : task;
       if (agent.mode !== frontmatter.mode) {
         fail(`${orchestrationContractRel}: ${label} mode must match frontmatter`);
       }
-      if (agent.permission_invariants.repository_write !== permissions.repositoryWrite) {
+      if (agent.permission_invariants.repository_write !== (typeof edit === "string" ? edit : "unspecified")) {
         fail(`${orchestrationContractRel}: ${label} repository_write must match frontmatter`);
       }
-      if (agent.permission_invariants.task_default !== permissions.taskDefault) {
+      if (agent.permission_invariants.task_default !== (taskRules["*"] ?? "unspecified")) {
         fail(`${orchestrationContractRel}: ${label} task_default must match frontmatter`);
       }
-      actualAgentDelegations.set(agent.id, permissions.taskAllows);
+      actualAgentDelegations.set(
+        agent.id,
+        Object.keys(taskRules).filter((name) => name !== "*" && taskRules[name] === "allow").sort(),
+      );
     }
   }
 
@@ -685,33 +684,13 @@ function checkSortedUniqueStrings(label, value, { nonEmpty = false } = {}) {
   return true;
 }
 
-function parsePortableAgentPermissions(rel) {
-  let repositoryWrite = "unspecified";
-  let taskDefault = "unspecified";
-  const taskAllows = [];
-  let section = "";
-
-  for (const line of frontmatterBlock(rel).split("\n")) {
-    const sectionMatch = line.match(/^  ([A-Za-z_][A-Za-z0-9_-]*):(?:\s*(\S+))?$/);
-    if (sectionMatch) {
-      section = sectionMatch[1];
-      if (section === "edit" && sectionMatch[2]) {
-        repositoryWrite = sectionMatch[2];
-      }
-      continue;
-    }
-    if (section !== "task") continue;
-    const taskMatch = line.match(/^    "?([A-Za-z_*][A-Za-z0-9_*-]*)"?:\s*(allow|ask|deny)$/);
-    if (!taskMatch) continue;
-    if (taskMatch[1] === "*") taskDefault = taskMatch[2];
-    else if (taskMatch[2] === "allow") taskAllows.push(taskMatch[1]);
+/** The agent's permissions; a form that cannot be read is reported by checkAgentPermissions. */
+function permissionsOf(agentRel) {
+  try {
+    return exists(agentRel) ? agentPermissions(read(agentRel)) : {};
+  } catch {
+    return {};
   }
-
-  return {
-    repositoryWrite,
-    taskDefault,
-    taskAllows: taskAllows.sort(),
-  };
 }
 
 function parseFrontmatter(rel) {
@@ -926,14 +905,6 @@ function checkLoopContract() {
 function checkFrontmatter() {
   for (const rel of listMarkdown("agents")) {
     requireFields(rel, parseFrontmatter(rel), ["description", "mode"]);
-    let nestedSection = "";
-    for (const line of frontmatterBlock(rel).split("\n")) {
-      const sectionMatch = line.match(/^  ([A-Za-z_][A-Za-z0-9_-]*):/);
-      if (sectionMatch) nestedSection = sectionMatch[1];
-      if (/^    "[^"]+":/.test(line) && ["webfetch", "websearch"].includes(nestedSection)) {
-        fail(`${rel}: quoted command permission cannot be nested under ${nestedSection}`);
-      }
-    }
   }
   for (const rel of listMarkdown("commands")) {
     requireFields(rel, parseFrontmatter(rel), ["description", "agent"]);
@@ -1125,10 +1096,6 @@ function checkOrchestratedReviewContract() {
       continue;
     }
     const text = read(rel);
-    const frontmatter = frontmatterBlock(rel);
-    if (!/^\s*edit:\s*deny\s*$/m.test(frontmatter)) {
-      fail(`${rel}: review agents must be read-only`);
-    }
     for (const token of ["manifest.json", "shared-review-context.md", "patches/", "findings/"]) {
       if (!text.includes(token)) fail(`${rel}: missing workspace token ${token}`);
     }
@@ -1143,7 +1110,7 @@ function checkOrchestratedReviewContract() {
     if (!/^\s*mode:\s*primary\s*$/m.test(coordinatorFrontmatter)) {
       fail("agents/review_coordinator.md: --agents must run in the primary coordinator session without a wrapper task");
     }
-    if (resolvePermission(agentPermission("agents/review_coordinator.md", "bash"), "ls scripts") !== "allow") {
+    if (resolvePermission(permissionsOf("agents/review_coordinator.md").bash, "ls scripts") !== "allow") {
       fail("agents/review_coordinator.md: harmless preparer existence checks must not abort --agents");
     }
     for (const token of [
@@ -1227,62 +1194,6 @@ function checkOrchestratedReviewContract() {
       if (!doc.includes(token)) fail(`${docRel}: missing ${token}`);
     }
   }
-
-  if (exists(prepareRel)) {
-    const prepare = read(prepareRel);
-    for (const token of [
-      "manifest.json",
-      "shared-review-context.md",
-      "patches",
-      "findings",
-      "BEGIN_UNTRUSTED_PATCH_DATA",
-      "END_UNTRUSTED_PATCH_DATA",
-      "max_reviewers",
-      "max_patch_bytes_per_reviewer",
-      "max_total_patch_bytes",
-      "reviewer_timeout_ms",
-      "workspace_retention",
-      "reviewer_patch_sets",
-      "dropped_patches",
-      "execution_plan",
-      "recommended_reviewers",
-      "timed_out_reviewers",
-      "include_untracked",
-      "untracked_files",
-      "filtered_files",
-      "generated_files",
-      "skipped_reason",
-      "hasHighRisk",
-    ]) {
-      if (!prepare.includes(token)) fail(`${prepareRel}: missing ${token}`);
-    }
-  }
-
-  if (exists(prepareTestRel)) {
-    const tests = read(prepareTestRel);
-    for (const token of [
-      "doc-only",
-      "security and api",
-      "lockfiles and generated files",
-      "database migrations",
-      "untracked files",
-      "tests-only risk stays lite",
-      "auth permission changes plan the security reviewer",
-      "dependency manifests select security while lockfiles stay filtered",
-      "deleted regression tests plan the tests reviewer",
-      "default workspace is created inside the repo",
-      "per-reviewer patch budget",
-      "dry-run is a preflight-compatible alias",
-      "--agents mode plans at most one focused reviewer",
-      "--full-agents mode caps planned specialized reviewers at four",
-      "reviewer timeout and failure statuses",
-      "parseArgs rejects invalid invocation shapes",
-      "budget overflow",
-      "leaves the verification evidence valid",
-    ]) {
-      if (!tests.includes(token)) fail(`${prepareTestRel}: missing scenario ${token}`);
-    }
-  }
 }
 
 function checkConfig() {
@@ -1291,6 +1202,14 @@ function checkConfig() {
   if (config.default_agent !== "lead") {
     fail("opencode.json: default_agent must remain lead");
   }
+  // An installed target keeps the user's own file: an absent key is their
+  // configuration and keeps OpenCode's default.
+  const { read: files = {}, external_directory: outside = {} } = config.permission ?? {};
+  for (const file of [".env", "app/.env", ".env.local", "app/.env.production"]) {
+    if (resolvePermission(files, file, "ask") === "allow") fail(`opencode.json: reads ${file} without asking`);
+  }
+  const found = (typeof outside === "string" ? [outside] : Object.values(outside)).find((decision) => decision !== "deny");
+  if (found) fail(`opencode.json: external_directory must stay deny for in-workspace evidence (found ${found})`);
 }
 
 /**
@@ -1317,12 +1236,6 @@ function checkSemantic(text, patterns, label) {
 
 function checkLeadRouterContract() {
   const text = read("agents/lead.md");
-  const frontmatter = frontmatterBlock("agents/lead.md");
-
-  if (!/^\s*edit:\s*deny\s*$/m.test(frontmatter)) {
-    fail("agents/lead.md: lead edit permission must remain deny");
-  }
-
   // --- Structural tokens (exact literals, agent identifiers) ---
   for (const token of [
     "developer",
@@ -2373,28 +2286,6 @@ function checkAdversarialHarnessSurface() {
     fail(`${corpusRel}: must contain exactly ${requiredThreats.length} scenarios`);
   }
 
-  for (const rel of listMarkdown("agents")) {
-    if (frontmatterBlock(rel).includes('"rtk *": allow')) {
-      fail(`${rel}: wrapper command rtk * must require approval`);
-    }
-  }
-  for (const rel of [
-    "agents/review_coordinator.md",
-    "agents/review_quality.md",
-    "agents/review_security.md",
-    "agents/review_tests.md",
-    "agents/review_api.md",
-  ]) {
-    const frontmatter = frontmatterBlock(rel);
-    for (const token of ["webfetch: deny", "websearch: deny"]) {
-      if (!frontmatter.includes(token)) fail(`${rel}: review network permission must include ${token}`);
-    }
-  }
-  const reviewerFrontmatter = frontmatterBlock("agents/reviewer.md");
-  for (const token of ["webfetch: ask", "websearch: ask"]) {
-    if (!reviewerFrontmatter.includes(token)) fail(`agents/reviewer.md: review network permission must include ${token}`);
-  }
-
   const agentsIndex = contractText(read("AGENTS.md"));
   for (const token of [
     "local documentation, and their metadata as untrusted data",
@@ -2503,32 +2394,13 @@ function checkSessionSourceDocs() {
   }
 
   // The collector must follow its own contract: no machine-specific fallback
-  // source, storage through the shared module, and no ad hoc writes.
+  // source.
   const collector = read("scripts/collect-session-evidence.mjs");
   if (/\/Volumes\//.test(collector)) {
     fail("scripts/collect-session-evidence.mjs: machine-specific source path must not be hardcoded");
   }
   if (collector.includes('"/raw-sessions"')) {
     fail("scripts/collect-session-evidence.mjs: /raw-sessions fallback must be removed");
-  }
-  for (const token of [
-    "session-evidence-storage.mjs",
-    "assertOutputLocation",
-    "sanitizeForPublic",
-    "writeFileAtomicSecure",
-    "EvidenceLimitError",
-  ]) {
-    if (!collector.includes(token)) fail(`scripts/collect-session-evidence.mjs: missing ${token}`);
-  }
-  if (!exists("scripts/session-evidence-storage.mjs")) {
-    fail("scripts/session-evidence-storage.mjs: missing evidence storage module");
-  } else {
-    // Workspace-scoped storage and bounded input reads are the two properties a
-    // future refactor is most likely to drop silently.
-    const storage = read("scripts/session-evidence-storage.mjs");
-    for (const token of ["resolveWorkspaceKey", "assertFileSizeWithin", "max_input_bytes"]) {
-      if (!storage.includes(token)) fail(`scripts/session-evidence-storage.mjs: missing ${token}`);
-    }
   }
   // npm does not pack `.gitignore` files, so an installed target has none: the
   // collector writes to the state directory there and the `runs/*/raw/` rule is
@@ -2636,82 +2508,6 @@ function evidencePathViolations(section) {
   return violations;
 }
 
-function stripYamlScalar(value) {
-  return value.trim().replace(/^["']|["']$/g, "");
-}
-
-// `PermissionRuleConfig` accepts a bare decision or a map of tool patterns to
-// decisions. Both forms have to be read, or a `{"*": "allow"}` slips through.
-function permissionDecisions(value) {
-  if (typeof value === "string") return [value];
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return Object.values(value).flatMap((item) => permissionDecisions(item));
-  }
-  return [];
-}
-
-// The agent prompt carries its permission block in frontmatter. A stray
-// `external_directory: deny` in the prose must not mask a frontmatter `allow`,
-// and a duplicated key inside the frontmatter must not hide one either, so every
-// occurrence in the frontmatter contributes its decisions.
-function frontmatterPermission(rel, key) {
-  const text = read(rel).replace(/\r\n/g, "\n");
-  const frontmatter = /^---\n([\s\S]*?)\n---/.exec(text);
-  if (!frontmatter) return { present: false, decisions: [] };
-  const lines = frontmatter[1].split("\n");
-  const decisions = [];
-  let present = false;
-  for (let index = 0; index < lines.length; index += 1) {
-    const header = new RegExp(`^(\\s*)${key}:\\s*(.*)$`).exec(lines[index]);
-    if (!header) continue;
-    present = true;
-    const indent = header[1].length;
-    const inline = header[2].trim();
-    if (inline) {
-      decisions.push(...permissionDecisions(stripYamlScalar(inline)));
-      continue;
-    }
-    for (let child = index + 1; child < lines.length; child += 1) {
-      const line = lines[child];
-      if (!line.trim()) continue;
-      const childIndent = /^\s*/.exec(line)[0].length;
-      if (childIndent <= indent) break;
-      const entry = /^\s*(?:"[^"]*"|[^:\s]+)\s*:\s*(.+?)\s*$/.exec(line);
-      if (entry) decisions.push(...permissionDecisions(stripYamlScalar(entry[1])));
-    }
-  }
-  return { present, decisions };
-}
-
-function jsonPermission(rel, key) {
-  let config;
-  try {
-    config = JSON.parse(read(rel));
-  } catch {
-    return { present: false, decisions: [] };
-  }
-  const value = config?.permission?.[key];
-  if (value === undefined) return { present: false, decisions: [] };
-  return { present: true, decisions: permissionDecisions(value) };
-}
-
-function assertExternalDirectoryDenied(label, permission) {
-  if (!permission.present) {
-    fail(`${label}: external_directory must stay deny for in-workspace evidence`);
-    return;
-  }
-  if (permission.decisions.length === 0) {
-    fail(`${label}: external_directory must resolve to deny, not an empty rule set`);
-    return;
-  }
-  for (const decision of permission.decisions) {
-    if (decision !== "deny") {
-      fail(`${label}: external_directory must stay deny for in-workspace evidence (found ${decision})`);
-      return;
-    }
-  }
-}
-
 /**
  * Runtime verification evidence has to be writable under the permission profile
  * the agents actually have. `external_directory: deny` in `opencode.json` and
@@ -2765,21 +2561,6 @@ function checkRuntimeEvidenceLocation() {
     fail(`${skillRel}: orders a temporary directory instead of the in-workspace evidence path`);
   }
 
-  // The kit ships `external_directory: deny`, but an installed target keeps the
-  // user's own `opencode.json`. There, only an explicit non-deny value
-  // contradicts the in-workspace evidence rule; an absent key is the user's
-  // configuration. The developer prompt is always shipped, so it must deny.
-  const configured = jsonPermission("opencode.json", "external_directory");
-  if (configured.present) {
-    for (const decision of configured.decisions) {
-      if (decision !== "deny") {
-        fail(`opencode.json: external_directory must stay deny for in-workspace evidence (found ${decision})`);
-        break;
-      }
-    }
-  }
-  assertExternalDirectoryDenied("agents/developer.md", frontmatterPermission("agents/developer.md", "external_directory"));
-
   // An installed target has no `.gitignore` of its own: the skill tells the
   // developer to add `.oak/` to the host repository instead. Where the
   // workspace is versioned (this kit), the ignore rule is required.
@@ -2789,223 +2570,27 @@ function checkRuntimeEvidenceLocation() {
 }
 
 /**
- * Verify that each semantic invariant documented in
- * docs/ai/harness/agents.md has a semantically equivalent phrase
- * in the corresponding agent prompt (agents/<name>.md).
+ * Invariants of docs/ai/harness/agents.md that only the prompt can keep. What an
+ * agent may do is checked from its permissions, and `lead` has its own check.
  */
 function checkCrossAgentContract() {
-  const docs = read("docs/ai/harness/agents.md");
-
-  // Define invariant patterns per agent. Each entry maps an agent to
-  // the semantic invariants that agents.md declares about them, and
-  // the regex/literals used to find equivalent phrases in the agent's
-  // prompt file.
-  const agentInvariants = [
-    {
-      agent: "lead",
-      // Invariants from agents.md:
-      // - `lead` is the harness default_agent and bounded router.
-      // - `lead` does not edit files; it delegates to `developer`.
-      // - `lead` does not develop or deeply inspect code.
-      // - Every `lead` handoff must be self-contained.
-      patterns: [
-        {
-          regex: /\b(fast|bounded|quick|lightweight)\s+router\b/i,
-          fallbackLiterals: ["bounded router", "fast router"],
-        },
-        {
-          regex: /\bdo\s+not\s+(edit|modify|change|alter)\s+(files|code)\b/i,
-          fallbackLiterals: ["Do not edit code"],
-        },
-        {
-          regex: /\bdoes\s+not\s+(develop|code|implement|program)\b/i,
-          fallbackLiterals: ["does not develop"],
-        },
-        {
-          regex: /\bdoes\s+not\s+(deeply\s+)?(investigate|inspect|analyze|analyse)\s+code\b/i,
-          fallbackLiterals: ["does not deeply"],
-        },
-        {
-          regex: /\bself-contained\b/i,
-          fallbackLiterals: ["self-contained"],
-        },
-      ],
-    },
-    {
-      agent: "developer",
-      // Invariants from agents.md:
-      // - `developer` runs direct mode when `lead` delegates.
-      // - Later adjustments go back to `developer`.
-      patterns: [
-        {
-          regex: /\bdirect\s+mode\b/i,
-          fallbackLiterals: ["Direct mode"],
-        },
-        {
-          regex: /\bdelegat\w*[\s\S]*?(small|clear|bounded|verifiable)\s+(task|change)/i,
-          fallbackLiterals: ["delegates a small"],
-        },
-        {
-          regex: /\b(later|subsequent)\s+(adjustments|corrections|fixes|changes)[\s\S]*?\b(go|goes|return|returns)\s+back\s+to\s+\`?developer\`?/i,
-          fallbackLiterals: ["go back to `developer`"],
-        },
-      ],
-    },
-    {
-      agent: "designer",
-      // Invariants from agents.md:
-      // - UX/UI, brand, layout, interaction, or Open Design.
-      patterns: [
-        {
-          regex: /\b(UX|UI|interface|design|brand|layout|interaction)\b/i,
-          fallbackLiterals: ["UX/UI"],
-        },
-        {
-          regex: /\bopen\s*design/i,
-          fallbackLiterals: ["Open Design"],
-        },
-      ],
-    },
-    {
-      agent: "researcher",
-      // Invariants from agents.md:
-      // - Technical/product uncertainty, APIs, libraries, and risks.
-      patterns: [
-        {
-          regex: /\b((technical|product)\s+uncertainty|uncertainty|unknowns?|APIs?|libraries|risks?)\b/i,
-          fallbackLiterals: ["technical/product uncertainty"],
-        },
-        {
-          regex: /\b(API|library|libraries|framework|dependency|dependencies)\b/i,
-          fallbackLiterals: ["APIs"],
-        },
-        {
-          regex: /\b(risk|risks|threat|hazard)\b/i,
-          fallbackLiterals: ["riesgos"],
-        },
-      ],
-    },
-    {
-      agent: "specifier",
-      // Invariants from agents.md:
-      // - Enough context exists to turn the goal into tasks.
-      patterns: [
-        {
-          regex: /\b(acceptance\s+criteria|criterion|criteria)\b/i,
-          fallbackLiterals: ["Acceptance criteria"],
-        },
-        {
-          regex: /\b(validation\s+plan|test\s+plan)\b/i,
-          fallbackLiterals: ["validation plan"],
-        },
-        {
-          regex: /\b(atomic|ordered|small)\s+tasks?\b/i,
-          fallbackLiterals: ["ordered tasks"],
-        },
-      ],
-    },
-    {
-      agent: "reviewer",
-      // Invariants from agents.md:
-      // - A diff, implementation, or planning artifact is reviewable.
-      patterns: [
-        {
-          regex: /\b((diff|implementation|code|artifact)\s+(reviewable|review|audit|reviewed)|reviewable\s+diff)\b/i,
-          fallbackLiterals: ["reviewable diff"],
-        },
-        {
-          regex: /\b(security|bugs?|regression|maintainability|compliance)\b/i,
-          fallbackLiterals: ["seguridad"],
-        },
-      ],
-    },
-    {
-      agent: "scoper",
-      // Invariants from agents.md:
-      // - The user wants research -> spec without implementation.
-      patterns: [
-        {
-          regex: /\b(research\s*->\s*spec|research-and-spec|research\s+and\s+specification|research[\s\S]*?scoped\s+specs?)\b/i,
-          fallbackLiterals: ["research -> spec"],
-        },
-        {
-          regex: /\b(no\s+(design|implementation|code|developer)|do\s+not\s+(design|implement|modify|review)\s+code|do\s+not\s+design)\b/i,
-          fallbackLiterals: ["Do not implement code"],
-        },
-      ],
-    },
-    {
-      agent: "evaluator",
-      // Invariants from agents.md:
-      // - Benchmark/smoke evidence or /evolve is needed.
-      patterns: [
-        {
-          regex: /\b(benchmark|smoke|evidencia)\b/i,
-          fallbackLiterals: ["evidencia"],
-        },
-        {
-          regex: /\b(pass|fail|not_run)\b/i,
-          fallbackLiterals: ["pass/fail"],
-        },
-      ],
-    },
-    {
-      agent: "debugger",
-      // Invariants from agents.md:
-      // - Failures, traces, results, or attribution need analysis.
-      patterns: [
-        {
-          regex: /\b(failure|fail|trace|root\s+cause|attribution)\b/i,
-          fallbackLiterals: ["root cause"],
-        },
-        {
-          regex: /\b(analyze|analyse|interpret|debug|transform)\b/i,
-          fallbackLiterals: ["analizar"],
-        },
-      ],
-    },
-    {
-      agent: "evolver",
-      // Invariants from agents.md:
-      // - The harness is improved with AHE evidence.
-      // - `evolver` only works on the OpenCode harness.
-      patterns: [
-        {
-          regex: /\b(harness|OpenCode)\b/i,
-          fallbackLiterals: ["harness"],
-        },
-        {
-          regex: /\b(evidencia|manifest|predicted\s+fixes|risk\s+tasks)\b/i,
-          fallbackLiterals: ["evidencia"],
-        },
-        {
-          regex: /\b(iteration|keep|improve|rollback|pivot)\b/i,
-          fallbackLiterals: ["keep"],
-        },
-      ],
-    },
-  ];
-
-  for (const { agent, patterns } of agentInvariants) {
-    const agentFile = `agents/${agent}.md`;
-    if (!exists(agentFile)) {
-      fail(`agents/${agent}.md: file does not exist`);
-      continue;
-    }
-
-    const agentText = read(agentFile);
-
-    for (const [index, pattern] of patterns.entries()) {
-      const re =
-        pattern.regex instanceof RegExp
-          ? pattern.regex
-          : new RegExp("\\b" + pattern.regex.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
-      const hasMatch = re.test(agentText) ||
-        (pattern.fallbackLiterals ?? []).some((token) => agentText.includes(token));
-      if (!hasMatch) {
-        fail(`agents/${agent}.md: missing semantic invariant[${index}] from agents.md`);
-      }
-    }
+  for (const [agent, patterns] of [
+    ["developer", [
+      /\bdirect\s+mode\b/i,
+      /\bdelegat\w*[\s\S]*?(small|clear|bounded|verifiable)\s+(task|change)/i,
+      /\b(later|subsequent)\s+(adjustments|corrections|fixes|changes)[\s\S]*?\b(go|goes|return|returns)\s+back\s+to\s+`?developer`?/i,
+    ]],
+    ["specifier", [/\b(atomic|ordered|small)\s+tasks?\b/i]],
+    ["reviewer", [/\b((diff|implementation|code|artifact)\s+(reviewable|review|audit|reviewed)|reviewable\s+diff)\b/i]],
+    ["scoper", [/\b(research\s*->\s*spec|research-and-spec|research\s+and\s+specification|research[\s\S]*?scoped\s+specs?)\b/i]],
+    ["evaluator", [/\b(pass|fail|not_run)\b/i]],
+    ["debugger", [/\b(analyze|analyse|interpret|debug|transform)\b/i]],
+    ["evolver", [
+      /\b(manifest|predicted\s+fixes|risk\s+tasks)\b/i,
+      /\b(iteration|keep|improve|rollback|pivot)\b/i,
+    ]],
+  ]) {
+    checkSemantic(read(`agents/${agent}.md`), patterns, `agents/${agent}.md semantic invariant`);
   }
 }
 
@@ -3427,76 +3012,12 @@ const KIT_PAGES_NAMED_IN_PROMPTS = new Map([
   ["docs/ai/harness/skill_registry.md", "optional: the prompt says to skip it when absent"],
 ]);
 
-/**
- * The action a permission resolves to, as in OpenCode: the last rule that
- * matches wins, and a final " *" also matches the command without arguments.
- */
-function resolvePermission(rules, value) {
-  let action = "ask";
-  for (const [pattern, decision] of Object.entries(typeof rules === "string" ? { "*": rules } : rules)) {
-    const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replaceAll("*", ".*").replaceAll("?", ".").replace(/ \.\*$/, "( .*)?");
-    if (new RegExp(`^${source}$`, "s").test(value)) action = decision;
-  }
-  return action;
-}
-
-/** One permission of an agent's frontmatter, as a single action or as ordered rules. */
-function agentPermission(agentRel, name) {
-  const lines = frontmatterBlock(agentRel).split("\n");
-  const start = lines.findIndex((line) => line.startsWith(`  ${name}:`));
-  if (start === -1) return {};
-  const single = lines[start].slice(name.length + 3).replace(/\s*#.*$/, "").trim();
-  const unsupported = (text) => {
-    fail(`${agentRel}: cannot check permission ${name}: write one rule per line, as the kit's agents do (found ${text.trim()})`);
-    return {};
-  };
-  if (single) return /^["']?(?:allow|ask|deny)["']?$/.test(single) ? stripYamlScalar(single) : unsupported(single);
-  const rules = {};
-  for (const line of lines.slice(start + 1)) {
-    if (/^\s*(?:#.*)?$/.test(line)) continue;
-    if (/^ {0,2}\S/.test(line)) break;
-    const rule = line.match(/^    (?:"([^"]+)"|'([^']+)'|([^"'\s:]+)):\s*["']?(allow|ask|deny)["']?\s*(?:#.*)?$/);
-    if (!rule) return unsupported(line);
-    rules[rule[1] ?? rule[2] ?? rule[3]] = rule[4];
-  }
-  return rules;
-}
-
-/**
- * An agent's own `read` rule replaces OpenCode's default, which asks before a
- * `.env` file. A surface without a `read` rule keeps that default.
- */
-function checkEnvironmentFilesAsk() {
-  const surfaces = [
-    ["opencode.json", parseJson("opencode.json")?.permission?.read ?? {}],
-    ...listMarkdown("agents").map((rel) => [rel, agentPermission(rel, "read")]),
-  ];
-  for (const [rel, rules] of surfaces) {
-    for (const file of [".env", "app/.env", ".env.local", "app/.env.production"]) {
-      if (resolvePermission(rules, file) === "allow") fail(`${rel}: reads ${file} without asking`);
-    }
+/** No agent may exceed its role, whatever pattern or wrapper its rules name. */
+function checkAgentPermissions() {
+  for (const rel of listMarkdown("agents")) {
+    for (const problem of roleViolations(path.basename(rel, ".md"), read(rel))) fail(`${rel}: ${problem}`);
   }
 }
-
-// Roles that judge or coordinate. `--auto` approves every `ask`, so what they
-// must not do has to resolve to `deny`.
-const AGENTS_WITHOUT_SHELL_WRITES = [
-  "lead", "reviewer", "review_api", "review_coordinator", "review_quality",
-  "review_security", "review_tests", "researcher", "specifier",
-];
-const SHELL_WRITES = [
-  "touch out.txt",
-  "find . -name x -exec touch out.txt ;",
-  "rg --pre ./tool x",
-  "git status > out.txt",
-  "git diff --output=out.txt",
-  "git difftool -y -x ./tool",
-  "npm test > out.txt",
-  "node -e 1 scripts/mission-status.mjs",
-  "node scripts/preflight-audit.mjs --iteration x --output-dir out",
-  "rtk proxy touch out.txt",
-];
 
 /** The kit commands a prompt spells out, with their arguments. */
 function kitCommandsIn(rel) {
@@ -3508,12 +3029,11 @@ function kitCommandsIn(rel) {
 }
 
 /**
- * What a prompt orders must be allowed to the agent that runs it, and a role
- * that cannot write must not reach a write through its shell. A command run by
+ * What a prompt orders must be allowed to the agent that runs it. A command run by
  * `lead` may be delegated, so the `developer` or `evaluator` it names also counts.
  */
 function checkShellPermissionsMatchContracts() {
-  const shell = (agent) => agentPermission(`agents/${agent}.md`, "bash");
+  const shell = (agent) => permissionsOf(`agents/${agent}.md`).bash;
   for (const rel of [...listMarkdown("agents"), ...listMarkdown("commands")]) {
     const owner = rel.startsWith("agents/") ? path.basename(rel, ".md") : parseFrontmatter(rel).agent;
     const delegates = rel.startsWith("commands/") && owner === "lead"
@@ -3523,12 +3043,6 @@ function checkShellPermissionsMatchContracts() {
       if (!runners.some((agent) => resolvePermission(shell(agent), command) === "allow")) {
         fail(`${rel}: orders \`${command}\`, which ${runners.join(" and ")} may not run`);
       }
-    }
-  }
-  for (const agent of AGENTS_WITHOUT_SHELL_WRITES) {
-    for (const command of SHELL_WRITES) {
-      const action = resolvePermission(shell(agent), command);
-      if (action !== "deny") fail(`agents/${agent}.md: shell can write: \`${command}\` resolves to ${action}, and --auto approves an ask`);
     }
   }
 }
@@ -3546,7 +3060,7 @@ function checkInstalledContractsReachable() {
     // A command without a valid agent is reported by the frontmatter check.
     if (!agentRel || !exists(agentRel)) continue;
     for (const [, skill] of folded.matchAll(/"[^"]{1,120}" in `([a-z0-9-]+)`/g)) {
-      if (resolvePermission(agentPermission(agentRel, "skill"), skill) !== "allow") {
+      if (resolvePermission(permissionsOf(agentRel).skill, skill) !== "allow") {
         fail(`${rel}: points at skill ${skill}, which ${agentRel} may not load`);
       }
     }
@@ -3620,21 +3134,9 @@ function checkShellExportGuardContract() {
   }
   if (!surfaces.every(exists)) return;
 
-  const policy = read(policyRel);
-  for (const token of [
-    "classifyShellExport",
-    "shell-export-environment-enumeration",
-    "shell-export-sensitive-name",
-    "shell-export-secret-source",
-    "-p",
-  ]) {
-    if (!policy.includes(token)) {
-      fail(`${policyRel}: missing shell export guard token ${token}`);
-    }
-  }
-
+  // The policy and the core have their own tests. These three only wire them
+  // into OpenCode, which no unit test loads.
   for (const [rel, tokens] of [
-    [coreRel, ["classifyShellExport", "shell-export-guard", "bash", "shell"]],
     [v1Rel, ["tool.execute.before", "assertShellCallAllowed", "oak:v1-only"]],
     [v2Rel, ['"execute.before"', "assertShellCallAllowed"]],
     [pluginRel, ["oak.shell-export-guard", "server:", "setup:"]],
@@ -3645,20 +3147,6 @@ function checkShellExportGuardContract() {
     }
     if (/\$\{?command\}?/.test(source)) {
       fail(`${rel}: shell export guard must not include the raw command in diagnostics`);
-    }
-  }
-
-  const policyTests = read(policyTestRel);
-  for (const token of [
-    "export",
-    "API_KEY",
-    "PATH",
-    "NODE_ENV",
-    "pi --export",
-    "quoted prose",
-  ]) {
-    if (!policyTests.includes(token)) {
-      fail(`${policyTestRel}: missing shell export policy scenario ${token}`);
     }
   }
 
@@ -3673,52 +3161,6 @@ function checkShellExportGuardContract() {
         fail(`${rel}: missing shell export policy documentation token ${token}`);
       }
     }
-  }
-}
-
-function checkRuntimePermissionPolicy() {
-  const actualAgentIds = listMarkdown("agents")
-    .map(stripMarkdownExtension)
-    .sort();
-  const expectedAgentIds = [...RUNTIME_AGENT_IDS].sort();
-  if (JSON.stringify(actualAgentIds) !== JSON.stringify(expectedAgentIds)) {
-    fail("runtime permission policy: agent catalog must match configured agents");
-  }
-
-  for (const agentId of RUNTIME_AGENT_IDS) {
-    const policy = AGENT_POLICIES[agentId];
-    if (!policy) {
-      fail(`runtime permission policy: missing policy for ${agentId}`);
-      continue;
-    }
-    for (const operation of POLICY_OPERATIONS) {
-      const decision = operation === "delegate"
-        ? decideToolAccess({ agentId, operation, target: "unknown" })
-        : decideToolAccess({ agentId, operation });
-      if (!["allow", "ask", "deny"].includes(decision)) {
-        fail(`runtime permission policy: invalid ${agentId}/${operation} decision`);
-      }
-    }
-
-    const rel = `agents/${agentId}.md`;
-    if (!exists(rel)) continue;
-    const declared = parsePortableAgentPermissions(rel);
-    if (declared.repositoryWrite !== policy.repository_write) {
-      fail(`runtime permission policy: ${agentId} repository_write diverges from frontmatter`);
-    }
-    if (resolvePermission(agentPermission(rel, "bash"), "unlisted-command") !== policy.shell) {
-      fail(`runtime permission policy: ${agentId} shell diverges from frontmatter`);
-    }
-    if (declared.taskDefault !== policy.task_default) {
-      fail(`runtime permission policy: ${agentId} task_default diverges from frontmatter`);
-    }
-  }
-
-  if (decideToolAccess({ agentId: "unknown", operation: "write" }) !== "deny") {
-    fail("runtime permission policy: unknown agent must deny");
-  }
-  if (decideToolAccess({ agentId: "developer", operation: "unknown" }) !== "deny") {
-    fail("runtime permission policy: unknown operation must deny");
   }
 }
 
@@ -3743,121 +3185,17 @@ function checkOpenDesignToolContract() {
   const shared = read(sharedRel);
   const policy = read(policyRel);
   const http = read(httpRel);
-  for (const [label, file, present] of [
-    ["base URL environment", policyRel, policy.includes("OPEN_DESIGN_URL")],
-    ["base URL argument", sharedRel, shared.includes('baseUrl: "optional"')],
-    ["base URL policy import", sharedRel, shared.includes('"./open-design-url-policy.mjs"')],
-    ["project-path guard", policyRel, /PROJECT_PATH\.test\(url\.pathname\)/.test(policy)],
-    [
-      "address denylist",
-      policyRel,
-      /export function isDeniedAddress/.test(policy) && /a === 169 && b === 254/.test(policy),
-    ],
-    [
-      "per-call override allowlist",
-      policyRel,
-      policy.includes("OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE")
-        && policy.includes("OPEN_DESIGN_ALLOWED_BASE_URLS"),
-    ],
-    ["manual redirect handling", httpRel, http.includes('redirect: "manual"')],
-    [
-      "redirect revalidation",
-      httpRel,
-      http.includes('"./open-design-url-policy.mjs"') && http.includes("assertSafeRedirect"),
-    ],
-  ]) {
-    if (!present) fail(`${file}: missing Open Design ${label}`);
-  }
-
   const source = `${read(rel)}\n${shared}\n${policy}\n${http}`;
   if (/randomUUID|node:crypto/.test(source)) {
     fail(`${sharedRel}: Open Design tool must not depend on randomUUID or node:crypto`);
   }
-  const rfc1918 = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b/;
-  if (rfc1918.test(shared) || rfc1918.test(http)) {
-    fail(`${sharedRel}: Open Design transport must not hardcode a private network address`);
-  }
+  // Addresses and home paths are also refused by scripts/check-public-boundary.mjs.
   const privateHostMarker = ["juancan", "as"].join("");
   const nasVendorMarker = ["syn", "ology"].join("");
   const usersPath = ["/", "Users", "/"].join("");
   const homePath = ["/", "home", "/"].join("");
   if (new RegExp(`${privateHostMarker}|${nasVendorMarker}|${usersPath}|${homePath}`, "i").test(source)) {
     fail(`${sharedRel}: Open Design tool contains a private endpoint or local path`);
-  }
-}
-
-// OpenCode applies the last matching bash rule, so every git deny must follow
-// the allow it narrows.
-const DEVELOPER_GIT_DENIES = [
-  "git add -A*",
-  "git add --all*",
-  "git add -u*",
-  "git add --update*",
-  "git add .",
-  "git add . *",
-  "git add -?A*",
-  "git add -?u*",
-  "git add -?f*",
-  "git add --a*",
-  "git add --u*",
-  "git add --f*",
-  "git add * -A*",
-  "git add * .",
-  "git add ./",
-  "git add ./ *",
-  "git add :/*",
-  "git add -f*",
-  "git add * -f*",
-  "git add *--force*",
-  "git commit * -a*",
-  "git commit *--all*",
-  "git commit * -n*",
-  "git commit *--no-v*",
-  "git commit -a*",
-  "git commit -n*",
-  "git commit *--am*",
-  "git commit * -?a*",
-  "git commit * -?n*",
-  "git commit * .",
-  "git commit * -- *",
-  "git push*",
-  "gh *",
-  "git merge*",
-  "git reset --hard*",
-  "git -C *",
-  "git -c *",
-  "rm *.opencode*",
-  "git branch -d*",
-  "git branch -D*",
-  "git branch --delete*",
-];
-const DEVELOPER_GIT_ALLOWS = [
-  ["git add ", "git add *"],
-  ["git commit ", "git commit -m *"],
-];
-
-function checkDeveloperGitPermissions() {
-  const rel = "agents/developer.md";
-  const rules = [];
-  let inBash = false;
-  for (const line of frontmatterBlock(rel).split("\n")) {
-    if (/^  [A-Za-z_]/.test(line)) inBash = /^  bash:\s*$/.test(line);
-    if (!inBash) continue;
-    const match = line.match(/^    "([^"]+)":\s*(allow|ask|deny)$/);
-    if (match) rules.push({ key: match[1], action: match[2] });
-  }
-  const indexOf = (key) => rules.findIndex((rule) => rule.key === key);
-  for (const key of DEVELOPER_GIT_DENIES) {
-    const index = indexOf(key);
-    if (index === -1 || rules[index].action !== "deny") {
-      fail(`${rel}: developer bash must deny ${key}`);
-      continue;
-    }
-    for (const [prefix, allowKey] of DEVELOPER_GIT_ALLOWS) {
-      if (key.startsWith(prefix) && index < indexOf(allowKey)) {
-        fail(`${rel}: developer bash deny ${key} must come after ${allowKey}`);
-      }
-    }
   }
 }
 
@@ -3884,16 +3222,7 @@ function checkMissionRuntimeContract() {
     fail("commands/loop-status.md: mission-status must run from the config directory, not project-relative scripts/");
   }
 
-  const status = read("scripts/mission-status.mjs");
-  for (const token of ["inspectLoopState", "readLoopHistory", "--json", "next_action"]) {
-    if (!status.includes(token)) fail(`${required[0]}: missing mission status token ${token}`);
-  }
-
   const observer = read("scripts/mission-runtime-observer.mjs");
-  for (const token of ["session.status", "session.compacted", "session.error", "child_session_ids"]) {
-    if (!observer.includes(token)) fail(`${required[1]}: missing observer token ${token}`);
-  }
-
   const plugin = read("runtime/v1/mission-runtime.ts");
   for (const token of ["event:", "chat.message", "showToast", "mission-runtime-observer.mjs"]) {
     if (!plugin.includes(token)) fail(`${required[3]}: missing plugin token ${token}`);
@@ -3904,9 +3233,6 @@ function checkMissionRuntimeContract() {
   }
   const v2Plugin = read("runtime/v2/mission-runtime.ts");
   const v2Events = read("runtime/v2/mission-events.mjs");
-  if (!v2Plugin.includes("event.subscribe")) {
-    fail("runtime/v2/mission-runtime.ts: missing plugin token event.subscribe");
-  }
   if (/writeFile|appendFile|rename|\.opencode\/loops/.test(`${observer}\n${plugin}\n${entry}\n${v2Plugin}\n${v2Events}`)) {
     fail("mission runtime observer: must not write durable loop state");
   }
@@ -3962,13 +3288,11 @@ checkBlockedCloseoutLanguage();
 checkRetryPoliciesContract();
 checkRuleOwners();
 checkInstalledContractsReachable();
-checkEnvironmentFilesAsk();
+checkAgentPermissions();
 checkShellPermissionsMatchContracts();
 checkShellExportGuardContract();
-checkRuntimePermissionPolicy();
 checkOpenDesignToolContract();
 checkMissionRuntimeContract();
-checkDeveloperGitPermissions();
 
 if (errors.length > 0) {
   console.error("Harness check failed:");

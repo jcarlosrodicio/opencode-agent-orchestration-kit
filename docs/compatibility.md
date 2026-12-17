@@ -51,6 +51,18 @@ all three. Current immutable external
 identifiers and their release labels live in
 [the supply-chain policy](supply-chain.md).
 
+## OpenCode 1 retires in OAK 2.0.0
+
+OAK 1.7 is the last line that works with OpenCode 1. OAK 2.0.0 will need
+OpenCode 2. Until then nothing changes. From its publication:
+
+- `npm install --global opencode-agent-orchestration-kit@1` installs the last
+  version for OpenCode 1.
+- That line receives six months of fixes for high and critical vulnerabilities.
+  It gets no features and is not adapted to new OpenCode releases.
+- OAK 1.7 works with both, so you can move to OpenCode 2 first and upgrade OAK
+  afterwards.
+
 ## OpenCode 2
 
 OpenCode 2 support is experimental: its CI is non-blocking and it is not a

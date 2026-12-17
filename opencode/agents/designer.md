@@ -18,6 +18,9 @@ permission:
     "ls *": allow
   webfetch: allow
   websearch: allow
+  task: deny
+  "opencode_*": deny
+  "automation_*": deny
   skill:
     "*": deny
     "open-design": allow
