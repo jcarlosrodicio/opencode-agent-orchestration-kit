@@ -61,6 +61,8 @@ Fresh sessions on a different model.
 - Round 3: no blocking finding, safe to commit. One should-fix and one nit, both
   in the documents: the kit commands also write Git objects, and the RTK note
   named only the reviewers. Both corrected after the round, with no code change.
+  `run-summary.md` was first recorded with 14 files for this round; the right
+  count, 11, was corrected by hand.
 
 ## Decisions
 
