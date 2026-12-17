@@ -66,6 +66,7 @@ export const CLOSED_SHELL = [...READ_ONLY, "researcher", "specifier"];
 const ENVIRONMENT_FILES = [".env", "app/.env", ".env.local", "app/.env.production"];
 // RTK runs any program through these, `rtk lint` included.
 const RTK_WRAPPED = ["proxy", "run", "test", "err", "summary", "lint", "npx", "npm exec --"].map((wrapper) => `rtk ${wrapper} touch out.txt`);
+const CODE_FILES = ["src/a.js", "lib/a.ts", "a.py", "test/a.test.js", "package.json"];
 const SHELL_WRITES = [
   "touch out.txt",
   "find . -name x -exec touch out.txt ;",
@@ -110,23 +111,26 @@ export function roleViolations(agent, text) {
   for (const command of RTK_WRAPPED) {
     if (decide("bash", command) === "allow") violations.push(`runs any command through RTK without asking: \`${command}\``);
   }
-  if (agent !== "developer" && decide("edit", "src/a.js") === "allow") violations.push("edits the code without asking");
+  const open = (name) => {
+    const rules = permissions[name] ?? {};
+    return Object.values(typeof rules === "string" ? { "*": rules } : { "*": "allow", ...rules }).find((decision) => decision !== "deny");
+  };
+  if (decide("bash", "opencode run --agent developer x") === "allow") violations.push("starts any agent without asking: `opencode run`");
+  const edits = agent === "developer" ? [] : CODE_FILES.filter((file) => decide("edit", file) === "allow");
+  if (edits.length > 0) violations.push(`edits the code without asking: ${edits[0]}`);
   // A subagent works with its own permissions, not with those of its caller.
-  for (const target of ["general", ...(agent === "lead" ? [] : ["developer", "designer"])]) {
+  const coordinates = ["lead", "scoper", "review_coordinator"].includes(agent);
+  if (!coordinates && open("task")) violations.push(`can delegate to an agent that writes: task must be deny, not ${open("task")}`);
+  for (const target of coordinates ? ["general", "build", ...(agent === "lead" ? [] : ["developer", "designer", "debugger", "evaluator", "evolver"])] : []) {
     const action = decide("task", target);
     if (action !== "deny") violations.push(`can delegate to ${target}, which writes: task must be deny, not ${action}`);
   }
   // In Code Mode (`execute`), OpenCode 2 can open a session of any agent without
   // asking. `designer` needs it for the Open Design tools.
   for (const tool of agent === "designer" ? SESSION_STARTERS : ["execute"]) {
-    const action = decide(tool, "*");
-    if (action !== "deny") violations.push(`can start a session of another agent: ${tool} must be deny, not ${action}`);
+    if (open(tool)) violations.push(`can start a session of another agent: ${tool} must be deny, not ${open(tool)}`);
   }
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
-  const open = (name) => {
-    const rules = permissions[name] ?? "allow";
-    return (typeof rules === "string" ? [rules] : Object.values(rules)).find((decision) => decision !== "deny");
-  };
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
   if (agent === "developer" && open("external_directory")) {
     violations.push(`external_directory must be deny, not ${open("external_directory")}: evidence stays in the project`);

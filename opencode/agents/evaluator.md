@@ -19,7 +19,6 @@ permission:
     "git diff *": allow
     "node scripts/collect-session-evidence.mjs --iteration *": allow
     "node scripts/preflight-audit.mjs --iteration *": allow
-    "opencode run --format json --thinking *": allow
     "npm test*": allow
     "pnpm test*": allow
     "npm run test*": allow
