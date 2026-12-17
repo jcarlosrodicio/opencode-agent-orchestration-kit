@@ -40,8 +40,8 @@ endpoint check, the `randomUUID` check and eight lines of `check.sh`.
 |---|---|---|
 | `check-harness.mjs` | 3,979 lines | 3,303 |
 | `check-harness.test.mjs` | 3,042 lines, 210 tests, 56.4 s | 2,879 lines, 197 tests, 53.1 s |
-| `runtime-permission-policy.mjs` | 72 lines | 156 |
-| `runtime-permission-policy.test.mjs` | 90 lines, 6 tests | 123 lines, 41 tests |
+| `runtime-permission-policy.mjs` | 72 lines | 158 |
+| `runtime-permission-policy.test.mjs` | 90 lines, 6 tests | 124 lines, 42 tests |
 | `check.sh` | 328 lines | 292 |
 
 ## Runtime verification
@@ -58,6 +58,8 @@ called. The smoke stops if another provider is available.
   commands `developer` must refuse are refused, and `reviewer` runs its tests.
 - Delegation and Code Mode on 2.0.18, 2.5.1 and 2.6.1: the tools are not offered
   to the agents that refuse them.
+- RTK's plugin on OpenCode 2.0.18 and 2.6.1: the file is loaded and never
+  called; on 1.19.6 it rewrites every command.
 - The quickstart, from an empty HOME with the packed tarball.
 
 ## Independent review
@@ -77,6 +79,10 @@ Fresh sessions on a different model.
 - Round 3, on the fixes of round 2: no blocking finding, safe to commit. Three
   minor ones stay: the checker reports a rule that a later `"*": deny` cancels,
   tries five kinds of code file, and does not recognise `npx opencode`.
+- Round 4, on the report of agents whose `permission` block OpenCode 2 ignores:
+  no blocking finding, safe to commit. Two minor ones, both fixed: the action
+  that `oak doctor` suggested did not fit this case, and a paragraph of the
+  installation guide was out of place.
 
 ## Decisions
 

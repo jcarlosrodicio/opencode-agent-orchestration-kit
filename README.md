@@ -115,7 +115,7 @@ deterministic replay of the routing examples.
 
 | | Status |
 | --- | --- |
-| OpenCode 1, from 1.14.41 | Supported |
+| OpenCode 1, from 1.14.41 | Supported. OAK 1.7 is the last line for it: [OAK 2.0.0 will need OpenCode 2](docs/compatibility.md#opencode-1-retires-in-oak-200) |
 | OpenCode 2, from 2.0.18 | [Experimental](docs/opencode-v2.md). The same installation serves both |
 | Node.js 22.9 or later 22.x, and 24.x | Supported |
 | macOS and Linux | Supported |

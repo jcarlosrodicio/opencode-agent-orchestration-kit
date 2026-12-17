@@ -85,6 +85,10 @@ lists the forms RTK 0.42.0 produces for what `developer` and the agents that
 refuse by default may already run, and refuses to `developer` the RTK form of
 every Git and GitHub command it refuses without RTK.
 
+RTK saves nothing on OpenCode 2 today. Its plugin has the OpenCode 1 format:
+OpenCode 2.0.18 and 2.6.1 load the file and never call it, so commands run as
+written. The rules below still apply to an adapted plugin.
+
 - **Never allow `rtk *`, `rtk lint *`, `rtk proxy *`, `rtk run *`, `rtk test *`,
   `rtk err *`, `rtk summary *` or `rtk npx *`.** They run whatever program they
   are given: `rtk lint touch file` creates the file. With one of those rules an

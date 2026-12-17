@@ -1971,6 +1971,10 @@ test("doctor reports a kept agent without the limits of its role, even once it i
   assert.equal(unsafe.code, 1);
   assert.match(unsafe.stdout, /^doctor: action required;/);
   assert.match(unsafe.stdout, /^\[action-required\] agent-permissions: .*agents\/review_api\.md shell can write: `touch out\.txt` resolves to ask/m);
+
+  put(kit.targetRoot, "agents/review_api.md", agent("deny").replace("permission:", "request: {}\npermission:"));
+  const mixed = (await kit.run("doctor")).stdout;
+  assert.match(mixed, /agent that has `request`, so remove that field\n.*correct that in your agents\/review_api\.md/);
 });
 
 test("a configuration OAK did not install is left alone, with a way to go on", async (t) => {

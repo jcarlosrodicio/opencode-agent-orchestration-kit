@@ -1970,7 +1970,7 @@ export function createInstallationManager(options) {
         "agent-permissions",
         "action-required",
         `less protection than this version of OAK gives in ${nameFiles(broken.map((entry) => entry.path))}; ${broken[0].path} ${broken[0].problem.replace(/\s+/g, " ")}`,
-        `copy the permission block of the kit's ${broken[0].path} into yours and add your rules to it`,
+        `correct that in your ${broken[0].path}; if it lacks a rule, copy the permission block of the kit's file and add your rules to it`,
       );
   }
 
