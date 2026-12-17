@@ -142,6 +142,10 @@ Keep the leading `./`: npm reads `dist/<name>.tgz` as a GitHub `owner/repo`
 shorthand and fails with a git error. With two-factor authentication, npm asks
 the maintainer for a one-time password or a browser confirmation; publication
 stays a human step.
+The confirmation link expires after a few minutes and needs an interactive
+terminal. npm then validates the package before it appears in the registry: wait
+for `npm view` to show the version instead of publishing again, which fails with
+`E409`.
 
 The Node checksum command is canonical on macOS and Linux; neither `shasum`
 nor `sha256sum` is required. `dist/` is ignored, so its artifacts do not make

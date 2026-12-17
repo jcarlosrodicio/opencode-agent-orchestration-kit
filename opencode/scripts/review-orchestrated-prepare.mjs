@@ -108,7 +108,7 @@ Options:
   --agents                             Run at most one focused AI review after preflight
   --full-agents                        Experimental: allow selected specialized reviewers
   --retain                             Accepted for compatibility: the workspace is always kept
-  --workspace <path>                   Use a specific workspace path
+  --workspace <path>                   Use this new or empty directory
   --cwd <path>                         Git repository directory
   --slug <slug>                        Verification evidence slug to report in the brief
   --max-reviewers <n>                  Maximum selected reviewers
@@ -943,6 +943,8 @@ function prepareReviewWorkspace(options) {
     : fs.mkdtempSync(path.join(workspaceRoot, "review-"));
 
   fs.mkdirSync(workspace, { recursive: true });
+  // Agents that may not write files are allowed to run this script.
+  if (fs.readdirSync(workspace).length > 0) throw new Error("--workspace must be a new or empty directory");
   fs.mkdirSync(path.join(workspace, "patches"), { recursive: true });
   fs.mkdirSync(path.join(workspace, "findings"), { recursive: true });
 

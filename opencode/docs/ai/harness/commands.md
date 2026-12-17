@@ -165,13 +165,12 @@ Criteria:
   as the human view.
 - No state is written and `developer` is not invoked before explicit human
   approval of the contract.
-- `scripts/loop-state.mjs` performs atomic writes, requires idempotent
+- `oak state` (`scripts/loop-state.mjs`) performs atomic writes, requires idempotent
   `action_id` values, rejects a different contract, prevents simultaneous
   resumes, and serializes concurrent transitions from the same session.
-- `/loop` runs the kit's `scripts/loop-state.mjs` from the OpenCode config
-  directory (`${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}`),
-  never a project-local copy. If it is missing, `/loop` stops and reports; it
-  never improvises a state writer.
+- `/loop` writes its state only through `oak state`, with the sequence written in
+  the command, like `/autonomous`. If `oak` is missing, `/loop` stops and
+  reports; it never improvises a state writer.
 - Each iteration allows one focused `developer` change; `reviewer` has exclusive
   authority to approve or escalate.
 - `developer` commits the change and its versioned artifacts, then verifies that

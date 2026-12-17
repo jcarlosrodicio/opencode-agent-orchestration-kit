@@ -42,13 +42,18 @@ generate or modify frontmatter.
   change. The rule was already written down, but it was not enforced: with
   `--auto` an `ask` permission is auto-approved, so `bash: "*": ask` let `lead`
   run anything, writes included. Measured: `lead` implemented on its own with
-  grep/glob/read/bash instead of delegating. It is now `"*": deny` with a
-  read-only allowlist, plus the exact scripts its own commands tell it to run
-  (`loop-state.mjs inspect` and `mission-status.mjs`, matched by
-  `node *scripts/...` because `/loop` and `/loop-status` run them from the
-  config directory; `preflight-audit.mjs`). A shell plugin that
-  rewrites commands must have its rewritten forms allowlisted too, or they fall
-  through to the deny.
+  grep/glob/read/bash instead of delegating. It is now `"*": deny` with Git
+  state, `ls`, `wc`, `which`, the read-only `oak verify plan`, `oak verify inspect`
+  and `oak state inspect`, and the kit scripts its own commands tell it to run,
+  written in full. It locates, reads and searches files with the native tools.
+- Agents that judge or only advise (`reviewer`, `review_*`,
+  `review_coordinator`, `researcher`, `specifier`) also deny by default, for the
+  same reason. A refused command is a limitation to report, not something to
+  work around. The last two rules of these agents refuse redirection and Git's
+  `--output` even inside an allowed command.
+- A shell plugin that rewrites commands does it before the permission check, so
+  its rewritten forms need their own rule. The RTK forms of the Git reads are
+  included.
 - `lead` emits its routing decision as **fields, not prose**: `route`,
   `confidence`, `skipped` and `why` (one line, only when `confidence` is `low`).
   It does not justify the agents it discards. Measured on the
@@ -187,7 +192,7 @@ truth:
 - `.opencode/loops/<slug>.lock`: exclusive cross-session lease;
 - `.opencode/loops/<slug>.md`: approved contract and human view.
 
-`scripts/loop-state.mjs` binds approval to the Markdown SHA-256 hash and stores
+`oak state` (`scripts/loop-state.mjs`) binds approval to the Markdown SHA-256 hash and stores
 git baseline, session, status, iteration, last step, and blocker with an
 idempotent `action_id` per transition. `resume` rejects changed contracts,
 corruption, or another lease. An internal lock serializes `record` and
