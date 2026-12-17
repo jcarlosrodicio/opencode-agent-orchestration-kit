@@ -1128,7 +1128,7 @@ test("harness rejects a shell that cannot run its orders or that can write", asy
       "a command of lead that nobody may run",
       "agents/developer.md",
       (source) => source.replace('    "oak state *": allow\n', ""),
-      /commands\/loop\.md: orders `oak state init [^`]*`, which lead and developer and evaluator may not run/,
+      /commands\/loop\.md: orders `oak state init [^`]*`, which lead and developer may not run/,
     ],
     [
       "a reviewer that asks, which --auto approves",

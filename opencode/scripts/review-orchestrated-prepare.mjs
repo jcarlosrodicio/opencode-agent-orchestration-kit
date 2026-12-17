@@ -84,6 +84,8 @@ function parseArgs(argv) {
   }
 
   if (!options.base) throw new Error("--base requires a value");
+  // Git would read it as an option, and `--output=<file>` overwrites the file.
+  if (options.base.startsWith("-")) throw new Error("--base must be a ref");
   // --staged keeps its meaning: what is staged against HEAD, before a commit.
   if (!args.includes("--base") && !options.staged) options.base = defaultReviewBase(options.cwd);
   for (const [key, value] of Object.entries(options.budgets)) {

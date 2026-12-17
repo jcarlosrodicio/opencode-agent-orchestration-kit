@@ -3510,13 +3510,15 @@ function kitCommandsIn(rel) {
 /**
  * What a prompt orders must be allowed to the agent that runs it, and a role
  * that cannot write must not reach a write through its shell. A command run by
- * `lead` may be delegated, so `developer` and `evaluator` also count for it.
+ * `lead` may be delegated, so the `developer` or `evaluator` it names also counts.
  */
 function checkShellPermissionsMatchContracts() {
   const shell = (agent) => agentPermission(`agents/${agent}.md`, "bash");
   for (const rel of [...listMarkdown("agents"), ...listMarkdown("commands")]) {
     const owner = rel.startsWith("agents/") ? path.basename(rel, ".md") : parseFrontmatter(rel).agent;
-    const runners = rel.startsWith("commands/") && owner === "lead" ? ["lead", "developer", "evaluator"] : [owner];
+    const delegates = rel.startsWith("commands/") && owner === "lead"
+      ? ["developer", "evaluator"].filter((agent) => read(rel).includes(`\`${agent}\``)) : [];
+    const runners = [owner, ...delegates];
     for (const command of kitCommandsIn(rel)) {
       if (!runners.some((agent) => resolvePermission(shell(agent), command) === "allow")) {
         fail(`${rel}: orders \`${command}\`, which ${runners.join(" and ")} may not run`);

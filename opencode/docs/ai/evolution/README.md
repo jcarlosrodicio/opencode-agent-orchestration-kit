@@ -45,8 +45,8 @@ docs/ai/evolution/
 
 ## AHE Flow
 
-1. **Preflight audit** runs `node scripts/preflight-audit.mjs --iteration iteration-XXX` to produce an objective harness-state baseline (`preflight-audit.json`).
-2. OpenCode session sources are staged before evaluation with `collect-session-evidence.mjs`.
+1. **Preflight audit**: `evaluator` runs `node scripts/preflight-audit.mjs --iteration iteration-XXX` to produce an objective harness-state baseline (`preflight-audit.json`).
+2. `evaluator` stages OpenCode session sources before evaluation with `collect-session-evidence.mjs`.
 3. `evaluator` runs or defines benchmark/smoke scenarios.
 4. `debugger` analyzes results and produces root causes.
 5. `evolver` proposes changes only with evidence and manifest.

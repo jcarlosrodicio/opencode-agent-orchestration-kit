@@ -71,8 +71,8 @@ synthetic only.
 
 ## Session Evidence
 
-When `/evolve` uses OpenCode session evidence, it should first collect and
-normalize sources with:
+When `/evolve` uses OpenCode session evidence, `evaluator` first collects and
+normalizes sources with:
 
 ```bash
 node scripts/collect-session-evidence.mjs --iteration iteration-XXX

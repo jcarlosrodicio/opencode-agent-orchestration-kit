@@ -43,15 +43,17 @@ only approves what would ask:
   lint and typecheck commands for the reviewers that need them.
 - `researcher` and `specifier` run only Git reads. Their edits ask, and `--auto`
   approves those.
-- In all of them, redirection and Git's `--output` are refused.
+- In all of them, redirection and Git's `--output` are refused. The only thing
+  `lead` and `review_coordinator` write is the review workspace, always under
+  `.opencode/runs/`.
 
 What they do not guarantee:
 
 - **Isolation from the code under review.** Running a project's tests runs its
   code, and that code can write files or reach the network. A list of commands
-  is not a sandbox. A test runner's own options can also write a report to a
-  path the agent chooses. To review code you do not trust, run OpenCode in a
-  container or a virtual machine.
+  is not a sandbox. The options of a test or lint command, such as `--fix` or a
+  report path, can also write files. To review code you do not trust, run
+  OpenCode in a container or a virtual machine.
 - **Limits on the other agents.** `developer`, `designer`, `scoper`, `debugger`,
   `evaluator` and `evolver` ask for anything outside their list, so with
   `--auto` they can run any command that is not denied.
@@ -68,8 +70,9 @@ export OPENCODE_CONFIG_CONTENT='{
 ```
 
 `review_tests` takes the same rule. A plugin that rewrites commands, such as RTK,
-does it before the permission check. The RTK forms of the Git reads are allowed;
-allow any other you need, for example `rtk pytest` or `rtk lint`.
+does it before the permission check. The agents that refuse by default already allow the
+RTK forms of their Git reads; allow any other you need, for example `rtk pytest`
+or `rtk lint`. The other agents ask for them.
 
 ## `.env` files
 

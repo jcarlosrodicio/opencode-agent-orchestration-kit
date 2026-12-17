@@ -849,7 +849,8 @@ test("a preflight leaves the verification evidence valid", () => {
   }
 });
 
-test("no option lets the caller choose where the workspace is written", () => {
+test("no option lets the caller choose where the preparation writes", () => {
+  assert.throws(() => parseArgs(["--base", "--output=victim.txt"]), /--base must be a ref/);
   for (const option of ["--workspace", "--cwd"]) assert.throws(() => parseArgs([option, "."]), /Unknown argument/);
 });
 
