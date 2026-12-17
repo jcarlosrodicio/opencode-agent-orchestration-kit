@@ -28,6 +28,8 @@ permission:
   websearch: allow
   task: deny
   execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   skill:
     "*": deny
     "api-and-interface-design": allow

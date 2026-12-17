@@ -22,6 +22,8 @@ permission:
   websearch: allow
   task: deny
   execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   external_directory: deny
 ---
 

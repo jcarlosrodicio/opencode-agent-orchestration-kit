@@ -38,6 +38,13 @@ test("the last matching rule wins, and a final wildcard is optional", () => {
   assert.deepEqual(roleViolations("researcher", unstated), [], "OpenCode asks to read .env on its own");
 });
 
+test("a wildcard in the name of a tool keeps the order of the rules", () => {
+  const own = edited("reviewer", "  external_directory: deny\n", '  external_directory: deny\n  "xcodebuild_*": allow\n');
+  assert.deepEqual(roleViolations("reviewer", own), [], "a tool of the user's own is theirs to allow");
+  const denied = edited("reviewer", "  task: deny\n", '  task:\n    explore: allow\n  "*": deny\n');
+  assert.deepEqual(roleViolations("reviewer", denied), [], "a later deny of the whole tool wins");
+});
+
 test("an edited agent that breaks a limit is reported", async (t) => {
   const read = /\n  read:\n(?:    .*\n)+/;
   for (const [id, label, from, to, expected] of [
@@ -57,8 +64,14 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["evaluator", "opens OpenCode with any agent", '    "npm test*": allow\n', '    "npm test*": allow\n    "opencode run *": allow\n', /starts any agent without asking/],
     ["scoper", "delegates to an agent that writes", "    specifier: allow\n", "    specifier: allow\n    developer: allow\n", /delegate to developer, which writes/],
     ["lead", "delegates to an agent outside the kit", '  task:\n    "*": deny', '  task:\n    "*": allow', /delegate to general, which writes/],
-    ["review_security", "Code Mode", "  execute: deny\n", "", /start a session of another agent: execute/],
-    ["designer", "sessions from Code Mode", "  opencode_session_create: deny\n", "", /start a session of another agent: opencode_session_create/],
+    ["review_security", "Code Mode", "  execute: deny\n", "", /open or schedule a session: execute must be deny/],
+    ["reviewer", "sessions without Code Mode", '  "opencode_*": deny\n', "", /open or schedule a session: opencode_session_create, opencode_session_prompt, opencode_\* must be deny/],
+    ["lead", "an automation that asks", '"automation_*": deny', '"automation_*": ask', /open or schedule a session: automation_create, automation_update, automation_\* must be deny/],
+    ["reviewer", "only the session tools of today", '  "opencode_*": deny\n', "  opencode_session_create: deny\n  opencode_session_prompt: deny\n", /open or schedule a session: opencode_\* must be deny/],
+    ["reviewer", "a name that only OpenCode 2 reads as edit", "  edit: deny\n", "  edit: deny\n  write: allow\n", /write `edit` instead of `write`/],
+    ["reviewer", "a wildcard that OpenCode 2 does not apply to bash", "  edit: deny\n", '  edit: deny\n  "ba*": deny\n', /write `bash` instead of `ba\*`/],
+    ["researcher", "a later wildcard that allows a session", '  "automation_*": deny\n', '  "automation_*": deny\n  "*_session_create": allow\n', /open or schedule a session: opencode_session_create must be deny/],
+    ["designer", "sessions from Code Mode", '  "opencode_*": deny\n', "", /open or schedule a session: opencode_session_create/],
     ["lead", "an inspection command that executes", '    "ls *": allow\n', '    "ls *": allow\n    "find *": allow\n', /`find [^`]*` resolves to allow/],
     ["review_security", "every RTK command", '"rtk git diff *": allow', '"rtk *": allow', /`rtk proxy touch out\.txt` resolves to allow/],
     ["reviewer", "RTK's lint with arguments", '    "*>*": deny\n', '    "rtk lint *": allow\n    "*>*": deny\n', /`rtk lint touch out\.txt` resolves to allow/],
@@ -74,7 +87,7 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["developer", "push", '    "git push*": deny\n', "", /must refuse `git push`/],
     ["developer", "a refusal placed before its allow", /^([\s\S]*)    "git add \*": allow\n([\s\S]*)    "git add -A\*": deny\n/, '$1    "git add -A*": deny\n    "git add *": allow\n$2', /must refuse `git add -A`/],
     ["developer", "a whole permission on one line", read, '\n  read: {"*": allow}\n', /write one rule per line/],
-    ["developer", "a wildcard permission", "  edit: allow", '  "*": allow', /write one rule per line/],
+    ["reviewer", "a last wildcard that allows every tool", "  external_directory: deny\n", '  external_directory: deny\n  "*": allow\n', /delegate to an agent that writes/],
     ["developer", "the same permission twice", "  edit: allow", "  edit: allow\n  edit: deny", /write one rule per line/],
     ["review_tests", "a shell rule under another tool", "  websearch: deny", '  websearch: deny\n    "shell canary*": allow', /write one rule per line/],
     ["reviewer", "a field of OpenCode 2's own format", "mode: subagent", "mode: subagent\nrequest:\n  body:\n    temperature: 0.1", /OpenCode 2 ignores it in an agent that has `request`/],

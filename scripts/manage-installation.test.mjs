@@ -1955,7 +1955,7 @@ test("upgrade --keep refuses a path it cannot keep and writes nothing", async (t
 
 test("doctor reports a kept agent without the limits of its role, even once it is acknowledged", async (t) => {
   const kit = await customisedFixture(t);
-  const agent = (shell) => `---\nmode: subagent\npermission:\n  edit: deny\n  webfetch: deny\n  websearch: deny\n  task: deny\n  execute: deny\n  external_directory: deny\n  bash:\n    "*": ${shell}\n---\n`;
+  const agent = (shell) => `---\nmode: subagent\npermission:\n  edit: deny\n  webfetch: deny\n  websearch: deny\n  task: deny\n  execute: deny\n  "opencode_*": deny\n  "automation_*": deny\n  external_directory: deny\n  bash:\n    "*": ${shell}\n---\n`;
   put(kit.sourceRoot, "agents/review_api.md", agent("deny"));
   kit.release("1.0.28", []);
   assert.equal((await kit.run("upgrade")).code, 0);

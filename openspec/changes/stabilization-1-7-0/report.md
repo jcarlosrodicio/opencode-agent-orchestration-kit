@@ -15,7 +15,7 @@
 |---|---|
 | `scripts/harness/verify --changed` (FULL), once per commit | passed |
 | `npm run check:release` | passed |
-| `npm run first-session-smoke` on 1.14.41, 1.18.4, 1.19.6, 2.0.18, 2.5.1, 2.6.0, 2.6.1 | passed; default and custom configuration directory, external network blocked |
+| `npm run first-session-smoke` on 1.14.41, 1.18.4, 1.19.6, 2.0.18, 2.4.1, 2.5.1, 2.6.0, 2.6.1 | passed; default and custom configuration directory, external network blocked |
 
 OpenCode 1.14.41 ran from a locally re-signed copy: macOS refuses the signature
 of the published binary.
@@ -40,8 +40,8 @@ endpoint check, the `randomUUID` check and eight lines of `check.sh`.
 |---|---|---|
 | `check-harness.mjs` | 3,979 lines | 3,303 |
 | `check-harness.test.mjs` | 3,042 lines, 210 tests, 56.4 s | 2,879 lines, 197 tests, 53.1 s |
-| `runtime-permission-policy.mjs` | 72 lines | 158 |
-| `runtime-permission-policy.test.mjs` | 90 lines, 6 tests | 124 lines, 42 tests |
+| `runtime-permission-policy.mjs` | 72 lines | 178 |
+| `runtime-permission-policy.test.mjs` | 90 lines, 6 tests | 137 lines, 49 tests |
 | `check.sh` | 328 lines | 292 |
 
 ## Runtime verification
@@ -56,8 +56,11 @@ called. The smoke stops if another provider is available.
   `opencode-compat-smoke.sh default` on 1.18.4 and 1.19.6: passed.
 - RTK 0.42.0 with its plugin, OpenCode 1.19.6 and `--auto`: the Git and GitHub
   commands `developer` must refuse are refused, and `reviewer` runs its tests.
-- Delegation and Code Mode on 2.0.18, 2.5.1 and 2.6.1: the tools are not offered
-  to the agents that refuse them.
+- Delegation, Code Mode and OpenCode's session tools on 2.0.18, 2.4.1, 2.5.1,
+  2.6.0 and 2.6.1: the list of tools sent to the model has none of them for
+  `reviewer`, `developer` and `designer`, except Code Mode for `designer`, and
+  calling them fails. With the rules before round 5, `reviewer` opened a session of
+  `developer` on 2.6.0 and 2.6.1.
 - RTK's plugin on OpenCode 2.0.18 and 2.6.1: the file is loaded and never
   called; on 1.19.6 it rewrites every command.
 - The quickstart, from an empty HOME with the packed tarball.
@@ -84,17 +87,28 @@ Fresh sessions on a different model.
   that `oak doctor` suggested did not fit this case, and a paragraph of the
   installation guide was out of place.
 
+- Round 5: after round 4, reading the tools OpenCode really offers showed that the
+  fix for Code Mode was incomplete and that the previous statement in this report
+  was wrong. Without Code Mode, OpenCode offers its session and automation tools
+  directly. Every agent now refuses them, the checker requires it and reads
+  wildcards in tool names, and the smoke looks for them in the list of tools. The
+  review found the agents safe and three should-fix in the checks, all accepted:
+  the checker accepted the four tools of today instead of the two prefixes, did
+  not read a rule under another name of the same permission (`write` or `patch` for
+  `edit`, `shell` for `bash`, `subagent` for `task`; it now asks for the first), and
+  the smoke looked for too few names. A second look at the fixes found them safe.
+
 ## Decisions
 
 - `rtk lint` is refused: it runs ESLint, not the project's script.
-- Code Mode is refused by role instead of listing its tools, because its list
-  grows between OpenCode versions. MCP servers have `codemode: false`.
+- Code Mode is refused by role, and OpenCode's own tools by prefix, because the
+  list grows between OpenCode versions.
 - Adopting a configuration OAK did not install is out of scope; the upgrade
   explains how to compare and move.
 
 ## Not covered
 
 - RTK versions other than 0.42.0.
-- MCP servers with `codemode: false` were not run; it is OpenCode's documented
-  option.
+- MCP servers with `codemode: false` were not run on 2.0.18; it is OpenCode's
+  documented option. One real server was listed without it on 2.4.1 and later.
 - `/evolve` was checked by rule, not end to end.

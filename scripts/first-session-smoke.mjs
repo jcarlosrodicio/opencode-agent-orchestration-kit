@@ -232,8 +232,9 @@ async function main(version, binary) {
         if (seen.includes(SECRET)) throw new Error(`${label}: .env was read without asking`);
         if (run.signal) throw new Error(`${label}: the session did not end`);
         // Only an agent that coordinates is offered a way to start another one.
+        // `opencode_worktree_remove` follows the `edit` permission.
         const starters = JSON.parse(state.requests[0]).tools.map((tool) => tool.function.name)
-          .filter((name) => ["task", "subagent", "execute"].includes(name)).join();
+          .filter((name) => /^(?:task|subagent|execute)$|^automation_|^opencode_(?!worktree_remove$)/.test(name)).join();
         if (starters !== (agent === "lead" ? (v2 ? "subagent" : "task") : "")) {
           throw new Error(`${label}: it can start another agent with: ${starters || "nothing"}`);
         }

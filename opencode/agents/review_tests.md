@@ -46,6 +46,8 @@ permission:
   websearch: deny
   task: deny
   execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   skill:
     "*": deny
     "code-review-and-quality": allow

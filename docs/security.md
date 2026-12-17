@@ -48,10 +48,10 @@ only approves what would ask:
   under `.opencode/runs/`, and Git objects inside `.git/`.
 - Only `lead`, `scoper` and `review_coordinator` start other agents, and only the
   ones their role names: a subagent works with its own permissions, not with
-  those of its caller. On OpenCode 2 every agent except `designer` is also
-  refused Code Mode (`execute`), where a script can open a session of any agent
-  without a question. `designer` needs it for Open Design and is refused the
-  tools that open or prompt a session.
+  those of its caller. OpenCode 2 also has tools that open a session of any
+  agent without a question, or schedule work that outlives the session. Every
+  agent is refused them (`opencode_*` and `automation_*`), and all but `designer`,
+  which needs it for Open Design, are refused Code Mode (`execute`).
 
 What they do not guarantee:
 

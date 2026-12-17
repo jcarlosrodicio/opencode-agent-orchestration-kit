@@ -22,6 +22,8 @@ permission:
   webfetch: allow
   websearch: allow
   execute: deny
+  "opencode_*": deny
+  "automation_*": deny
   todowrite: allow
   external_directory: deny
   skill:

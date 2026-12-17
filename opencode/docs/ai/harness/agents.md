@@ -53,9 +53,12 @@ generate or modify frontmatter.
   `--output` even inside an allowed command.
 - An agent that `orchestration-contracts.json` gives no delegates has
   `task: deny`. OpenCode allows what no rule mentions, so without it a reviewer
-  could hand the work to `developer`. `execute: deny` closes the same door in
-  OpenCode 2: Code Mode can open a session of any agent. `designer` keeps it for
-  the Open Design tools, without the ones that open or prompt a session.
+  could hand the work to `developer`. OpenCode 2 also has tools that open a
+  session of any agent without a question, or schedule work that outlives the
+  session: every agent denies `opencode_*` and `automation_*`. `execute: deny`
+  removes Code Mode as well; on its own it is not enough, because OpenCode then
+  offers those tools directly. `designer` keeps Code Mode for the Open Design
+  tools.
 - A shell plugin that rewrites commands does it before the permission check, so
   its rewritten forms need their own rule. The exact RTK forms of what these
   agents, `lead` and `developer` may run are included, and so are the RTK forms

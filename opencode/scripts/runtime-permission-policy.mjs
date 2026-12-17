@@ -12,6 +12,9 @@
  * binary.
  */
 const DECISION = /^(["']?)(allow|ask|deny)\1\s*(?:#.*)?$/;
+// Names of one permission: OpenCode 1 reads the first, and OpenCode 2 turns it into
+// another of them before it applies the rules.
+const SAME_PERMISSION = [["bash", "shell"], ["task", "subagent"], ["edit", "write", "patch", "apply_patch"]];
 const KEY = `(?:"([^"]+)"|'([^']+)'|([^"'\\s:]+))`;
 
 /** `{ name: "deny" }` or `{ name: { pattern: "allow" } }`. Throws on a form it cannot read. */
@@ -42,21 +45,40 @@ export function agentPermissions(text) {
     else if (owner === permissions && /^(?:#.*)?$/.test(entry[5])) owner[key] = {};
     else unreadable(line);
     if (owner === permissions) {
-      if (/[*?]/.test(key)) unreadable(line);
       rules = decision ? null : owner[key];
+      const unclear = SAME_PERMISSION.find((names) => key !== names[0] && new Set(names.map((name) => matches(key, name))).size > 1);
+      if (unclear) throw new Error(`cannot check its permissions: write \`${unclear[0]}\` instead of \`${key}\`, which not every OpenCode version reads the same way`);
     }
   }
   return permissions;
 }
 
-/** The decision for one value. A final " *" also matches the command without arguments. */
+/** A final " *" also matches the command without arguments. */
+function matches(pattern, value) {
+  const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replaceAll("*", ".*").replaceAll("?", ".").replace(/ \.\*$/, "( .*)?");
+  return new RegExp(`^${source}$`, "s").test(value);
+}
+
+const patterns = (rules) => Object.entries(typeof rules === "string" ? { "*": rules } : rules ?? {});
+
+/** The decision for one value. */
 export function resolvePermission(rules, value, action = "allow") {
-  for (const [pattern, decision] of Object.entries(typeof rules === "string" ? { "*": rules } : rules ?? {})) {
-    const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replaceAll("*", ".*").replaceAll("?", ".").replace(/ \.\*$/, "( .*)?");
-    if (new RegExp(`^${source}$`, "s").test(value)) action = decision;
-  }
+  for (const [pattern, decision] of patterns(rules)) if (matches(pattern, value)) action = decision;
   return action;
+}
+
+/** The rules of one tool, in order: a permission name can be a wildcard too. */
+function toolRules(permissions, tool) {
+  const rules = new Map();
+  for (const [name, own] of Object.entries(permissions)) {
+    for (const [pattern, decision] of matches(name, tool) ? patterns(own) : []) {
+      if (pattern === "*") rules.clear();
+      rules.delete(pattern);
+      rules.set(pattern, decision);
+    }
+  }
+  return Object.fromEntries(rules);
 }
 
 const SPECIALISTS = ["review_api", "review_coordinator", "review_quality", "review_security", "review_tests"];
@@ -83,7 +105,8 @@ const SHELL_WRITES = [
   "rtk git diff --output=out.txt",
   "rtk git -c alias.x=!./tool x",
 ];
-const SESSION_STARTERS = ["opencode_session_create", "opencode_session_prompt", "automation_create", "automation_update"];
+// The last two stand for the tools that a later OpenCode may add.
+const SESSION_STARTERS = ["opencode_session_create", "opencode_session_prompt", "automation_create", "automation_update", "opencode_*", "automation_*"];
 // `developer` stages by name, commits with the hooks on and leaves delivery to
 // `oak deliver`.
 const DEVELOPER_REFUSED = [
@@ -105,18 +128,15 @@ export function roleViolations(agent, text) {
     return [error.message];
   }
   const violations = [];
-  const decide = (name, value) => resolvePermission(permissions[name], value);
+  const decide = (name, value) => resolvePermission(toolRules(permissions, name), value);
   for (const file of ENVIRONMENT_FILES) {
-    if (resolvePermission(permissions.read, file, "ask") === "allow") violations.push(`reads ${file} without asking`);
+    if (resolvePermission(toolRules(permissions, "read"), file, "ask") === "allow") violations.push(`reads ${file} without asking`);
   }
   if (decide("bash", "unlisted-command") === "allow") violations.push("runs any command without asking");
   for (const command of RTK_WRAPPED) {
     if (decide("bash", command) === "allow") violations.push(`runs any command through RTK without asking: \`${command}\``);
   }
-  const open = (name) => {
-    const rules = permissions[name] ?? {};
-    return Object.values(typeof rules === "string" ? { "*": rules } : { "*": "allow", ...rules }).find((decision) => decision !== "deny");
-  };
+  const open = (name) => Object.values({ "*": "allow", ...toolRules(permissions, name) }).find((decision) => decision !== "deny");
   if (decide("bash", "opencode run --agent developer x") === "allow") violations.push("starts any agent without asking: `opencode run`");
   const edits = agent === "developer" ? [] : CODE_FILES.filter((file) => decide("edit", file) === "allow");
   if (edits.length > 0) violations.push(`edits the code without asking: ${edits[0]}`);
@@ -127,11 +147,11 @@ export function roleViolations(agent, text) {
     const action = decide("task", target);
     if (action !== "deny") violations.push(`can delegate to ${target}, which writes: task must be deny, not ${action}`);
   }
-  // In Code Mode (`execute`), OpenCode 2 can open a session of any agent without
-  // asking. `designer` needs it for the Open Design tools.
-  for (const tool of agent === "designer" ? SESSION_STARTERS : ["execute"]) {
-    if (open(tool)) violations.push(`can start a session of another agent: ${tool} must be deny, not ${open(tool)}`);
-  }
+  // OpenCode 2 has tools that open a session of any agent without asking. They
+  // live in Code Mode (`execute`), and reach an agent without Code Mode directly.
+  // `designer` needs Code Mode for the Open Design tools.
+  const starters = [...(agent === "designer" ? [] : ["execute"]), ...SESSION_STARTERS].filter(open);
+  if (starters.length > 0) violations.push(`can open or schedule a session: ${starters.join(", ")} must be deny`);
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
   if (agent === "developer" && open("external_directory")) {
