@@ -1,6 +1,8 @@
 # Models
 
-Configure models through environment variables:
+Without any configuration, every agent uses the model you choose in OpenCode.
+To fix one, or to give a role its own, use environment variables. `env.example`
+in the repository lists them all:
 
 ```bash
 export OPENCODE_MODEL="openai/gpt-5.5"
@@ -16,7 +18,8 @@ export OPENCODE_REVIEWER_MODEL="openai/gpt-5.5"
 
 ## Interactive switching
 
-Run `npm run oc-switch` from a checkout, or install the published CLI globally
+`oc-switch` is a terminal interface for the default model, the small one and the
+model of each agent. Run `npm run oc-switch` from a checkout, or install the published CLI globally
 with npm:
 
 ```bash
@@ -50,6 +53,12 @@ while it is open, all printable letters—including `q`, `r`, and `s`—filter t
 catalog. Use `Enter` to apply, `Esc` to go back, `s` to save, and `q` to save
 and exit. `Space` marks several agents for one assignment. The state is kept
 under the XDG state directory and the model variables are updated in the
-managed block of `.zshrc` or `.bashrc`.
+managed block of `.zshrc` or `.bashrc`. Terminals that were already open keep
+the old values.
+
+On OpenCode 2 it reads `opencode models`, because the `--pure` and `--refresh`
+flags no longer exist. Saving also runs `opencode service restart`, since the
+background service keeps the environment it started with. If the restart fails,
+the values stay saved and `oc-switch` asks you to run it.
 
 Keep provider credentials in your shell, password manager, or OpenCode auth flow. Do not commit credentials.

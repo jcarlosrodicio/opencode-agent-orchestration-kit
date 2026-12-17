@@ -1,78 +1,75 @@
 # Quickstart
 
-## 1. Configure models
+Four steps, from nothing to a first reviewed change. You need Node.js 22 or 24,
+Git and [OpenCode](https://opencode.ai/). Nothing else: no Docker, no design
+tools, no particular model or provider.
+
+## 1. Install
 
 ```bash
-cp env.example .env
-source .env
-export OPENCODE_CONFIG_DIR="$PWD/opencode"
+npm install --global opencode-agent-orchestration-kit
+oak install --dry-run
+oak install
+```
+
+The first `oak` command changes nothing; it says how many files it would write.
+If it finds files of yours in the way, it names them and says how to go on. See
+[A configuration OAK did not install](installation.md#a-configuration-oak-did-not-install).
+
+## 2. Prepare OpenCode
+
+If OpenCode already answers you, skip this step. If not, connect a provider and
+choose a model:
+
+```bash
 opencode auth login
 opencode
 ```
 
-## 2. Try scope
+Inside OpenCode, `/models` chooses the model. Every agent uses it unless you
+[give one its own](models.md).
 
-```text
-/scope Research whether this repo should use Stripe Checkout or Payment Element and produce an MVP spec
+Then check the installation:
+
+```bash
+oak doctor
 ```
 
-Expected flow: researcher -> scoper synthesis -> specifier.
+The first line says `healthy`, or `action required` with the action under each
+problem.
 
-## 3. Try plan
+## 3. Ask for something small
 
-```text
-/plan Add a dry-run flag to the harness check without implementing it yet
+In a project with Git:
+
+```bash
+cd my-project
+opencode
 ```
 
-Expected flow: lead -> researcher -> specifier -> reviewer, with no implementation.
-
-## 4. Try bounded direct routing
+`lead` is the agent you talk to. Type a small change:
 
 ```text
 Change the Settings heading to Account settings and run the smallest relevant validation.
 ```
 
-Expected flow: lead chooses the direct path and delegates the small change to developer. No full feature orchestration.
+## 4. Understand what happened
 
-## 5. Try design (optional)
+You should see `lead` pass the task to `developer`, without a plan or a
+specification. `developer` makes the change, runs a check, and answers with what
+it changed, what it ran and what it could not check. OpenCode asks you before
+commands that are not on the agent's list.
 
-Needs a running Open Design, its base URL and the tool dependencies:
+Read the diff, then go on:
 
-```bash
-export OPEN_DESIGN_URL="https://open-design.example.com"
-(cd opencode && npm ci --ignore-scripts)
-```
+- **It is right.** Type `/review` for an independent review, or commit it.
+- **It is not.** Say what is wrong in the same conversation; `lead` sends it back
+  to `developer`.
+- **The next task is bigger.** `/plan` gives you a plan without touching code,
+  and `/feature` runs the whole flow. See [workflows](workflows.md).
+- **You want to undo the installation.** `oak rollback`, or `oak uninstall`.
 
-```text
-/design Read PRODUCT.md and DESIGN.md, create an editable Open Design project for onboarding, and return the URL
-```
+If something did not go like this, see [troubleshooting](troubleshooting.md).
 
-Expected flow: designer checks docs, optionally uses Impeccable, then uses Open Design.
-
-## 6. Try feature
-
-```text
-/feature Add a small settings page with a saved theme preference
-```
-
-Expected flow: lead decides research/design needs, then specifier -> developer -> reviewer.
-
-## 7. Validate the harness
-
-```bash
-node scripts/version.mjs
-npm run check:version
-npm run check
-```
-
-The check validates the contracts and runs every bundled `node:test` suite. Use
-`npm run check:quick` for the contract-only path or `npm run check:release` for
-the dependency install, typecheck, audit, and installation smoke used for
-release readiness. It verifies dependency audits/signatures and smokes the
-exact package artifact; it never publishes. Artifact publication and GitHub
-Release upload require separate authorization and follow
-[the supply-chain runbook](supply-chain.md).
-
-For an explicitly planned release tag, validate it locally with
-`node scripts/version.mjs --check-tag v1.6.0`. This check does not create,
-push, or publish the tag or a hosted release.
+To try the kit from a checkout without installing it, see
+[Test without a global install](installation.md#test-without-a-global-install).

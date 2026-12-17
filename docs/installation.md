@@ -33,13 +33,17 @@ Installing from a cloned checkout remains supported through `./install.sh` or
 
 ## Test without a global install
 
+This loads the kit from a checkout and leaves your own configuration alone:
+
 ```bash
-git clone https://github.com/<owner>/opencode-agent-orchestration-kit.git
+git clone https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git
 cd opencode-agent-orchestration-kit
 export OPENCODE_CONFIG_DIR="$PWD/opencode"
-source env.example
 opencode
 ```
+
+The agents call `oak` by name in the longer flows, so those also need the
+command on `PATH`: `npm install --global .`
 
 ## Target selection
 
@@ -84,6 +88,11 @@ package-lock.json
 An exact initial match may be adopted without rewriting. A differing protected file is preserved with source and user baselines so `doctor` can report later changes. A legacy install with no manifest is treated as an initial install.
 
 Initial `install --force` is narrow overwrite authorization for colliding regular files. It first stores exact bytes and modes in the rollback point. It cannot replace directories or symlinks, traverse unsafe paths, overwrite `.oak`, bypass locks/corrupt state, force an upgrade, or delete a user-modified file.
+
+Release packages add a `release_provenance` block to the manifest: the source
+and public commits, the kit version, the payload digest and a marker for the
+checks that passed. It holds no path, provider setting or credential. A manifest
+without it is valid.
 
 ## Version identity
 

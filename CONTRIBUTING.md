@@ -57,10 +57,8 @@ A product change that only works because of the harness is not portable.
 
    This runs the contract checker and all bundled `node:test` suites. Use
    `npm run check:quick` for a fast contract-only iteration and
-   `npm run check:release` before preparing a release: it installs both the
-   `opencode/` and `typecheck/v2` workspaces, runs both typechecks (OpenCode 1
-   and OpenCode 2), the dependency audits, and the installation and package
-   smokes. Both commands work in a plain clone, with or without the harness.
+   `npm run check:release` before preparing a release. Both work in a plain
+   clone, with or without the harness.
 
 6. If you changed Docker files, also run:
 
@@ -74,6 +72,46 @@ A product change that only works because of the harness is not portable.
    and inspect the summary for anything private. Committing, tagging,
    publishing, deploying and merging are the owner's unless an approval says
    otherwise.
+
+## What the checks need and cover
+
+Using the kit needs no SQLite client. The complete suite does, because the
+session-evidence tests create real databases:
+
+```bash
+sudo apt-get install -y sqlite3   # Ubuntu or Debian; macOS has it
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run check:quick` | The contract checks: configuration, frontmatter, agent permissions, commands and documents |
+| `npm run check` | The same, and every bundled `node:test` suite |
+| `npm run check:release` | Adds a frozen `npm ci --ignore-scripts` in `opencode/` and `typecheck/v2`, both typechecks, audits and signatures, the installation smoke, and the exact package smoke |
+| `npm run check:version` | The version and its release note |
+| `npm run first-session-smoke -- VERSION` | Installs the packed kit in an empty `HOME` and opens real OpenCode sessions against a scripted local provider. No account, no model |
+| `node scripts/version.mjs --check-tag vX.Y.Z` | Compares a tag with the package version. It creates nothing |
+
+None of them publishes. Publication follows
+[the supply-chain runbook](docs/supply-chain.md) and needs its own approval.
+
+The routing examples replay without a model with `oak replay`.
+`opencode/scripts/summarize-routing-metrics.mjs` aggregates its reports. A live
+replay exists behind an explicit flag; it spends model tokens, so no check runs
+it.
+
+## Structure of the repository
+
+| Path | Contents |
+| --- | --- |
+| `opencode/` | What is installed: agents, commands, skills, plugins, tools, contracts and their scripts |
+| `scripts/` | The `oak` and `oc-switch` commands, the lifecycle manager and the checks |
+| `install.sh`, `upgrade.sh`, `doctor.sh`, `uninstall.sh`, `rollback.sh` | Wrappers for a checkout |
+| `docs/` | Documentation for people |
+| `docker/open-design/` | Optional Open Design service |
+| `typecheck/v2/` | Types of OpenCode 2, for the typecheck only |
+| `.agents/`, `.claude/`, `.githooks/`, `docs/harness/`, `scripts/harness/`, `openspec/`, `impact.map`, `REVIEW.md` | Development harness; not published |
+
+[Configuration](docs/configuration.md) describes the contents of `opencode/`.
 
 ## Project conventions
 

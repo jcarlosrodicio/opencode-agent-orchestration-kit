@@ -6,6 +6,17 @@ Free-form messages without a slash command use `lead` by default as a bounded ro
 
 Lead decides quickly between `developer`, `researcher`, `designer`, or `specifier`. It delegates small direct work to `developer`, routes uncertainty to `researcher`, visual/product work to `designer`, planning gaps to `specifier`, and closes with `status: blocked` plus `blocking_questions` when ambiguity changes the right path.
 
+### When a small change skips the review
+
+A change declared `small`, of at most two files, may close without a final
+review when it does not touch authentication, secrets, a public API, migrations,
+CI or the harness, is not destructive and needs no new tests. `lead` records
+`review_skipped_reason: small_gate_pass`. When the change touches testable
+behavior, it closes with `small_gate_pass_tests_green`, and only if the test
+command ran for that change with exit 0; tests that are red, missing, skipped or
+`not_run` force a `reviewer` pass. This is a rule of the prompt, not a runtime
+gate. Its only definition is in `opencode/docs/ai/harness/agents.md`.
+
 ## Feature
 
 `lead -> designer if applicable -> researcher -> specifier -> developer -> reviewer`
@@ -17,6 +28,30 @@ The lead decides whether design or research is needed. Specifier waits for relev
 `lead -> researcher -> specifier -> reviewer`
 
 Plan-only mode always starts with researcher, then specifier creates the implementation-ready plan, and reviewer audits the plan/spec without requiring a diff. It never invokes developer and allows only one correction pass before returning the plan with risks or a blocked state.
+
+## Loop
+
+`lead -> human approval -> developer -> reviewer -> developer (state sync)`
+
+Nothing is written before you approve the contract of the task. Each invocation
+runs at most three iterations, inside a budget of one to six that the contract
+fixes. `/loop resume <slug>` continues it, also after a crash: the state is a
+versioned JSON snapshot with an append-only history and a lock under
+`.opencode/loops/`. A contract edited after the approval is rejected. Worktrees
+need an explicit request. The exact limits are in
+`opencode/commands/loop.md`.
+
+## Review
+
+Every review uses the same policy, whatever the language: correctness, security,
+contracts, architecture, maintainability, tests and evidence. Profiles for
+backend and frontend adapt it to the files changed. Strict profiles such as
+Clean Architecture, DDD, hexagonal, CQRS or layered apply only when the task or
+the repository declares that architecture; folder names do not activate them.
+
+Only a problem the change introduces or makes worse can block it. Older debt is
+reported apart. `/review` gives the final verdict. `/review-preflight` runs no
+model, and `/review-orchestrated` gives partial findings.
 
 ## Scope
 
@@ -55,7 +90,9 @@ One explicit invocation runs the whole task without human gates:
 7. CI is polled with `oak deliver checks` and every failing job is classified;
    a failure caused by the change gets at most two reviewed fixes.
 
-It ends at the open pull request and never merges. Any of its seven stop
+It ends at the open pull request and never merges, deploys, releases or
+publishes. Worktrees, parallel execution, scheduling, write-enabled connectors,
+pushes to the default branch and force-pushes are prohibited. Any of its seven stop
 reasons stops the run before delivery as a `status: blocked` closeout with
 `blocking_questions`.
 

@@ -565,16 +565,13 @@ function validateDocumentation(root, data, fsOps) {
   }
 
   const documentationRequirements = new Map([
-    ["README.md", [
+    ["CONTRIBUTING.md", [
       ["npm ci --ignore-scripts", "frozen install command"],
       ["sqlite3", "full validation sqlite3 prerequisite"],
       ["sudo apt-get install -y sqlite3", "Ubuntu/Debian sqlite3 install command"],
-    ]],
-    ["docs/installation.md", [["npm ci --ignore-scripts", "frozen install command"]]],
-    ["docs/quickstart.md", [
-      ["npm ci --ignore-scripts", "frozen install command"],
       ["npm run check:release", "release gate"],
     ]],
+    ["docs/installation.md", [["npm ci --ignore-scripts", "frozen install command"]]],
     ["docs/compatibility.md", [
       ["core smoke", "core smoke contract"],
       ["default-config smoke", "default-config smoke contract"],

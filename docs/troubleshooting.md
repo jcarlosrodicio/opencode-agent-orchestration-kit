@@ -74,6 +74,11 @@ For details, run `opencode api plugin.list`, find the entry whose
 `source.path` matches, and read its `state`. Right after the server starts,
 the list can be empty until plugins activate; run the command again.
 
+## Token usage does not appear in the TUI
+
+Check that `tui.json` has the [plugin entry](configuration.md), restart OpenCode,
+and remember that it depends on OpenCode exposing child sessions to plugins.
+
 ## Docker permissions
 
 Ensure mounted directories are writable by the container user.
