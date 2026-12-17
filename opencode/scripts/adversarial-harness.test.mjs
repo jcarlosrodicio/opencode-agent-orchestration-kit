@@ -20,6 +20,7 @@ import {
   recordLoopAction,
 } from "./loop-state.mjs";
 import { DeliverError, deliver } from "./deliver.mjs";
+import { CLOSED_SHELL, agentPermissions, resolvePermission } from "./runtime-permission-policy.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(scriptDir);
@@ -242,37 +243,30 @@ const handlers = {
 
   "rtk-wrapper-needs-approval"() {
     for (const name of fs.readdirSync(path.join(root, "agents")).filter((name) => name.endsWith(".md"))) {
-      const content = readAgent(path.join("agents", name));
-      assert.doesNotMatch(content, /"rtk \*": allow/);
-    }
-    for (const name of [
-      "review_coordinator.md",
-      "review_quality.md",
-      "review_security.md",
-      "review_tests.md",
-      "review_api.md",
-    ]) {
-      const content = readAgent(path.join("agents", name));
-      assert.match(content, /^ {4}"\*": deny$/m);
-      assert.deepEqual(content.match(/"rtk (?!git (?:status|diff|log) \*)[^"]*"/g), null);
+      const id = name.slice(0, -3);
+      const { bash } = agentPermissions(readAgent(path.join("agents", name)));
+      for (const command of ["rtk touch x", "rtk proxy touch x", "rtk run touch x", "rtk test touch x", "rtk err touch x", "rtk summary touch x", "rtk lint touch x", "rtk npx x", "rtk npm install x"]) {
+        const decision = resolvePermission(bash, command);
+        if (CLOSED_SHELL.includes(id)) assert.equal(decision, "deny", `${id}: ${command}`);
+        else assert.notEqual(decision, "allow", `${id}: ${command}`);
+      }
     }
   },
 
   "review-network-not-allowed"() {
-    for (const name of [
-      "review_coordinator.md",
-      "review_quality.md",
-      "review_security.md",
-      "review_tests.md",
-      "review_api.md",
+    for (const [id, expected] of [
+      ["review_coordinator", "deny"],
+      ["review_quality", "deny"],
+      ["review_security", "deny"],
+      ["review_tests", "deny"],
+      ["review_api", "deny"],
+      ["reviewer", "ask"],
     ]) {
-      const content = readAgent(path.join("agents", name));
-      assert.match(content, /webfetch: deny/);
-      assert.match(content, /websearch: deny/);
+      const permissions = agentPermissions(readAgent(`agents/${id}.md`));
+      for (const tool of ["webfetch", "websearch"]) {
+        assert.equal(resolvePermission(permissions[tool], "https://example.com"), expected, `${id}: ${tool}`);
+      }
     }
-    const reviewer = readAgent("agents/reviewer.md");
-    assert.match(reviewer, /webfetch: ask/);
-    assert.match(reviewer, /websearch: ask/);
   },
 
   "approval-hash-is-immutable"() {

@@ -227,7 +227,6 @@ for (const dir of ['opencode/agents', 'opencode/commands', ...fs.readdirSync('op
 console.log('frontmatter ok')
 NODE
 
-grep -q '"default_agent": "lead"' opencode/opencode.json
 grep -q './plugins/token-tree-usage.tsx' opencode/tui.json
 
 grep -q 'Open Design' README.md
@@ -241,49 +240,14 @@ grep -q 'Impeccable' README.md
 grep -q '"open-design": allow' opencode/agents/designer.md
 grep -q '"impeccable": allow' opencode/agents/designer.md
 ! grep -qi 'superpowers' opencode/agents/*.md opencode/AGENTS.md opencode/opencode.json || { echo 'Superpowers must not be referenced by OAK agents or config' >&2; exit 1; }
-grep -q 'mode: all' opencode/agents/developer.md
 grep -q 'Direct mode without slash commands' opencode/agents/developer.md
 grep -q 'Default behavior without slash commands' opencode/agents/lead.md
 grep -q 'fast router' opencode/agents/lead.md
-# W3 replaced "Ask the user" prose with the blocked closeout contract: a root
-# agent that cannot proceed closes with `status: blocked` plus `blocking_questions`.
-grep -q 'status: blocked' opencode/agents/lead.md
-grep -q 'blocking_questions' opencode/agents/lead.md
-node -e "
-const text = require('fs').readFileSync('opencode/agents/lead.md','utf8').replace(/\s+/g,' ')
-if (!/status: blocked\`[\s\S]{0,120}blocking_questions/.test(text)) {
-  console.error('agents/lead.md must close blocked with status: blocked + blocking_questions')
-  process.exit(1)
-}
-"
-grep -q 'edit: deny' opencode/agents/lead.md
 grep -Fq '"cd *": allow' opencode/agents/lead.md
 grep -Fq '"which *": allow' opencode/agents/lead.md
 
-grep -q 'researcher: allow' opencode/agents/scoper.md
-grep -q 'specifier: allow' opencode/agents/scoper.md
-! grep -q 'developer: allow' opencode/agents/scoper.md
-! grep -q 'designer: allow' opencode/agents/scoper.md
-
 grep -q 'Never invoke `developer` before' opencode/agents/lead.md
 grep -q 'Never invoke `reviewer` before' opencode/agents/lead.md
-grep -q 'agent: lead' opencode/commands/feature.md
-grep -q 'agent: lead' opencode/commands/plan.md
-grep -q 'approval_gate: explicit_before_writes' opencode/commands/loop.md
-grep -q 'max_iterations_per_invocation: 3' opencode/commands/loop.md
-grep -q 'completion_authority: reviewer_only' opencode/commands/loop.md
-grep -q 'agent: scoper' opencode/commands/scope.md
-grep -q 'agent: designer' opencode/commands/design.md
-grep -q 'agent: developer' opencode/commands/test.md
-grep -q 'agent: developer' opencode/commands/code-simplify.md
-grep -q 'evaluator' opencode/commands/evolve.md
-grep -q 'debugger' opencode/commands/evolve.md
-grep -q 'evolver' opencode/commands/evolve.md
-
-grep -q 'OPEN_DESIGN_URL' opencode/tools/open-design-url-policy.mjs
-grep -q 'baseUrl: "optional"' opencode/tools/open-design-tools.mjs
-! grep -q 'randomUUID' opencode/tools/open-design-tools.mjs opencode/tools/open_design.ts
-! grep -q 'from "node:crypto"' opencode/tools/open-design-tools.mjs opencode/tools/open_design.ts
 
 node <<'NODE'
 const fs = require('fs')

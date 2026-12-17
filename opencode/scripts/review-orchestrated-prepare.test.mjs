@@ -464,6 +464,13 @@ test("include-untracked adds untracked files to review patches", () => {
     assert.equal(manifest.diff_scope.untracked_reviewed, true);
     assert.equal(manifest.changed_files[0].path, "src/new.js");
     assert.equal(manifest.patches.length, 1);
+    assert.equal(manifest.diff_scope.include_untracked, true);
+    assert.match(
+      fs.readFileSync(path.join(manifest.workspace, manifest.patches[0].path), "utf8"),
+      /^BEGIN_UNTRUSTED_PATCH_DATA\n[\s\S]*export const created = true\n[\s\S]*\nEND_UNTRUSTED_PATCH_DATA\n$/,
+    );
+    assert.ok(fs.statSync(path.join(manifest.workspace, "findings")).isDirectory());
+    assert.equal(manifest.workspace_retention, "retain");
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

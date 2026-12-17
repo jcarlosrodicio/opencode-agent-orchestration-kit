@@ -26,8 +26,10 @@ permission:
     "rtk git log *": allow
     "cd *": allow
     "ls *": allow
+    "rtk ls *": allow
     "which *": allow
     "wc *": allow
+    "rtk wc *": allow
     "oak verify plan *": allow
     "oak verify inspect *": allow
     "oak state inspect *": allow

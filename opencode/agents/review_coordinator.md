@@ -22,6 +22,7 @@ permission:
     "rtk git diff *": allow
     "rtk git log *": allow
     "ls *": allow
+    "rtk ls *": allow
     'node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/review-orchestrated-prepare.mjs" *': allow
     "*>*": deny
     "*git *--output*": deny

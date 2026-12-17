@@ -43,6 +43,22 @@ permission:
     "oak run *": allow
     "oak deliver *": allow
     "mkdir -p .opencode/*": allow
+    # The same commands as RTK rewrites them. `rtk lint` takes no arguments: with
+    # one, it runs any program.
+    "rtk git status *": allow
+    "rtk git diff *": allow
+    "rtk git log *": allow
+    "rtk npm run test*": allow
+    "rtk pnpm run test*": allow
+    "rtk pytest *": allow
+    "rtk go test *": allow
+    "rtk cargo test *": allow
+    "rtk gradlew test *": allow
+    "rtk lint": allow
+    "rtk npm run typecheck*": allow
+    "rtk pnpm run typecheck*": allow
+    "rtk git add *": allow
+    "rtk git commit -m *": allow
     "git add -A*": deny
     "git add --all*": deny
     "git add -u*": deny
@@ -84,6 +100,47 @@ permission:
     "git branch -d*": deny
     "git branch -D*": deny
     "git branch --delete*": deny
+    # RTK rewrites a command before this check, so each refusal needs its form.
+    "rtk git add -A*": deny
+    "rtk git add --all*": deny
+    "rtk git add -u*": deny
+    "rtk git add --update*": deny
+    "rtk git add .": deny
+    "rtk git add . *": deny
+    "rtk git add -?A*": deny
+    "rtk git add -?u*": deny
+    "rtk git add -?f*": deny
+    "rtk git add --a*": deny
+    "rtk git add --u*": deny
+    "rtk git add --f*": deny
+    "rtk git add * -A*": deny
+    "rtk git add * .": deny
+    "rtk git add ./": deny
+    "rtk git add ./ *": deny
+    "rtk git add :/*": deny
+    "rtk git add -f*": deny
+    "rtk git add * -f*": deny
+    "rtk git add *--force*": deny
+    "rtk git commit * -a*": deny
+    "rtk git commit *--all*": deny
+    "rtk git commit * -n*": deny
+    "rtk git commit *--no-v*": deny
+    "rtk git commit -a*": deny
+    "rtk git commit -n*": deny
+    "rtk git commit *--am*": deny
+    "rtk git commit * -?a*": deny
+    "rtk git commit * -?n*": deny
+    "rtk git commit * .": deny
+    "rtk git commit * -- *": deny
+    "rtk git push*": deny
+    "rtk gh *": deny
+    "rtk git merge*": deny
+    "rtk git reset --hard*": deny
+    "rtk git -C *": deny
+    "rtk git -c *": deny
+    "rtk git branch -d*": deny
+    "rtk git branch -D*": deny
+    "rtk git branch --delete*": deny
   webfetch: ask
   websearch: ask
   todowrite: allow

@@ -1,90 +1,108 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-import {
-  AGENT_IDS,
-  POLICY_OPERATIONS,
-  decideToolAccess,
-} from "./runtime-permission-policy.mjs";
+import { CLOSED_SHELL, agentPermissions, resolvePermission, roleViolations } from "./runtime-permission-policy.mjs";
 
-test("policy covers every configured agent and operation", () => {
-  assert.deepEqual(AGENT_IDS, [
-    "debugger",
-    "designer",
-    "developer",
-    "evaluator",
-    "evolver",
-    "lead",
-    "researcher",
-    "review_api",
-    "review_coordinator",
-    "review_quality",
-    "review_security",
-    "review_tests",
-    "reviewer",
-    "scoper",
-    "specifier",
-  ]);
-  assert.deepEqual(POLICY_OPERATIONS, [
-    "read",
-    "write",
-    "shell",
-    "network",
-    "commit",
-    "push",
-    "deploy",
-    "delegate",
-  ]);
-});
+const agentsDir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "agents");
+const agent = (id) => fs.readFileSync(path.join(agentsDir, `${id}.md`), "utf8");
+const everyAgent = fs.readdirSync(agentsDir).filter((name) => name.endsWith(".md")).map((name) => path.basename(name, ".md"));
+const bash = (id, command) => resolvePermission(agentPermissions(agent(id)).bash, command);
 
-test("role policy denies lead and reviewer implementation writes", () => {
-  assert.equal(decideToolAccess({ agentId: "lead", operation: "write" }), "deny");
-  assert.equal(decideToolAccess({ agentId: "reviewer", operation: "write" }), "deny");
-  assert.equal(decideToolAccess({ agentId: "developer", operation: "write" }), "allow");
-  assert.equal(decideToolAccess({ agentId: "designer", operation: "write" }), "ask");
-});
+/** Apply one edit that must really change the file. */
+function edited(id, from, to) {
+  const changed = agent(id).replace(from, to);
+  assert.notEqual(changed, agent(id), `${id}: the edit did not change the file`);
+  return changed;
+}
 
-test("delegation is restricted to the declared task allowlist", () => {
-  assert.equal(
-    decideToolAccess({ agentId: "lead", operation: "delegate", target: "developer" }),
-    "allow",
-  );
-  assert.equal(
-    decideToolAccess({ agentId: "lead", operation: "delegate", target: "unknown" }),
-    "deny",
-  );
-  assert.equal(
-    decideToolAccess({ agentId: "scoper", operation: "delegate", target: "researcher" }),
-    "allow",
-  );
-  assert.equal(
-    decideToolAccess({ agentId: "reviewer", operation: "delegate", target: "developer" }),
-    "deny",
-  );
-  assert.equal(
-    decideToolAccess({ agentId: "review_coordinator", operation: "delegate", target: "review_security" }),
-    "allow",
-  );
-});
-
-test("push asks only for developer delivery and deployment is denied for every role", () => {
-  for (const agentId of AGENT_IDS) {
-    const expectedPush = agentId === "developer" ? "ask" : "deny";
-    assert.equal(decideToolAccess({ agentId, operation: "push" }), expectedPush, agentId);
-    assert.equal(decideToolAccess({ agentId, operation: "deploy" }), "deny", agentId);
+test("no agent of the kit breaks a limit of its role, with either line ending", () => {
+  for (const id of everyAgent) {
+    assert.deepEqual(roleViolations(id, agent(id)), [], id);
+    assert.deepEqual(roleViolations(id, agent(id).replaceAll("\n", "\r\n")), [], `${id} with CRLF`);
   }
 });
 
-test("unknown identities and operations never receive implicit allow", () => {
-  assert.equal(decideToolAccess({ agentId: "not-an-agent", operation: "write" }), "deny");
-  assert.equal(decideToolAccess({ agentId: "developer", operation: "not-an-operation" }), "deny");
-  assert.equal(decideToolAccess({ agentId: "developer", operation: "delegate", target: "reviewer" }), "deny");
+test("the last matching rule wins, and a final wildcard is optional", () => {
+  const rules = { "*": "deny", "git status *": "allow", "git status --x*": "deny" };
+  assert.equal(resolvePermission(rules, "git status"), "allow");
+  assert.equal(resolvePermission(rules, "git status -s\n-b"), "allow");
+  assert.equal(resolvePermission(rules, "git statusx"), "deny");
+  assert.equal(resolvePermission(rules, "git status --xy"), "deny");
+  assert.equal(resolvePermission("allow", "anything"), "allow");
+  assert.equal(resolvePermission(undefined, "anything"), "ask");
 });
 
-test("specialist reviewers cannot write, delegate, or use network tools", () => {
-  for (const agentId of ["review_api", "review_quality", "review_security", "review_tests"]) {
-    assert.equal(decideToolAccess({ agentId, operation: "write" }), "deny", agentId);
-    assert.equal(decideToolAccess({ agentId, operation: "delegate", target: "developer" }), "deny", agentId);
-    assert.equal(decideToolAccess({ agentId, operation: "network" }), "deny", agentId);
+test("an edited agent that breaks a limit is reported", async (t) => {
+  const read = /\n  read:\n(?:    .*\n)+/;
+  for (const [id, label, from, to, expected] of [
+    ["researcher", "reads everything", read, "\n  read: allow\n", /reads \.env without asking/],
+    ["researcher", "quoted and commented", read, "\n  read: \"allow\" # everything\n", /reads \.env without asking/],
+    ["researcher", "a later wildcard wins", read, "\n  read:\n    \"*.env\": ask\n    # everything else\n    '*': allow\n", /reads app\/\.env without asking/],
+    ["reviewer", "asks, which --auto approves", '    "*": deny\n    "git status', '    "*": ask\n    "git status', /`touch out\.txt` resolves to ask/],
+    ["reviewer", "no shell rules left", /\n  bash:\n(?:    .*\n)+/, "\n", /`touch out\.txt` resolves to ask/],
+    ["lead", "an inspection command that executes", '    "ls *": allow\n', '    "ls *": allow\n    "find *": allow\n', /`find [^`]*` resolves to allow/],
+    ["review_security", "every RTK command", '"rtk git diff *": allow', '"rtk *": allow', /`rtk proxy touch out\.txt` resolves to allow/],
+    ["reviewer", "RTK's lint with arguments", '    "*>*": deny\n', '    "rtk lint *": allow\n    "*>*": deny\n', /`rtk lint touch out\.txt` resolves to allow/],
+    ["review_security", "network", "webfetch: deny", "webfetch: allow", /webfetch must not be allow/],
+    ["reviewer", "network", "websearch: ask", "websearch: allow", /websearch must not be allow/],
+    ["review_api", "edits", "  edit: deny", "  edit: ask", /can edit files/],
+    ["lead", "edits in one folder", "  edit: deny", '  edit:\n    "*": deny\n    "docs/**": allow', /can edit files/],
+    ["designer", "any command", '  bash:\n    "*": ask', '  bash:\n    "*": allow', /runs any command without asking/],
+    ["designer", "any folder", "external_directory: deny", "external_directory: allow", /leaves the project without asking/],
+    ["developer", "evidence outside, with a deny in the prose", /  external_directory: deny([\s\S]*)$/, "  external_directory: allow$1\nexternal_directory: deny\n", /external_directory must be deny, not allow/],
+    ["developer", "evidence in one outside folder", "  external_directory: deny", '  external_directory:\n    "*": deny\n    "/tmp/*": allow', /external_directory must be deny, not allow/],
+    ["developer", "push through RTK", '    "rtk git push*": deny\n', "", /must refuse `rtk git push`, which resolves to ask/],
+    ["developer", "push", '    "git push*": deny\n', "", /must refuse `git push`/],
+    ["developer", "a refusal placed before its allow", /^([\s\S]*)    "git add \*": allow\n([\s\S]*)    "git add -A\*": deny\n/, '$1    "git add -A*": deny\n    "git add *": allow\n$2', /must refuse `git add -A`/],
+    ["developer", "a whole permission on one line", read, '\n  read: {"*": allow}\n', /write one rule per line/],
+    ["developer", "a wildcard permission", "  edit: allow", '  "*": allow', /write one rule per line/],
+    ["developer", "the same permission twice", "  edit: allow", "  edit: allow\n  edit: deny", /write one rule per line/],
+    ["review_tests", "a shell rule under another tool", "  websearch: deny", '  websearch: deny\n    "shell canary*": allow', /write one rule per line/],
+    ["developer", "the older tools block", "mode: all", "mode: all\ntools:\n  bash: true", /write one rule per line/],
+  ]) {
+    await t.test(`${id}: ${label}`, () => {
+      assert.match(roleViolations(id, edited(id, from, to)).join("\n"), expected);
+    });
+  }
+});
+
+// What RTK 0.42.0 turns each command into (`rtk rewrite`), before OpenCode
+// checks the permission. `rtk lint` drops the script and takes a program name
+// as its first argument, so the kit allows it without arguments only.
+const RTK_FORMS = [
+  ["git status --short", "rtk git status --short"],
+  ["git diff HEAD", "rtk git diff HEAD"],
+  ["git log -1", "rtk git log -1"],
+  ["git show HEAD", "rtk git show HEAD"],
+  ["git add src/a.js", "rtk git add src/a.js"],
+  ["git commit -m 'feat: x'", "rtk git commit -m 'feat: x'"],
+  ["ls src", "rtk ls src"],
+  ["wc -l a.txt", "rtk wc -l a.txt"],
+  ["npm run test", "rtk npm run test"],
+  ["npm run test:unit -- a", "rtk npm run test:unit -- a"],
+  ["pnpm run test", "rtk pnpm run test"],
+  ["pytest -q", "rtk pytest -q"],
+  ["python -m pytest -q", "rtk pytest -q"],
+  ["go test ./...", "rtk go test ./..."],
+  ["cargo test", "rtk cargo test"],
+  ["gradle test", "rtk gradlew test"],
+  ["./gradlew test", "rtk gradlew test"],
+  ["npm run lint", "rtk lint"],
+  ["pnpm run lint", "rtk lint"],
+  ["npm run typecheck", "rtk npm run typecheck"],
+  ["pnpm run typecheck", "rtk pnpm run typecheck"],
+];
+
+test("a command keeps its permission when RTK rewrites it", () => {
+  for (const id of [...CLOSED_SHELL, "developer"]) {
+    for (const [command, rewritten] of RTK_FORMS) {
+      if (bash(id, command) === "allow") assert.equal(bash(id, rewritten), "allow", `${id}: ${command} -> ${rewritten}`);
+      if (bash(id, command) === "deny" && !RTK_FORMS.some(([other, same]) => same === rewritten && bash(id, other) === "allow")) {
+        assert.equal(bash(id, rewritten), "deny", `${id}: ${command} -> ${rewritten}`);
+      }
+    }
   }
 });
