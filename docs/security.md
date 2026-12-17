@@ -43,9 +43,9 @@ only approves what would ask:
   lint and typecheck commands for the reviewers that need them.
 - `researcher` and `specifier` run only Git reads. Their edits ask, and `--auto`
   approves those.
-- In all of them, redirection and Git's `--output` are refused. The only thing
-  `lead` and `review_coordinator` write is the review workspace, always under
-  `.opencode/runs/`.
+- In all of them, redirection and Git's `--output` are refused. The kit
+  commands they may run change no project file: they write the review workspace,
+  under `.opencode/runs/`, and Git objects inside `.git/`.
 
 What they do not guarantee:
 

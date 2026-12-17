@@ -58,6 +58,9 @@ Fresh sessions on a different model.
   documents and two claims about RTK and writes were corrected, and the checker
   only accepts a delegate that the prompt names. `cd *` stays in `lead`, with the
   evidence above.
+- Round 3: no blocking finding, safe to commit. One should-fix and one nit, both
+  in the documents: the kit commands also write Git objects, and the RTK note
+  named only the reviewers. Both corrected after the round, with no code change.
 
 ## Decisions
 
