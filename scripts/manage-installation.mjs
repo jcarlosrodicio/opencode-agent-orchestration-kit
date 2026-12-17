@@ -152,7 +152,7 @@ function fileDriftDoctorCheck(plan) {
   if (outdated.length > 0) {
     return actionRequired(
       `the kit changed files you keep: ${nameFiles(outdated)}`,
-      `merge the kit's version of ${outdated[0]} into yours, then run oak doctor --accept-preserved ${outdated[0]}`,
+      `merge the kit's version of ${outdated[0]} into yours, then run oak doctor --accept-preserved ${outdated[0]} and type the line it prints`,
     );
   }
   if (obsolete.length > 0) {

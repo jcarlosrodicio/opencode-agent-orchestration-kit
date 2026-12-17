@@ -59,6 +59,8 @@ permission:
     "*git *--output*": deny
   webfetch: ask
   websearch: ask
+  task: deny
+  execute: deny
   external_directory: deny
   skill:
     "*": deny

@@ -44,6 +44,8 @@ permission:
     "*git *--output*": deny
   webfetch: deny
   websearch: deny
+  task: deny
+  execute: deny
   skill:
     "*": deny
     "code-review-and-quality": allow

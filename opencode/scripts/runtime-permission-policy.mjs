@@ -4,7 +4,8 @@
  * installation, so there is no second description of the permissions.
  *
  * It reproduces how OpenCode resolves one permission of one agent: ordered
- * rules, the last match wins, `*` and `?` as wildcards, and no match means ask.
+ * rules, the last match wins, and `*` and `?` as wildcards. Without a match it is
+ * OpenCode's own default: ask to read `.env` files, allow the rest.
  * It does not merge configuration layers (an `agent` entry of `opencode.json`,
  * a project's configuration or `OPENCODE_CONFIG_CONTENT`) and does not split a
  * compound command. `scripts/first-session-smoke.mjs` compares it with the real
@@ -47,8 +48,7 @@ export function agentPermissions(text) {
 }
 
 /** The decision for one value. A final " *" also matches the command without arguments. */
-export function resolvePermission(rules, value) {
-  let action = "ask";
+export function resolvePermission(rules, value, action = "allow") {
   for (const [pattern, decision] of Object.entries(typeof rules === "string" ? { "*": rules } : rules ?? {})) {
     const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&")
       .replaceAll("*", ".*").replaceAll("?", ".").replace(/ \.\*$/, "( .*)?");
@@ -64,6 +64,8 @@ const READ_ONLY = ["lead", "reviewer", ...SPECIALISTS];
 export const CLOSED_SHELL = [...READ_ONLY, "researcher", "specifier"];
 
 const ENVIRONMENT_FILES = [".env", "app/.env", ".env.local", "app/.env.production"];
+// RTK runs any program through these, `rtk lint` included.
+const RTK_WRAPPED = ["proxy", "run", "test", "err", "summary", "lint", "npx", "npm exec --"].map((wrapper) => `rtk ${wrapper} touch out.txt`);
 const SHELL_WRITES = [
   "touch out.txt",
   "find . -name x -exec touch out.txt ;",
@@ -74,11 +76,11 @@ const SHELL_WRITES = [
   "npm test > out.txt",
   "node -e 1 scripts/mission-status.mjs",
   "node scripts/preflight-audit.mjs --iteration x --output-dir out",
-  // RTK runs any program through these, `rtk lint` included.
-  ...["proxy", "run", "test", "err", "summary", "lint", "npx", "npm exec --"].map((wrapper) => `rtk ${wrapper} touch out.txt`),
+  ...RTK_WRAPPED,
   "rtk git diff --output=out.txt",
   "rtk git -c alias.x=!./tool x",
 ];
+const SESSION_STARTERS = ["opencode_session_create", "opencode_session_prompt", "automation_create", "automation_update"];
 // `developer` stages by name, commits with the hooks on and leaves delivery to
 // `oak deliver`.
 const DEVELOPER_REFUSED = [
@@ -102,12 +104,27 @@ export function roleViolations(agent, text) {
   const violations = [];
   const decide = (name, value) => resolvePermission(permissions[name], value);
   for (const file of ENVIRONMENT_FILES) {
-    if (decide("read", file) === "allow") violations.push(`reads ${file} without asking`);
+    if (resolvePermission(permissions.read, file, "ask") === "allow") violations.push(`reads ${file} without asking`);
   }
   if (decide("bash", "unlisted-command") === "allow") violations.push("runs any command without asking");
+  for (const command of RTK_WRAPPED) {
+    if (decide("bash", command) === "allow") violations.push(`runs any command through RTK without asking: \`${command}\``);
+  }
+  if (agent !== "developer" && decide("edit", "src/a.js") === "allow") violations.push("edits the code without asking");
+  // A subagent works with its own permissions, not with those of its caller.
+  for (const target of ["general", ...(agent === "lead" ? [] : ["developer", "designer"])]) {
+    const action = decide("task", target);
+    if (action !== "deny") violations.push(`can delegate to ${target}, which writes: task must be deny, not ${action}`);
+  }
+  // In Code Mode (`execute`), OpenCode 2 can open a session of any agent without
+  // asking. `designer` needs it for the Open Design tools.
+  for (const tool of agent === "designer" ? SESSION_STARTERS : ["execute"]) {
+    const action = decide(tool, "*");
+    if (action !== "deny") violations.push(`can start a session of another agent: ${tool} must be deny, not ${action}`);
+  }
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
   const open = (name) => {
-    const rules = permissions[name] ?? "ask";
+    const rules = permissions[name] ?? "allow";
     return (typeof rules === "string" ? [rules] : Object.values(rules)).find((decision) => decision !== "deny");
   };
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);

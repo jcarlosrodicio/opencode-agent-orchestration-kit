@@ -20,6 +20,8 @@ permission:
     "git log *": allow
   webfetch: ask
   websearch: ask
+  task: deny
+  execute: deny
   external_directory: deny
 ---
 

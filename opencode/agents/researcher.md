@@ -26,6 +26,8 @@ permission:
     "*git *--output*": deny
   webfetch: allow
   websearch: allow
+  task: deny
+  execute: deny
   skill:
     "*": deny
     "api-and-interface-design": allow

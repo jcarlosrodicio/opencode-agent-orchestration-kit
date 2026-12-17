@@ -39,6 +39,7 @@ permission:
     "*git *--output*": deny
   webfetch: allow
   websearch: allow
+  execute: deny
   todowrite: allow
   external_directory: deny
   skill: allow

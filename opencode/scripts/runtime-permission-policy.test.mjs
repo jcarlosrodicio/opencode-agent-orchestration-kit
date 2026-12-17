@@ -32,7 +32,10 @@ test("the last matching rule wins, and a final wildcard is optional", () => {
   assert.equal(resolvePermission(rules, "git statusx"), "deny");
   assert.equal(resolvePermission(rules, "git status --xy"), "deny");
   assert.equal(resolvePermission("allow", "anything"), "allow");
-  assert.equal(resolvePermission(undefined, "anything"), "ask");
+  assert.equal(resolvePermission(undefined, "anything"), "allow", "OpenCode allows what no rule mentions");
+  assert.equal(resolvePermission({ "git *": "deny" }, "ls"), "allow");
+  const unstated = edited("researcher", /\n  read:\n(?:    .*\n)+/, "\n");
+  assert.deepEqual(roleViolations("researcher", unstated), [], "OpenCode asks to read .env on its own");
 });
 
 test("an edited agent that breaks a limit is reported", async (t) => {
@@ -42,7 +45,16 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["researcher", "quoted and commented", read, "\n  read: \"allow\" # everything\n", /reads \.env without asking/],
     ["researcher", "a later wildcard wins", read, "\n  read:\n    \"*.env\": ask\n    # everything else\n    '*': allow\n", /reads app\/\.env without asking/],
     ["reviewer", "asks, which --auto approves", '    "*": deny\n    "git status', '    "*": ask\n    "git status', /`touch out\.txt` resolves to ask/],
-    ["reviewer", "no shell rules left", /\n  bash:\n(?:    .*\n)+/, "\n", /`touch out\.txt` resolves to ask/],
+    ["reviewer", "no shell rules left", /\n  bash:\n(?:    .*\n)+/, "\n", /`touch out\.txt` resolves to allow/],
+    ["debugger", "no permission block", /\npermission:\n(?: .*\n)+/, "\n", /runs any command without asking[\s\S]*edits the code[\s\S]*delegate to developer/],
+    ["designer", "every RTK command", '    "ls *": allow\n', '    "ls *": allow\n    "rtk *": allow\n', /through RTK without asking: `rtk proxy/],
+    ["developer", "every RTK command, before its refusals", '    "*": ask\n', '    "*": ask\n    "rtk *": allow\n', /through RTK without asking: `rtk proxy/],
+    ["researcher", "edits without asking", "  edit: ask", "  edit: allow", /edits the code without asking/],
+    ["reviewer", "no rule about delegation", "  task: deny\n", "", /delegate to developer, which writes/],
+    ["scoper", "delegates to an agent that writes", "    specifier: allow\n", "    specifier: allow\n    developer: allow\n", /delegate to developer, which writes/],
+    ["lead", "delegates to an agent outside the kit", '  task:\n    "*": deny', '  task:\n    "*": allow', /delegate to general, which writes/],
+    ["review_security", "Code Mode", "  execute: deny\n", "", /start a session of another agent: execute/],
+    ["designer", "sessions from Code Mode", "  opencode_session_create: deny\n", "", /start a session of another agent: opencode_session_create/],
     ["lead", "an inspection command that executes", '    "ls *": allow\n', '    "ls *": allow\n    "find *": allow\n', /`find [^`]*` resolves to allow/],
     ["review_security", "every RTK command", '"rtk git diff *": allow', '"rtk *": allow', /`rtk proxy touch out\.txt` resolves to allow/],
     ["reviewer", "RTK's lint with arguments", '    "*>*": deny\n', '    "rtk lint *": allow\n    "*>*": deny\n', /`rtk lint touch out\.txt` resolves to allow/],

@@ -1206,7 +1206,7 @@ function checkConfig() {
   // configuration and keeps OpenCode's default.
   const { read: files = {}, external_directory: outside = {} } = config.permission ?? {};
   for (const file of [".env", "app/.env", ".env.local", "app/.env.production"]) {
-    if (resolvePermission(files, file) === "allow") fail(`opencode.json: reads ${file} without asking`);
+    if (resolvePermission(files, file, "ask") === "allow") fail(`opencode.json: reads ${file} without asking`);
   }
   const found = (typeof outside === "string" ? [outside] : Object.values(outside)).find((decision) => decision !== "deny");
   if (found) fail(`opencode.json: external_directory must stay deny for in-workspace evidence (found ${found})`);

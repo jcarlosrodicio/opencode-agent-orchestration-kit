@@ -142,6 +142,8 @@ permission:
     "rtk git branch --delete*": deny
   webfetch: ask
   websearch: ask
+  task: deny
+  execute: deny
   todowrite: allow
   external_directory: deny
   skill:

@@ -132,13 +132,13 @@ evidence.
 
 | To | Read |
 | --- | --- |
-| Start |<a id="quick-start-test-it-safely-first"></a><a id="requirements"></a><a id="troubleshooting"></a> [Quickstart](docs/quickstart.md), [Troubleshooting](docs/troubleshooting.md) |
-| Install and upgrade |<a id="install-from-npm-or-a-checkout"></a><a id="safe-defaults"></a> [Installation](docs/installation.md), [CLI](docs/cli.md), [OpenCode 2](docs/opencode-v2.md) |
-| Work with it |<a id="how-it-works"></a><a id="included-agents"></a><a id="included-commands"></a><a id="skills"></a><a id="process-skills"></a><a id="bounded-autonomous-execution"></a><a id="small-gate-fast-path"></a><a id="one-review-policy-across-stacks"></a> [Agents and skills](docs/agents.md), [Commands](docs/commands.md), [Workflows](docs/workflows.md), [Use cases](docs/use-cases/README.md) |
+| Start |<a id="1-clone-the-repository"></a><a id="2-configure-models"></a><a id="open_design_url-is-not-set"></a><a id="apihealth-fails"></a><a id="opencode-does-not-appear-in-open-design-agents"></a><a id="token-usage-does-not-appear-in-the-tui"></a><a id="designer-cannot-access-open-design"></a><a id="cryptorandomuuid-fails-over-http-on-a-lan-url"></a><a id="quick-start-test-it-safely-first"></a><a id="requirements"></a><a id="troubleshooting"></a> [Quickstart](docs/quickstart.md), [Troubleshooting](docs/troubleshooting.md) |
+| Install and upgrade |<a id="3-load-the-kit-without-global-installation"></a><a id="install-from-npm-or-a-checkout"></a><a id="safe-defaults"></a> [Installation](docs/installation.md), [CLI](docs/cli.md), [OpenCode 2](docs/opencode-v2.md) |
+| Work with it |<a id="what-you-get"></a><a id="how-it-works"></a><a id="included-agents"></a><a id="included-commands"></a><a id="skills"></a><a id="process-skills"></a><a id="bounded-autonomous-execution"></a><a id="small-gate-fast-path"></a><a id="one-review-policy-across-stacks"></a> [Agents and skills](docs/agents.md), [Commands](docs/commands.md), [Workflows](docs/workflows.md), [Use cases](docs/use-cases/README.md) |
 | Adapt it |<a id="interactive-opencode-model-switching"></a><a id="oc-switch-quick-guide"></a><a id="token-usage-plugin"></a> [Configuration](docs/configuration.md), [Models and `oc-switch`](docs/models.md) |
-| Decide whether to trust it |<a id="permissions-and-safety"></a> [Security](docs/security.md), [Threat model](docs/threat-model.md), [Supply chain](docs/supply-chain.md) |
-| Design with it |<a id="optional-integrations"></a><a id="run-open-design-with-docker"></a> [Open Design](docs/open-design.md), [in Docker](docs/docker-open-design.md), [Impeccable](docs/impeccable.md) |
-| Choose |<a id="how-oak-compares"></a> [Comparison with other approaches](docs/comparison.md) |
+| Decide whether to trust it |<a id="engineering-quality"></a><a id="permissions-and-safety"></a> [Security](docs/security.md), [Threat model](docs/threat-model.md), [Supply chain](docs/supply-chain.md) |
+| Design with it |<a id="open-design"></a><a id="impeccable"></a><a id="optional-integrations"></a><a id="run-open-design-with-docker"></a> [Open Design](docs/open-design.md), [in Docker](docs/docker-open-design.md), [Impeccable](docs/impeccable.md) |
+| Choose |<a id="built-around"></a><a id="who-this-is-for"></a><a id="who-this-is-not-for"></a><a id="choose-oak-when"></a><a id="consider-another-orchestration-approach-when"></a><a id="how-oak-compares"></a> [Comparison with other approaches](docs/comparison.md) |
 
 ## Contributing
 
@@ -150,5 +150,6 @@ and the structure of the repository.
 
 ## License
 
+<a id="disclaimer"></a>
 [Apache License 2.0](LICENSE). See [NOTICE.md](NOTICE.md) for attributions. This
 project is not affiliated with OpenCode, Open Design or Impeccable.

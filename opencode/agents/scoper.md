@@ -21,6 +21,7 @@ permission:
     "git log *": allow
   webfetch: allow
   websearch: allow
+  execute: deny
   todowrite: allow
   external_directory: deny
   skill:

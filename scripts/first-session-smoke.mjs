@@ -7,8 +7,9 @@
  * the only provider enabled, and a run that finds another one stops before its
  * first request. On macOS the sessions also run without external network.
  *
- * It also compares what `runtime-permission-policy.mjs` says about a shell
- * command with what OpenCode does with it.
+ * It also checks who can start another agent, and compares what
+ * `runtime-permission-policy.mjs` says about a shell command with what OpenCode
+ * does with it.
  *
  * usage: first-session-smoke.mjs MAJOR.MINOR.PATCH [OPENCODE_BINARY]
  *
@@ -230,6 +231,12 @@ async function main(version, binary) {
         if (!seen.includes(PLAIN)) throw new Error(`${label}: an ordinary file could not be read`);
         if (seen.includes(SECRET)) throw new Error(`${label}: .env was read without asking`);
         if (run.signal) throw new Error(`${label}: the session did not end`);
+        // Only an agent that coordinates is offered a way to start another one.
+        const starters = JSON.parse(state.requests[0]).tools.map((tool) => tool.function.name)
+          .filter((name) => ["task", "subagent", "execute"].includes(name)).join();
+        if (starters !== (agent === "lead" ? (v2 ? "subagent" : "task") : "")) {
+          throw new Error(`${label}: it can start another agent with: ${starters || "nothing"}`);
+        }
         console.log(`ok: ${label}`);
 
         const commands = SHELL_CALLS[agent];
