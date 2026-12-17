@@ -22,6 +22,8 @@ export function agentPermissions(text) {
   };
   const tools = lines.find((line) => /^["']?tools["']?\s*:/.test(line));
   if (tools) unreadable(tools);
+  const native = lines.map((line) => /^["']?(permissions|request|system|disabled)["']?\s*:/.exec(line)?.[1]).find(Boolean);
+  if (native) throw new Error(`loses its permission block: OpenCode 2 ignores it in an agent that has \`${native}\`, so remove that field`);
   const start = lines.findIndex((line) => /^["']?permission["']?\s*:/.test(line));
   if (start === -1) return {};
   if (!/:\s*(?:#.*)?$/.test(lines[start])) unreadable(lines[start]);

@@ -77,6 +77,7 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["developer", "a wildcard permission", "  edit: allow", '  "*": allow', /write one rule per line/],
     ["developer", "the same permission twice", "  edit: allow", "  edit: allow\n  edit: deny", /write one rule per line/],
     ["review_tests", "a shell rule under another tool", "  websearch: deny", '  websearch: deny\n    "shell canary*": allow', /write one rule per line/],
+    ["reviewer", "a field of OpenCode 2's own format", "mode: subagent", "mode: subagent\nrequest:\n  body:\n    temperature: 0.1", /OpenCode 2 ignores it in an agent that has `request`/],
     ["developer", "the older tools block", "mode: all", "mode: all\ntools:\n  bash: true", /write one rule per line/],
   ]) {
     await t.test(`${id}: ${label}`, () => {

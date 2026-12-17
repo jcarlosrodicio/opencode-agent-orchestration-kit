@@ -162,6 +162,10 @@ oak upgrade --keep agents/designer.md --keep agents/reviewer.md
   merge for you.
 - To go back to the kit's file, copy it over yours and run `oak upgrade`.
 
+Do not add `permissions`, `request`, `system` or `disabled` to an agent of the
+kit: OpenCode 2 then ignores its whole `permission` block. `oak doctor` reports
+it.
+
 A kept agent does not receive the kit's fixes. If it allows something this
 version refuses to its role, `oak doctor` reports `agent-permissions` with the
 file and the rule, `oak check` fails, and the installation is not healthy until
