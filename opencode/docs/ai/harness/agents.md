@@ -54,8 +54,8 @@ generate or modify frontmatter.
 - A shell plugin that rewrites commands does it before the permission check, so
   its rewritten forms need their own rule. The exact RTK forms of what these
   agents, `lead` and `developer` may run are included, and so are the RTK forms
-  of what `developer` refuses. `rtk lint` takes no arguments: RTK runs the
-  program named in them.
+  of what `developer` refuses. `rtk lint` is not: RTK turns `npm run lint` into
+  it, and it runs ESLint, or the program named after it, instead of the script.
 - `lead` emits its routing decision as **fields, not prose**: `route`,
   `confidence`, `skipped` and `why` (one line, only when `confidence` is `low`).
   It does not justify the agents it discards. Measured on the

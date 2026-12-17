@@ -83,15 +83,21 @@ every Git and GitHub command it refuses without RTK.
   `rtk err *`, `rtk summary *` or `rtk npx *`.** They run whatever program they
   are given: `rtk lint touch file` creates the file. With one of those rules an
   agent that cannot write can. `oak check` and `oak doctor` report it.
-- `rtk lint` is allowed without arguments only. `npm run lint -- src` becomes
-  `rtk lint -- src`, which a reviewer refuses and reports as a limitation.
+- **`rtk lint` is not allowed.** RTK turns `npm run lint` into it, and it runs
+  ESLint instead of the project's `lint` script, so its result says nothing about
+  that script. A reviewer refuses it and reports the limitation; `developer`
+  asks. Exclude the command in RTK to lint without a question, as below.
 - `designer`, `scoper`, `debugger`, `evaluator` and `evolver` ask for the RTK
   form of a command they run without asking otherwise.
 - Another version of RTK may produce other forms. They are refused or asked
   for, never allowed by default.
 
-To leave a command as it is, list it in `exclude_commands`, under `[hooks]`, in
-RTK's own configuration.
+To leave a command as it is, list it in RTK's own configuration file:
+
+```toml
+[hooks]
+exclude_commands = ["npm run lint", "pnpm run lint"]
+```
 
 ## `.env` files
 

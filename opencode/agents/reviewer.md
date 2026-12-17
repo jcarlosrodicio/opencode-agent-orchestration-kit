@@ -45,15 +45,14 @@ permission:
     "pnpm run lint*": allow
     "npm run typecheck*": allow
     "pnpm run typecheck*": allow
-    # The same commands as RTK rewrites them. `rtk lint` takes no arguments: with
-    # one, it runs any program.
+    # The same commands as RTK rewrites them. Not `rtk lint`: it runs ESLint or
+    # the program named after it, never the project's lint script.
     "rtk npm run test*": allow
     "rtk pnpm run test*": allow
     "rtk pytest *": allow
     "rtk go test *": allow
     "rtk cargo test *": allow
     "rtk gradlew test *": allow
-    "rtk lint": allow
     "rtk npm run typecheck*": allow
     "rtk pnpm run typecheck*": allow
     "*>*": deny

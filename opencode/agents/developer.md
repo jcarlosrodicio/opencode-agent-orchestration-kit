@@ -43,8 +43,8 @@ permission:
     "oak run *": allow
     "oak deliver *": allow
     "mkdir -p .opencode/*": allow
-    # The same commands as RTK rewrites them. `rtk lint` takes no arguments: with
-    # one, it runs any program.
+    # The same commands as RTK rewrites them. Not `rtk lint`: it runs ESLint or
+    # the program named after it, never the project's lint script.
     "rtk git status *": allow
     "rtk git diff *": allow
     "rtk git log *": allow
@@ -54,7 +54,6 @@ permission:
     "rtk go test *": allow
     "rtk cargo test *": allow
     "rtk gradlew test *": allow
-    "rtk lint": allow
     "rtk npm run typecheck*": allow
     "rtk pnpm run typecheck*": allow
     "rtk git add *": allow

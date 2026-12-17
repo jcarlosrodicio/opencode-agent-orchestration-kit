@@ -70,8 +70,7 @@ test("an edited agent that breaks a limit is reported", async (t) => {
 });
 
 // What RTK 0.42.0 turns each command into (`rtk rewrite`), before OpenCode
-// checks the permission. `rtk lint` drops the script and takes a program name
-// as its first argument, so the kit allows it without arguments only.
+// checks the permission.
 const RTK_FORMS = [
   ["git status --short", "rtk git status --short"],
   ["git diff HEAD", "rtk git diff HEAD"],
@@ -90,8 +89,6 @@ const RTK_FORMS = [
   ["cargo test", "rtk cargo test"],
   ["gradle test", "rtk gradlew test"],
   ["./gradlew test", "rtk gradlew test"],
-  ["npm run lint", "rtk lint"],
-  ["pnpm run lint", "rtk lint"],
   ["npm run typecheck", "rtk npm run typecheck"],
   ["pnpm run typecheck", "rtk pnpm run typecheck"],
 ];
@@ -104,5 +101,7 @@ test("a command keeps its permission when RTK rewrites it", () => {
         assert.equal(bash(id, rewritten), "deny", `${id}: ${command} -> ${rewritten}`);
       }
     }
+    // RTK turns `npm run lint` into this, which runs ESLint and not the script.
+    assert.notEqual(bash(id, "rtk lint"), "allow", id);
   }
 });
