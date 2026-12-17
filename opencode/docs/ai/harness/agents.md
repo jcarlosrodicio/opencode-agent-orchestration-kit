@@ -52,8 +52,10 @@ generate or modify frontmatter.
   work around. The last two rules of these agents refuse redirection and Git's
   `--output` even inside an allowed command.
 - A shell plugin that rewrites commands does it before the permission check, so
-  its rewritten forms need their own rule. The RTK forms of the Git reads are
-  included.
+  its rewritten forms need their own rule. The exact RTK forms of what these
+  agents, `lead` and `developer` may run are included, and so are the RTK forms
+  of what `developer` refuses. `rtk lint` takes no arguments: RTK runs the
+  program named in them.
 - `lead` emits its routing decision as **fields, not prose**: `route`,
   `confidence`, `skipped` and `why` (one line, only when `confidence` is `low`).
   It does not justify the agents it discards. Measured on the

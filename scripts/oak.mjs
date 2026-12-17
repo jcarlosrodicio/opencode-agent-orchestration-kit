@@ -59,7 +59,7 @@ export const OAK_REPLAY_DEFAULTS = Object.freeze({
 
 const HELP = {
   install: "Usage: oak install [--dry-run] [--force] [--target PATH]",
-  upgrade: "Usage: oak upgrade [--dry-run] [--target PATH]",
+  upgrade: "Usage: oak upgrade [--dry-run] [--keep FILE]... [--target PATH]",
   doctor: "Usage: oak doctor [--accept-preserved PATH] [--target PATH]",
   check: "Usage: oak check [--target PATH]",
   replay: "Usage: oak replay [--corpus PATH] [--fixtures PATH] [--output PATH]",
@@ -71,6 +71,20 @@ const HELP = {
   rollback: "Usage: oak rollback [--dry-run] [--target PATH]",
   version: "Usage: oak version",
 };
+const ABOUT = {
+  install: "Copy the kit into your OpenCode configuration. Your own files stay",
+  upgrade: "Update an installation. --keep FILE keeps a kit file you changed",
+  doctor: "Check the installation and say what to do about each problem",
+  check: "Validate the installed agents, commands and permissions",
+  replay: "Replay the routing examples of the kit, without a model",
+  state: "Record the state of a /loop or /autonomous task",
+  run: "Tie the sessions of one task together",
+  deliver: "Push a reviewed branch and open its pull request",
+  verify: "Plan, run or inspect the checks a change needs",
+  uninstall: "Remove the kit. Files you changed stay",
+  rollback: "Undo the last install, upgrade or uninstall",
+  version: "Print the version of the kit",
+};
 const LIFECYCLE_COMMANDS = new Set([
   "install",
   "upgrade",
@@ -80,11 +94,14 @@ const LIFECYCLE_COMMANDS = new Set([
 ]);
 
 export function renderOakHelp(command) {
-  if (command) return `${HELP[command]}\n`;
+  if (command) return `${HELP[command]}\n\n${ABOUT[command]}.\n`;
   return `Usage: oak <command> [options]
 
 Commands:
-${OAK_COMMANDS.map((name) => `  ${name}`).join("\n")}
+${OAK_COMMANDS.map((name) => `  ${name.padEnd(10)} ${ABOUT[name]}`).join("\n")}
+
+First time: oak install --dry-run, then oak install, then start opencode.
+Options of a command: oak <command> --help
 `;
 }
 
@@ -126,7 +143,7 @@ function dispatchCheck(args, runtime) {
     absoluteTarget = path.resolve(resolveCheckTarget({ target }, runtime.env));
     stat = runtime.fsOps.lstatSync(absoluteTarget);
   } catch {
-    return invalid(runtime.stderr, "check target is unavailable");
+    return invalid(runtime.stderr, "check target is unavailable: run oak install first, or pass --target PATH");
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     return invalid(runtime.stderr, "check target must be a non-symlink directory");
@@ -344,7 +361,7 @@ export function dispatchOak(argv, deps = {}) {
     );
   }
   const [command, ...rest] = argv;
-  if (!OAK_COMMANDS.includes(command)) return invalid(runtime.stderr, "unknown or missing command");
+  if (!OAK_COMMANDS.includes(command)) return invalid(runtime.stderr, "unknown or missing command; run oak --help");
   if (rest.length === 1 && rest[0] === "--help") {
     runtime.stdout.write(renderOakHelp(command));
     return 0;

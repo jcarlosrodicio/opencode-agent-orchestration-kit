@@ -142,7 +142,7 @@ grep -q '^doctor: healthy;' <<<"$doctor_output"
 for check in \
   opencode-version node-version dependencies installed-files file-drift \
   required-configuration optional-plugins plugin-entries permissions \
-  executable-scripts skill-registry compatibility legacy-residue
+  agent-permissions executable-scripts oak-command skill-registry compatibility legacy-residue
 do
   grep -Eq "^\[(pass|info|not-applicable)\] $check:" <<<"$doctor_output"
 done

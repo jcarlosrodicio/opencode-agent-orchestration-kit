@@ -69,10 +69,29 @@ export OPENCODE_CONFIG_CONTENT='{
 }'
 ```
 
-`review_tests` takes the same rule. A plugin that rewrites commands, such as RTK,
-does it before the permission check. The agents that refuse by default already allow the
-RTK forms of their Git reads; allow any other you need, for example `rtk pytest`
-or `rtk lint`. The other agents ask for them.
+`review_tests` takes the same rule.
+
+### With RTK
+
+RTK is optional. Its plugin rewrites a command before OpenCode checks the
+permission: `npm run test` is checked as `rtk npm run test`. The kit therefore
+lists the forms RTK 0.42.0 produces for what `developer` and the agents that
+refuse by default may already run, and refuses to `developer` the RTK form of
+every Git and GitHub command it refuses without RTK.
+
+- **Never allow `rtk *`, `rtk lint *`, `rtk proxy *`, `rtk run *`, `rtk test *`,
+  `rtk err *`, `rtk summary *` or `rtk npx *`.** They run whatever program they
+  are given: `rtk lint touch file` creates the file. With one of those rules an
+  agent that cannot write can. `oak check` and `oak doctor` report it.
+- `rtk lint` is allowed without arguments only. `npm run lint -- src` becomes
+  `rtk lint -- src`, which a reviewer refuses and reports as a limitation.
+- `designer`, `scoper`, `debugger`, `evaluator` and `evolver` ask for the RTK
+  form of a command they run without asking otherwise.
+- Another version of RTK may produce other forms. They are refused or asked
+  for, never allowed by default.
+
+To leave a command as it is, list it in `exclude_commands`, under `[hooks]`, in
+RTK's own configuration.
 
 ## `.env` files
 

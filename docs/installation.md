@@ -55,7 +55,7 @@ An explicitly empty configured value or missing required `HOME` is invalid. Argu
 
 ```text
 ./install.sh [--dry-run] [--force] [--target PATH]
-./upgrade.sh [--dry-run] [--target PATH]
+./upgrade.sh [--dry-run] [--keep FILE]... [--target PATH]
 ./doctor.sh [--accept-preserved PATH] [--target PATH]
 ./uninstall.sh [--dry-run] [--yes] [--target PATH]
 ./rollback.sh [--dry-run] [--target PATH]
@@ -129,6 +129,52 @@ Version comparison is an additional pre-lock gate:
 
 Preserved user changes and pending protected-file merges are warnings, not authorization to overwrite those paths.
 
+### Keep a kit file you changed
+
+An upgrade stops when you have edited a kit file, such as an agent, and names
+it. `--keep` upgrades everything else and leaves that file as it is, byte for
+byte:
+
+```bash
+oak upgrade --dry-run --keep agents/designer.md
+oak upgrade --keep agents/designer.md --keep agents/reviewer.md
+```
+
+- Name each file; there is no option to keep them all. A file you did not name
+  still stops the upgrade, and nothing is written.
+- Only a kit file with changes, or a file of yours where the new version
+  installs one, can be kept. Symlinks and paths outside the kit are refused.
+- The file becomes yours: later upgrades leave it alone without `--keep`, and
+  `oak uninstall` does not delete it. `oak rollback` restores the previous
+  ownership too.
+- When the kit changes a file you keep, `oak upgrade` and `oak doctor` say so
+  until you merge the change and
+  [acknowledge it](#doctor-and-preserved-merge-acknowledgement). OAK does not
+  merge for you.
+- To go back to the kit's file, copy it over yours and run `oak upgrade`.
+
+A kept agent does not receive the kit's fixes. If it allows something this
+version refuses to its role, `oak doctor` reports `agent-permissions` with the
+file and the rule, `oak check` fails, and the installation is not healthy until
+you merge it.
+
+### A configuration OAK did not install
+
+A copy or a fork of the kit has no `.oak/manifest.json`, so OAK does not know
+which version each file comes from. `oak upgrade` does not apply to it, and
+`oak install` finds a conflict in each file that differs. `oak install --force`
+resolves them by replacing your files: only the next `oak rollback` brings them
+back. To move without losing your changes:
+
+```bash
+oak install --target ./oak-compare
+diff -ru ~/.config/opencode ./oak-compare
+```
+
+Then bring your changes to the new copy, or the kit's to yours. A copy
+installed this way is managed from then on; point OpenCode at it with
+`OPENCODE_CONFIG_DIR`, or put it in place of the old one after saving that.
+
 ## Doctor and preserved merge acknowledgement
 
 Ordinary `doctor` is lock-free and read-only. Exit codes are:
@@ -140,14 +186,20 @@ Ordinary `doctor` is lock-free and read-only. Exit codes are:
   locks, interrupted transactions, rollback conflicts, or cleanup residue;
 - `2`: invalid invocation, corrupt/unknown state, unsafe path/symlink, structural collision, or a filesystem error that prevents safe analysis.
 
-The human-readable report has a deterministic headline, thirteen ordered checks,
+The human-readable report has a deterministic headline, fifteen ordered checks,
 an immediate action beneath every `action-required` finding, and a final
 summary. Check statuses are `pass`, `info`, `action-required`, or
 `not-applicable`. The stable check order is `opencode-version`,
 `node-version`, `dependencies`, `installed-files`, `file-drift`,
 `required-configuration`, `optional-plugins`, `plugin-entries`, `permissions`,
-`executable-scripts`, `skill-registry`, `compatibility`, and
-`legacy-residue`.
+`agent-permissions`, `executable-scripts`, `oak-command`, `skill-registry`,
+`compatibility`, and `legacy-residue`.
+
+`permissions` is about file modes. `agent-permissions` is about what each agent
+may do: it reads the agents that differ from the kit's and reports one that goes
+beyond its role. It does not see rules added by another configuration layer, such
+as `OPENCODE_CONFIG_CONTENT`. `oak-command` looks for `oak` on `PATH`, without
+running it.
 
 `plugin-entries` is `not-applicable` outside OpenCode 2. On OpenCode 2 it
 inspects, without executing them, the local `./...` plugin references from
@@ -227,9 +279,8 @@ reinstall. Never authorize broad deletion or invent a version for an invalid
 manifest.
 
 An older installation with no ownership manifest follows the normal initial
-install path: run `install --dry-run`, review every collision, back up the
-target, and use `install --force` only for exact regular-file replacements that
-you intentionally want the kit to own.
+install path described in
+[A configuration OAK did not install](#a-configuration-oak-did-not-install).
 
 ## After installation
 

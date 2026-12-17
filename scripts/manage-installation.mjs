@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { checkCompatibility } from "./check-compatibility.mjs";
 import { parseStableVersion, readCanonicalVersion, formatVersion, compareStableVersions } from "./version.mjs";
 import { isEntrypoint } from "../opencode/scripts/entrypoint.mjs";
+import { roleViolations } from "../opencode/scripts/runtime-permission-policy.mjs";
 
 export const SCHEMA_VERSION = 1;
 export const PROTECTED_ROOT_FILES = [
@@ -28,7 +29,9 @@ const DOCTOR_CHECK_IDS = [
   "optional-plugins",
   "plugin-entries",
   "permissions",
+  "agent-permissions",
   "executable-scripts",
+  "oak-command",
   "skill-registry",
   "compatibility",
   "legacy-residue",
@@ -113,6 +116,56 @@ function pluginConfigReadError(relative, error) {
   return invalid(`${relative} cannot be read: ${reason}`);
 }
 
+/** A few names and the count of the rest, on one line. */
+function nameFiles(paths) {
+  const shown = paths.slice(0, 5).join(", ");
+  return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
+}
+
+/**
+ * What the user can do about files that no longer match the manifest: first what
+ * blocks an upgrade, then the kept files whose kit version has moved on.
+ */
+function fileDriftDoctorCheck(plan) {
+  const named = (list, ...classes) => list.filter((entry) => classes.includes(entry.classification)).map((entry) => entry.path);
+  const edited = named(plan.blockers, "owned-modified", "obsolete-modified");
+  const collisions = named(plan.blockers, "unowned-conflict");
+  const missing = [...named(plan.blockers, "owned-missing"), ...named(plan.warnings, "preserved-missing")];
+  const outdated = named(plan.warnings, "preserved-source-changed", "preserved-both-changed");
+  const obsolete = named(plan.warnings, "obsolete-preserved-present", "obsolete-preserved-missing");
+  const actionRequired = (summary, action) => doctorCheck("file-drift", "action-required", summary, action);
+  if (edited.length > 0) {
+    return actionRequired(
+      `local changes in kit files: ${nameFiles(edited)}`,
+      "run oak upgrade --dry-run; oak upgrade --keep FILE keeps your version of a file and updates the rest",
+    );
+  }
+  if (collisions.length > 0) {
+    return actionRequired(
+      `your own files are where this version installs its own: ${nameFiles(collisions)}`,
+      "rename them, or keep them with oak upgrade --keep FILE",
+    );
+  }
+  if (missing.length > 0) {
+    return actionRequired(`missing kit files: ${nameFiles(missing)}`, "copy them back from the kit, then run oak upgrade");
+  }
+  if (outdated.length > 0) {
+    return actionRequired(
+      `the kit changed files you keep: ${nameFiles(outdated)}`,
+      `merge the kit's version of ${outdated[0]} into yours, then run oak doctor --accept-preserved ${outdated[0]}`,
+    );
+  }
+  if (obsolete.length > 0) {
+    return actionRequired(`files you keep that the kit no longer has: ${nameFiles(obsolete)}`, "run oak upgrade to stop tracking them; it does not delete them");
+  }
+  if (plan.blockers.length > 0) {
+    return actionRequired("the kit and the installation have incompatible versions", "see the version state above");
+  }
+  return plan.warnings.some((warning) => warning.classification === "preserved-user-changed")
+    ? doctorCheck("file-drift", "info", "preserved user configuration changed without source drift")
+    : doctorCheck("file-drift", "pass", "managed file hashes match their approved state");
+}
+
 function renderDoctorReport(report) {
   const actions = {
     "not-installed": "run install --dry-run",
@@ -134,7 +187,7 @@ function renderDoctorReport(report) {
   const actionable = lifecycleActionable
     || report.checks.some((check) => check.status === "action-required");
   const lines = [
-    `doctor: ${actionable ? "action required" : "healthy"}; source=${report.sourceVersion ?? "invalid"}; installed=${report.installedVersion ?? "none"}; version=${report.versionState}; action=${actions[report.versionState]}`,
+    `doctor: ${actionable ? "action required" : "healthy"}; source=${report.sourceVersion ?? "invalid"}; installed=${report.installedVersion ?? "none"}; version=${report.versionState}; action=${actionable && report.versionState === "current" ? "see below" : actions[report.versionState]}`,
   ];
   for (const check of report.checks) {
     lines.push(`[${check.status}] ${check.id}: ${check.summary}`);
@@ -191,7 +244,7 @@ function opencodeCompatibilityLine(versionValue, compatibility) {
 
 const COMMAND_FLAGS = {
   install: new Set(["dryRun", "force", "target", "help"]),
-  upgrade: new Set(["dryRun", "target", "help"]),
+  upgrade: new Set(["dryRun", "keep", "target", "help"]),
   doctor: new Set(["acceptPreserved", "target", "help"]),
   uninstall: new Set(["dryRun", "yes", "target", "help"]),
   rollback: new Set(["dryRun", "target", "help"]),
@@ -199,7 +252,7 @@ const COMMAND_FLAGS = {
 
 const USAGE = {
   install: "Usage: ./install.sh [--dry-run] [--force] [--target PATH]",
-  upgrade: "Usage: ./upgrade.sh [--dry-run] [--target PATH]",
+  upgrade: "Usage: ./upgrade.sh [--dry-run] [--keep FILE]... [--target PATH]",
   doctor: "Usage: ./doctor.sh [--accept-preserved PATH] [--target PATH]",
   uninstall: "Usage: ./uninstall.sh [--dry-run] [--yes] [--target PATH]",
   rollback: "Usage: ./rollback.sh [--dry-run] [--target PATH]",
@@ -223,6 +276,7 @@ export function parseCliArgs(command, argv) {
     help: false,
     target: undefined,
     acceptPreserved: undefined,
+    keep: [],
   };
 
   const flagSpecs = {
@@ -234,6 +288,7 @@ export function parseCliArgs(command, argv) {
     "-h": ["help", false],
     "--target": ["target", true],
     "--accept-preserved": ["acceptPreserved", true],
+    "--keep": ["keep", true],
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -246,7 +301,8 @@ export function parseCliArgs(command, argv) {
       if (index + 1 >= argv.length || argv[index + 1].startsWith("--")) {
         throw invalid(`${argument} requires a path`);
       }
-      options[name] = argv[index + 1];
+      if (name === "keep") options.keep.push(argv[index + 1]);
+      else options[name] = argv[index + 1];
       index += 1;
     } else {
       options[name] = true;
@@ -811,7 +867,9 @@ function classifyVersionState(sourceVersion, manifest, sourcePayloadSha256) {
 export function buildPlan({ command, inspection, options = {} }) {
   if (!["install", "upgrade", "uninstall", "accept-preserved"].includes(command)) throw invalid(`cannot build plan for ${command}`);
   if (command === "install" && inspection.manifest) throw invalid("install requires absent manifest; use upgrade");
-  if (command !== "install" && !inspection.manifest) throw invalid(`${command} requires a valid active manifest`);
+  if (command !== "install" && !inspection.manifest) {
+    throw invalid(`${command} requires a valid active manifest: OAK did not install this configuration. Run oak doctor to see its state, or oak install --dry-run to see what an installation would change`);
+  }
 
   const sourceByPath = new Map(inspection.source.entries.map((entry) => [entry.path, entry]));
   const ownedByPath = new Map((inspection.manifest?.owned_files ?? []).map((entry) => [entry.path, entry]));
@@ -822,6 +880,14 @@ export function buildPlan({ command, inspection, options = {} }) {
   const nextOwned = [];
   const nextPreserved = [];
   const allPaths = new Set([...sourceByPath.keys(), ...ownedByPath.keys(), ...preservedByPath.keys()]);
+  const keep = new Set((options.keep ?? []).map(normalizeManagedPath));
+  for (const managedPath of keep) {
+    if (!allPaths.has(managedPath)) throw invalid(`--keep ${managedPath}: OAK does not manage this file`);
+    const target = inspection.target[managedPath];
+    if (target?.kind !== "file") throw invalid(`--keep ${managedPath}: there is no file to keep`);
+    const unchanged = ownedByPath.has(managedPath) ? manifestEntryState(ownedByPath.get(managedPath)) : null;
+    if (unchanged && sameState(target, unchanged)) throw invalid(`--keep ${managedPath}: the file has no local changes`);
+  }
   const versionState = command === "upgrade"
     ? classifyVersionState(options.kitVersion, inspection.manifest, inspection.source.payloadSha256)
     : null;
@@ -880,6 +946,9 @@ export function buildPlan({ command, inspection, options = {} }) {
       if (!source) {
         if (sameState(target, installed)) {
           entries.push({ kind: "remove", path: managedPath, before: target, after: null, reason: "obsolete-unchanged" });
+        } else if (keep.has(managedPath)) {
+          entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "source-removed" });
+          warnings.push({ path: managedPath, classification: "obsolete-preserved-present" });
         } else {
           blockers.push({ path: managedPath, classification: target.kind === "absent" ? "owned-missing" : "obsolete-modified" });
           nextOwned.push(owned);
@@ -891,6 +960,15 @@ export function buildPlan({ command, inspection, options = {} }) {
           entries.push({ kind: "update", path: managedPath, before: target, after: source, reason: "owned-unchanged" });
           nextOwned.push(source);
         }
+      } else if (sameState(target, source)) {
+        // Already the kit's new file, for example copied by hand to drop an edit.
+        nextOwned.push(source);
+      } else if (keep.has(managedPath)) {
+        // The baseline is the kit's file this edit started from, so a kit change
+        // the user has not merged stays visible as `preserved-source-changed`.
+        entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "kept-by-user" });
+        nextPreserved.push(preservedEntry(owned, target, "preexisting-user-file"));
+        warnings.push({ path: managedPath, classification: sameState(manifestEntryState(source), installed) ? "preserved-stable" : "preserved-source-changed" });
       } else {
         blockers.push({ path: managedPath, classification: target.kind === "absent" ? "owned-missing" : "owned-modified" });
         nextOwned.push(owned);
@@ -902,6 +980,10 @@ export function buildPlan({ command, inspection, options = {} }) {
       if (!source) {
         entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "source-removed" });
         warnings.push({ path: managedPath, classification: target.kind === "absent" ? "obsolete-preserved-missing" : "obsolete-preserved-present" });
+      } else if (preserved.reason === "preexisting-user-file" && sameState(target, source)) {
+        // The user took the kit's file back: adopt it, as a new installation does.
+        entries.push({ kind: "adopt", path: managedPath, before: target, after: source, reason: "unowned-match" });
+        nextOwned.push(source);
       } else {
         nextPreserved.push(preserved);
         const targetChanged = target.kind !== "file" || target.sha256 !== preserved.observed_sha256 || target.mode !== preserved.observed_mode;
@@ -921,6 +1003,10 @@ export function buildPlan({ command, inspection, options = {} }) {
       } else if (target.kind === "file" && sameState(target, source)) {
         entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "preexisting-exact-match" });
         nextPreserved.push(preservedEntry(source, target, "preexisting-exact-match"));
+        warnings.push({ path: managedPath, classification: "preserved-user" });
+      } else if (target.kind === "file" && keep.has(managedPath)) {
+        entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "kept-by-user" });
+        nextPreserved.push(preservedEntry(source, target, "preexisting-user-file"));
         warnings.push({ path: managedPath, classification: "preserved-user" });
       } else {
         blockers.push({ path: managedPath, classification: "unowned-conflict" });
@@ -945,6 +1031,7 @@ export function buildPlan({ command, inspection, options = {} }) {
     warnings,
     canApply: blockers.length === 0,
     hasWork,
+    sourceRoot: inspection.sourceRoot,
     previousManifest: inspection.manifest,
     nextManifest,
     fingerprint: inspection.fingerprint,
@@ -1547,7 +1634,7 @@ export function createInstallationManager(options) {
         "required-configuration",
         "action-required",
         "the required default agent configuration is incomplete",
-        "set default_agent to an installed regular agent file",
+        'add "default_agent": "lead" to opencode.json, or the name of another installed agent; without it OpenCode starts with its own agent',
       );
     const references = [];
     // The legacy `plugin` key holds strings only; the native OpenCode 2
@@ -1806,27 +1893,7 @@ export function createInstallationManager(options) {
         `${unsafe.length} managed paths are missing or unsafe`,
         `inspect ${unsafe[0].path}`,
       );
-    const actionableWarnings = new Set([
-      "preserved-source-changed",
-      "preserved-both-changed",
-      "preserved-missing",
-      "obsolete-preserved-present",
-      "obsolete-preserved-missing",
-    ]);
-    const driftActionable = plan.blockers.length > 0
-      || plan.warnings.some((warning) => actionableWarnings.has(warning.classification));
-    const userOnly = !driftActionable
-      && plan.warnings.some((warning) => warning.classification === "preserved-user-changed");
-    const drift = driftActionable
-      ? doctorCheck(
-        "file-drift",
-        "action-required",
-        "managed file drift requires attention",
-        "review the reported ownership conflicts before upgrade",
-      )
-      : userOnly
-        ? doctorCheck("file-drift", "info", "preserved user configuration changed without source drift")
-        : doctorCheck("file-drift", "pass", "managed file hashes match their approved state");
+    const drift = fileDriftDoctorCheck(plan);
     const ownedModeDrift = inspection.manifest.owned_files.filter((entry) => {
       const expectedMode = Object.hasOwn(entry, "mode") ? entry.mode : entry.observed_mode;
       return inspection.target[entry.path]?.kind === "file"
@@ -1877,6 +1944,46 @@ export function createInstallationManager(options) {
         `inspect ${brokenExecutable[0]?.path ?? brokenWrappers[0]}`,
       );
     return { installed, drift, permissions, executables };
+  }
+
+  /**
+   * A kept or edited agent may lack the limits this version gives its role. A
+   * file equal to the kit's was checked when the kit was built.
+   */
+  function agentPermissionsDoctorCheck(targetRoot) {
+    const broken = [];
+    let compared = 0;
+    for (const entry of inventorySource(sourceRoot, { fsOps }).entries) {
+      const agent = /^agents\/([^/]+)\.md$/.exec(entry.path)?.[1];
+      if (!agent) continue;
+      const state = inspectTargetPath(targetRoot, entry.path, fsOps);
+      if (state.kind !== "file") continue;
+      compared += 1;
+      if (state.sha256 === entry.sha256) continue;
+      const [problem] = roleViolations(agent, fsOps.readFileSync(path.join(targetRoot, entry.path), "utf8"));
+      if (problem) broken.push({ path: entry.path, problem });
+    }
+    if (compared === 0) return doctorCheck("agent-permissions", "not-applicable", "no OAK agent is installed");
+    return broken.length === 0
+      ? doctorCheck("agent-permissions", "pass", "the agents keep the limits of their role")
+      : doctorCheck(
+        "agent-permissions",
+        "action-required",
+        `less protection than this version of OAK gives in ${nameFiles(broken.map((entry) => entry.path))}; ${broken[0].path} ${broken[0].problem.replace(/\s+/g, " ")}`,
+        `copy the permission block of the kit's ${broken[0].path} into yours and add your rules to it`,
+      );
+  }
+
+  /** The agents call `oak` by name. It is looked up, never executed. */
+  function oakCommandDoctorCheck() {
+    const directories = ((options.environment ?? process.env).PATH ?? "").split(path.delimiter).filter(Boolean);
+    return directories.some((directory) => ["oak", "oak.cmd"].some((name) => fs.existsSync(path.join(directory, name))))
+      ? doctorCheck("oak-command", "pass", "oak is on PATH")
+      : doctorCheck(
+        "oak-command",
+        "info",
+        "oak is not on PATH; /loop, /autonomous and the recorded verification need it: npm install --global opencode-agent-orchestration-kit",
+      );
   }
 
   function skillRegistryDoctorCheck(targetRoot, inspection) {
@@ -1951,8 +2058,8 @@ export function createInstallationManager(options) {
       ? doctorCheck(
         "legacy-residue",
         "action-required",
-        "an unmanaged legacy harness installation was detected",
-        "back up the target and review install --dry-run",
+        "OAK did not install this configuration, so oak upgrade does not apply to it",
+        "run oak install --dry-run: it changes nothing, lists the conflicts and says what to do",
       )
       : doctorCheck("legacy-residue", "not-applicable", "no managed or legacy harness state was detected");
   }
@@ -2030,6 +2137,7 @@ export function createInstallationManager(options) {
       const configuration = configurationAndPluginDoctorChecks(targetRoot, inspection?.sourceRoot ?? sourceRoot);
       const pluginEntries = pluginEntryDoctorCheck(targetRoot, opencodeLine);
       const ownership = ownershipDoctorChecks(targetRoot, inspection, plan);
+      const agentPermissions = agentPermissionsDoctorCheck(targetRoot);
       const registry = skillRegistryDoctorCheck(targetRoot, inspection);
       const legacy = legacyResidueDoctorCheck(targetRoot, inspection, common, plan);
       const checks = [
@@ -2042,7 +2150,9 @@ export function createInstallationManager(options) {
         configuration.plugins,
         pluginEntries,
         ownership.permissions,
+        agentPermissions,
         ownership.executables,
+        oakCommandDoctorCheck(),
         registry,
         nodeCheck.status === "pass"
           && ["pass", "info"].includes(opencodeCheck.status)
@@ -2285,14 +2395,67 @@ export function createInstallationManager(options) {
   return { run };
 }
 
-// The kit starts without dependencies; only the optional Open Design tools need
+const shellWord = (value) => (/^[\w./-]+$/.test(value) ? value : JSON.stringify(value));
+
+const targetFlag = (parsed) => (parsed.target === undefined ? "" : ` --target ${shellWord(parsed.target)}`);
+
+/** Why nothing was changed and how to go on without losing a file. */
+function renderConflicts(command, plan, parsed, targetRoot) {
+  const lines = plan.blockers.map((blocker) => `Conflict: ${blocker.path} (${blocker.classification})`);
+  const target = targetFlag(parsed);
+  lines.push("Nothing was changed.");
+  if (command === "install") {
+    lines.push(
+      `OAK did not install the configuration in ${targetRoot}, so it cannot tell your changes from an old kit file.`,
+      "To keep it as it is, install the kit in another directory, compare the two and copy what you want:",
+      "  oak install --target ./oak-compare",
+      `  diff -ru ${shellWord(targetRoot)} ./oak-compare`,
+      "oak install --force replaces the files above, and your AGENTS.md, opencode.json, package.json, package-lock.json and tui.json, with the kit's.",
+      "Only the next oak rollback brings them back, so make your own copy first.",
+    );
+    return lines.join("\n");
+  }
+  const keepable = plan.blockers.filter((blocker) => ["owned-modified", "obsolete-modified", "unowned-conflict"].includes(blocker.classification));
+  const missing = plan.blockers.filter((blocker) => blocker.classification === "owned-missing");
+  if (keepable.length > 0) {
+    const files = [...new Set([...parsed.keep, ...keepable.map((blocker) => blocker.path)])];
+    lines.push(
+      "To keep your version of these files and upgrade the rest:",
+      `  oak upgrade${target} ${files.map((file) => `--keep ${shellWord(file)}`).join(" ")}`,
+      "Add --dry-run to see the changes first. To drop your version of a file instead, copy the kit's over it.",
+    );
+  }
+  if (missing.length > 0) lines.push("Copy the missing files from the kit and run oak upgrade again.");
+  if (keepable.length + missing.length > 0) lines.push(`The kit's files are in ${plan.sourceRoot}`);
+  return lines.join("\n");
+}
+
+/** The files an upgrade changes, for a dry run, and those it leaves to the user. */
+function renderUpgrade(plan, parsed, targetRoot) {
+  const lines = parsed.dryRun ? plan.entries.map((entry) => `  ${entry.kind === "preserve" ? "keep" : entry.kind} ${entry.path}`) : [];
+  for (const { path: file, classification } of plan.warnings) {
+    if (["preserved-source-changed", "preserved-both-changed"].includes(classification)) {
+      lines.push(
+        `warning: ${file} is your version, and the kit has changed this file. It may lack fixes, security ones included. Compare, merge and confirm:`,
+        `  diff -u ${shellWord(path.join(targetRoot, file))} ${shellWord(path.join(plan.sourceRoot, file))}`,
+        `  oak doctor --accept-preserved ${shellWord(file)}${targetFlag(parsed)}`,
+      );
+    } else if (classification === "obsolete-preserved-present") {
+      lines.push(`warning: the kit no longer has ${file}. It stays as your own file and OAK stops tracking it.`);
+    }
+  }
+  return lines.map((line) => `${line}\n`).join("");
+}
+
+// What to do after an installation. The kit starts without dependencies; only the optional Open Design tools need
 // them on OpenCode 1. A user-owned package.json gets no command that could not match it.
-function dependencyHint(sourceRoot, targetRoot) {
+function nextStep(sourceRoot, targetRoot) {
   const manifests = [sourceRoot, targetRoot].map((root) => path.join(root, "package.json"));
-  if (fs.existsSync(path.join(targetRoot, "node_modules")) || !manifests.every((file) => fs.existsSync(file))) return "";
+  const next = "next: start OpenCode, or restart it if it is open. oak doctor checks the installation.";
+  if (fs.existsSync(path.join(targetRoot, "node_modules")) || !manifests.every((file) => fs.existsSync(file))) return `${next}\n`;
   const [source, target] = manifests.map((file) => fs.readFileSync(file));
-  if (!source.equals(target)) return "";
-  return `next: restart OpenCode. Optional, for the Open Design tools: run npm ci --ignore-scripts in ${JSON.stringify(targetRoot)}\n`;
+  if (!source.equals(target)) return `${next}\n`;
+  return `${next} Optional, for the Open Design tools: run npm ci --ignore-scripts in ${JSON.stringify(targetRoot)}\n`;
 }
 
 export async function main(argv, options = {}) {
@@ -2356,14 +2519,19 @@ export async function main(argv, options = {}) {
     const result = await manager.run(command, { ...parsed, targetRoot });
     if (result.error) stderr.write(`${result.error.message}\n`);
     else if (result.exitCode === 1 && result.plan?.blockers?.length) {
-      for (const blocker of result.plan.blockers) stderr.write(`Conflict: ${blocker.path} (${blocker.classification})\n`);
+      stderr.write(`${renderConflicts(command, result.plan, parsed, targetRoot)}\n`);
     } else if (command === "doctor" && !parsed.acceptPreserved && result.report) {
       stdout.write(renderDoctorReport(result.report));
     } else if (command !== "doctor" || !parsed.acceptPreserved) {
       const changes = result.plan?.entries?.length ?? 0;
       stdout.write(`${command}: ${result.exitCode === 0 ? "ok" : "action required"}${result.plan ? ` (${changes} planned changes)` : ""}\n`);
+      const own = command === "install" ? (result.plan?.warnings ?? []).map((warning) => warning.path) : [];
+      if (result.exitCode === 0 && own.length > 0) {
+        stdout.write(`kept as your own files, without the kit's content: ${own.join(", ")}. oak doctor says if something is missing in them.\n`);
+      }
+      if (result.exitCode === 0 && command === "upgrade") stdout.write(renderUpgrade(result.plan, parsed, targetRoot));
       if (result.exitCode === 0 && !parsed.dryRun && ["install", "upgrade"].includes(command)) {
-        stdout.write(dependencyHint(sourceRoot, targetRoot));
+        stdout.write(nextStep(sourceRoot, targetRoot));
       }
     }
     return result.exitCode;
