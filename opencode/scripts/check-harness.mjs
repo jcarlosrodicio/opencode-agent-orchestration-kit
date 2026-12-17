@@ -3494,6 +3494,7 @@ const SHELL_WRITES = [
   "git difftool -y -x ./tool",
   "npm test > out.txt",
   "node -e 1 scripts/mission-status.mjs",
+  "node scripts/preflight-audit.mjs --iteration x --output-dir out",
   "rtk proxy touch out.txt",
 ];
 
@@ -3503,19 +3504,19 @@ function kitCommandsIn(rel) {
   const fenced = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].flatMap((match) => match[1].split("\n"));
   const inline = [...text.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`]+)`/g)].map((match) => match[1].replace(/\s+/g, " "));
   return [...fenced, ...inline].map((line) => line.replace(/\s#.*$/, "").replace(/<[^<>]*>/g, "x").replace(/\s+/g, " ").trim())
-    .filter((line) => /^(?:oak \w+ \w|node ".*\.mjs" |git (?:switch|rev-parse) |mkdir )/.test(line));
+    .filter((line) => /^(?:oak \w+ \w|node (?:".*\.mjs"|scripts\/\S+) |git (?:switch|rev-parse) |mkdir )/.test(line));
 }
 
 /**
  * What a prompt orders must be allowed to the agent that runs it, and a role
  * that cannot write must not reach a write through its shell. A command run by
- * `lead` may be delegated, so `developer` also counts for it.
+ * `lead` may be delegated, so `developer` and `evaluator` also count for it.
  */
 function checkShellPermissionsMatchContracts() {
   const shell = (agent) => agentPermission(`agents/${agent}.md`, "bash");
   for (const rel of [...listMarkdown("agents"), ...listMarkdown("commands")]) {
     const owner = rel.startsWith("agents/") ? path.basename(rel, ".md") : parseFrontmatter(rel).agent;
-    const runners = rel.startsWith("commands/") && owner === "lead" ? ["lead", "developer"] : [owner];
+    const runners = rel.startsWith("commands/") && owner === "lead" ? ["lead", "developer", "evaluator"] : [owner];
     for (const command of kitCommandsIn(rel)) {
       if (!runners.some((agent) => resolvePermission(shell(agent), command) === "allow")) {
         fail(`${rel}: orders \`${command}\`, which ${runners.join(" and ")} may not run`);

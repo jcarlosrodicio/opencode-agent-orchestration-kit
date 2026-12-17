@@ -5,7 +5,7 @@ agent: lead
 
 # /init
 
-Contract: `lead` runs lightweight repository calibration and persists context.
+Contract: `lead` runs lightweight repository calibration and delegates saving the context.
 
 ## Init/context policy
 

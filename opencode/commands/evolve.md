@@ -52,7 +52,7 @@ The primary evidence unit is an `execution tree`, not a flat standalone session:
 
 - `RAW_SESSIONS_DIR` (opt-in only)
 
-Before invoking `evaluator`, stage normalized evidence with:
+Before evaluating, `evaluator` stages normalized evidence with:
 
 - `node scripts/collect-session-evidence.mjs --iteration iteration-XXX`
 
@@ -87,8 +87,8 @@ If no external raw exports are available, `/evolve` still runs from `opencode.db
 
 ## Preflight Audit
 
-Before evaluating or proposing changes, run the preflight audit to produce an
-objective harness-state baseline:
+Before evaluating or proposing changes, `evaluator` runs the preflight audit to
+produce an objective harness-state baseline:
 
 ```bash
 node scripts/preflight-audit.mjs --iteration iteration-XXX
@@ -104,8 +104,8 @@ The preflight writes `preflight-audit.json` with:
 
 Allowed preflight branches:
 
-- `audit-only`: run only preflight and report results without invoking
-  `evaluator`, `debugger`, or `evolver`.
+- `audit-only`: `evaluator` runs only the preflight; report its results without
+  evaluating or invoking `debugger` or `evolver`.
 - `debugger-only`: run preflight + `evaluator` + `debugger` without reaching
   `evolver`.
 - `full evolve`: preflight + the complete flow.
@@ -115,8 +115,8 @@ artifact, not a parallel system.
 
 ## Flow
 
-1. Run preflight audit for the target iteration.
-2. Collect `session_sources` and stage normalized artifacts with `collect-session-evidence.mjs`.
+1. Delegate to `evaluator` the preflight audit for the target iteration.
+2. Delegate to `evaluator` collecting `session_sources` and staging normalized artifacts with `collect-session-evidence.mjs`.
 3. Invoke `evaluator` for benchmark/smoke evidence.
 4. If the user requested evaluation/audit only and did not authorize analysis,
    manifest, or implementation, stop here with results, limitations, and the

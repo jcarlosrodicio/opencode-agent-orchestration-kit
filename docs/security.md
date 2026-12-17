@@ -49,7 +49,8 @@ What they do not guarantee:
 
 - **Isolation from the code under review.** Running a project's tests runs its
   code, and that code can write files or reach the network. A list of commands
-  is not a sandbox. To review code you do not trust, run OpenCode in a
+  is not a sandbox. A test runner's own options can also write a report to a
+  path the agent chooses. To review code you do not trust, run OpenCode in a
   container or a virtual machine.
 - **Limits on the other agents.** `developer`, `designer`, `scoper`, `debugger`,
   `evaluator` and `evolver` ask for anything outside their list, so with
@@ -67,8 +68,8 @@ export OPENCODE_CONFIG_CONTENT='{
 ```
 
 `review_tests` takes the same rule. A plugin that rewrites commands, such as RTK,
-does it before the permission check: allow the rewritten form, for example
-`rtk pytest`.
+does it before the permission check. The RTK forms of the Git reads are allowed;
+allow any other you need, for example `rtk pytest` or `rtk lint`.
 
 ## `.env` files
 

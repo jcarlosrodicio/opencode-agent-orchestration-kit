@@ -53,6 +53,7 @@ function parseArgs(argv) {
     budgets: { ...DEFAULT_BUDGETS },
   };
 
+  // No option chooses where to write: agents that may not write files run this.
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--base") options.base = args[++i] ?? "";
@@ -62,8 +63,6 @@ function parseArgs(argv) {
     else if (arg === "--agents") options.agents = true;
     else if (arg === "--full-agents") options.fullAgents = true;
     else if (arg === "--retain") options.retain = true;
-    else if (arg === "--workspace") options.workspace = args[++i] ?? "";
-    else if (arg === "--cwd") options.cwd = args[++i] ?? "";
     else if (arg === "--slug") {
       const value = args[++i] ?? "";
       if (!value) throw new Error("--slug requires a value");
@@ -108,8 +107,6 @@ Options:
   --agents                             Run at most one focused AI review after preflight
   --full-agents                        Experimental: allow selected specialized reviewers
   --retain                             Accepted for compatibility: the workspace is always kept
-  --workspace <path>                   Use this new or empty directory
-  --cwd <path>                         Git repository directory
   --slug <slug>                        Verification evidence slug to report in the brief
   --max-reviewers <n>                  Maximum selected reviewers
   --max-patch-bytes-per-reviewer <n>   Maximum patch bytes per reviewer
@@ -943,8 +940,6 @@ function prepareReviewWorkspace(options) {
     : fs.mkdtempSync(path.join(workspaceRoot, "review-"));
 
   fs.mkdirSync(workspace, { recursive: true });
-  // Agents that may not write files are allowed to run this script.
-  if (fs.readdirSync(workspace).length > 0) throw new Error("--workspace must be a new or empty directory");
   fs.mkdirSync(path.join(workspace, "patches"), { recursive: true });
   fs.mkdirSync(path.join(workspace, "findings"), { recursive: true });
 

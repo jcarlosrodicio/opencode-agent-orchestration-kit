@@ -849,15 +849,8 @@ test("a preflight leaves the verification evidence valid", () => {
   }
 });
 
-test("a requested workspace never overwrites files that are already there", () => {
-  const cwd = makeRepo();
-  try {
-    writeFile(cwd, "manifest.json", "{\"name\":\"the project's own\"}\n");
-    assert.throws(() => prepareDefaultWorkspace(cwd, { workspace: cwd }), /--workspace must be a new or empty directory/);
-    assert.match(fs.readFileSync(path.join(cwd, "manifest.json"), "utf8"), /the project's own/);
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
+test("no option lets the caller choose where the workspace is written", () => {
+  for (const option of ["--workspace", "--cwd"]) assert.throws(() => parseArgs([option, "."]), /Unknown argument/);
 });
 
 test("evidence states stay apart: absent, valid and stale are different instructions", () => {

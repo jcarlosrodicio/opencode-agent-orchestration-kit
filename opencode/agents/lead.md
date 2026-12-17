@@ -33,8 +33,6 @@ permission:
     "oak state inspect *": allow
     'node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/mission-status.mjs" *': allow
     'node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/review-orchestrated-prepare.mjs" *': allow
-    "node scripts/collect-session-evidence.mjs --iteration *": allow
-    "node scripts/preflight-audit.mjs --iteration *": allow
     "*>*": deny
     "*git *--output*": deny
   webfetch: allow

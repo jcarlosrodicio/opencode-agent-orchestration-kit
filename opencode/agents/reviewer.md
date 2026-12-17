@@ -24,6 +24,7 @@ permission:
     "rtk git status *": allow
     "rtk git diff *": allow
     "rtk git log *": allow
+    "rtk git show *": allow
     "oak verify plan *": allow
     "oak verify inspect *": allow
     "node --test *": allow
