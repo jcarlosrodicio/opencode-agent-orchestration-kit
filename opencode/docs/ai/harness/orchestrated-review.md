@@ -20,7 +20,8 @@ focused review in the primary coordinator session without `task`.
 
 ## Workspace
 
-Each run creates a temporary workspace inside the reviewed repository:
+Each run creates its own workspace, `.opencode/runs/review-*`, inside the
+reviewed repository:
 
 - `manifest.json`
 - `shared-review-context.md`
@@ -41,7 +42,7 @@ Supported interface:
 - `--dry-run`: compatibility alias for preflight.
 - `--agents`: preflight plus at most one focused coordinator review.
 - `--full-agents`: explicit, experimental, costly specialist mode.
-- `--retain`: preserve workspace artifacts.
+- `--retain`: accepted for compatibility; the workspace is always kept.
 - `--reviewer-timeout-ms <n>`: per-reviewer timeout budget.
 - `--slug <slug>`: the verification evidence slug this tree reports.
 
@@ -161,8 +162,11 @@ and nothing to synchronize when collecting. What does change is the meaning of
 the budget: `reviewer_timeout_ms` stays per reviewer, but because they overlap
 the total clock tends to the slowest reviewer instead of the sum of the four.
 
-The temporary workspace is cleaned by default. `--retain` preserves it for
-debugging and records that choice in `workspace_retention`.
+The workspace is kept, because the review that follows reads it. It is runtime
+state: the verification evidence and the review attestation ignore
+`.opencode/runs/`, so a preflight does not invalidate them. It holds patches of
+the change: keep that directory ignored by Git and delete old workspaces when
+you no longer need them.
 
 ## Validation
 
@@ -174,7 +178,7 @@ node --test scripts/review-orchestrated-prepare.test.mjs
 
 Fixtures cover documentation-only skip, API focus, auth and permissions,
 dependency plus filtered lockfile, deleted regression tests, migrations,
-untracked files, budgets, cleanup, timeout, and partial failure. The brief has
+untracked files, budgets, timeout, and partial failure. The brief has
 its own fixtures: risk dimensions, the tier floor (including a runtime surface
 whose patches are filtered), the absence of command content, manual mode, an
 unreadable plan, and absent, valid, stale and partial evidence.

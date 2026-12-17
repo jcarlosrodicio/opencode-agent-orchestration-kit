@@ -15,7 +15,7 @@ The kit is organized as an OpenCode config directory:
 - `scripts/check-harness.mjs`: local harness validator.
 - `tools/`: custom TypeScript tools.
 
-The default permissions are conservative: reads are allowed, edits and bash ask by default, and external directories are denied.
+The default permissions are conservative: reads are allowed, edits and bash ask by default, and external directories are denied. Agents that coordinate, review or research refuse every shell command outside a short list; see [what the agent permissions guarantee](security.md#what-the-agent-permissions-guarantee).
 
 The default agent is `lead`, acting as a bounded router for free-form messages. For small, clear, low-risk work, lead delegates direct mode to `developer`; for technical uncertainty it delegates to `researcher`; for visual or interaction work it delegates to `designer`; and for planning gaps it delegates to `specifier`. Slash commands still route to their explicit agents, for example `/feature` and `/plan` to `lead`, `/scope` to `scoper`, and `/design` to `designer`.
 

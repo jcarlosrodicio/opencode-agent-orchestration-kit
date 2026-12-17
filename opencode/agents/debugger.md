@@ -15,9 +15,9 @@ permission:
     "docs/ai/evolution/**": allow
   bash:
     "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "git log*": allow
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
   webfetch: allow
   websearch: allow
   external_directory: deny

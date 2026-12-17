@@ -4,14 +4,6 @@ function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (!isObject(value)) return value;
-  return Object.fromEntries(
-    Object.keys(value).sort().map((key) => [key, stable(value[key])]),
-  );
-}
-
 function sessionIdFrom(event) {
   const properties = event?.properties;
   if (typeof properties?.sessionID === "string" && properties.sessionID) {
@@ -43,17 +35,9 @@ function activityFrom(event) {
   return undefined;
 }
 
-function eventKey(event, sessionId) {
-  return JSON.stringify(stable({
-    type: event?.type ?? null,
-    session_id: sessionId ?? null,
-    properties: event?.properties ?? null,
-  }));
-}
-
 export function createMissionObserver({ notify = async () => {}, log = () => {} } = {}) {
   const childSessions = new Set();
-  const seenEvents = new Set();
+  const lastActivity = new Map();
   let rootSessionId;
   let eventCount = 0;
 
@@ -78,16 +62,14 @@ export function createMissionObserver({ notify = async () => {}, log = () => {} 
       return { ignored: "child_session", session_id: sessionId };
     }
 
-    const key = eventKey(event, sessionId);
-    if (seenEvents.has(key)) {
-      return { ignored: "duplicate", session_id: sessionId };
-    }
-    seenEvents.add(key);
-
     const activity = activityFrom(event);
     if (!activity || !sessionId) {
       return { ignored: "unobservable", session_id: sessionId };
     }
+    if (lastActivity.get(sessionId) === activity) {
+      return { ignored: "duplicate", session_id: sessionId };
+    }
+    lastActivity.set(sessionId, activity);
 
     const observation = {
       activity,
@@ -115,7 +97,6 @@ export function createMissionObserver({ notify = async () => {}, log = () => {} 
         root_session_id: rootSessionId,
         child_session_ids: [...childSessions].sort(),
         event_count: eventCount,
-        unique_event_count: seenEvents.size,
       };
     },
   };

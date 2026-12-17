@@ -32,6 +32,48 @@ operational guidance.
   upload each require separate explicit authorization. See
   [the supply-chain policy](supply-chain.md).
 
+## What the agent permissions guarantee
+
+These rules hold with and without `--auto`, because they are `deny` and `--auto`
+only approves what would ask:
+
+- `lead`, `reviewer`, `review_coordinator` and the focused reviewers cannot edit
+  files with OpenCode's tools, and their shell runs only a short list: Git reads,
+  a few read-only `oak` queries, the kit's own preparation scripts, and test,
+  lint and typecheck commands for the reviewers that need them.
+- `researcher` and `specifier` run only Git reads. Their edits ask, and `--auto`
+  approves those.
+- In all of them, redirection and Git's `--output` are refused. The kit
+  commands they may run change no project file: they write the review workspace,
+  under `.opencode/runs/`, and Git objects inside `.git/`.
+
+What they do not guarantee:
+
+- **Isolation from the code under review.** Running a project's tests runs its
+  code, and that code can write files or reach the network. A list of commands
+  is not a sandbox. The options of a test or lint command, such as `--fix` or a
+  report path, can also write files. To review code you do not trust, run
+  OpenCode in a container or a virtual machine.
+- **Limits on the other agents.** `developer`, `designer`, `scoper`, `debugger`,
+  `evaluator` and `evolver` ask for anything outside their list, so with
+  `--auto` they can run any command that is not denied.
+- **Secrets.** A Git read can print a file, `.env` included.
+
+If your project uses a test command that is not in the list, `reviewer` reports
+it as a limitation. Allow the exact command, without a wildcard, so it cannot be
+combined with a redirection:
+
+```bash
+export OPENCODE_CONFIG_CONTENT='{
+  "agent": { "reviewer": { "permission": { "bash": { "just test": "allow" } } } }
+}'
+```
+
+`review_tests` takes the same rule. A plugin that rewrites commands, such as RTK,
+does it before the permission check. The agents that refuse by default already allow the
+RTK forms of their Git reads; allow any other you need, for example `rtk pytest`
+or `rtk lint`. The other agents ask for them.
+
 ## `.env` files
 
 Every agent asks before its `read` tool opens `*.env` or `*.env.*`;

@@ -13,7 +13,6 @@ export type MissionObserver = {
     root_session_id?: string;
     child_session_ids: string[];
     event_count: number;
-    unique_event_count: number;
   };
 };
 

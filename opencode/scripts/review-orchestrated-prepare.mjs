@@ -53,6 +53,7 @@ function parseArgs(argv) {
     budgets: { ...DEFAULT_BUDGETS },
   };
 
+  // No option chooses where to write: agents that may not write files run this.
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--base") options.base = args[++i] ?? "";
@@ -62,8 +63,6 @@ function parseArgs(argv) {
     else if (arg === "--agents") options.agents = true;
     else if (arg === "--full-agents") options.fullAgents = true;
     else if (arg === "--retain") options.retain = true;
-    else if (arg === "--workspace") options.workspace = args[++i] ?? "";
-    else if (arg === "--cwd") options.cwd = args[++i] ?? "";
     else if (arg === "--slug") {
       const value = args[++i] ?? "";
       if (!value) throw new Error("--slug requires a value");
@@ -85,6 +84,8 @@ function parseArgs(argv) {
   }
 
   if (!options.base) throw new Error("--base requires a value");
+  // Git would read it as an option, and `--output=<file>` overwrites the file.
+  if (options.base.startsWith("-")) throw new Error("--base must be a ref");
   // --staged keeps its meaning: what is staged against HEAD, before a commit.
   if (!args.includes("--base") && !options.staged) options.base = defaultReviewBase(options.cwd);
   for (const [key, value] of Object.entries(options.budgets)) {
@@ -97,7 +98,7 @@ function parseArgs(argv) {
 function printHelp() {
   console.log(`Usage: node scripts/review-orchestrated-prepare.mjs [options]
 
-Creates a temporary review workspace with manifest.json, shared-review-context.md,
+Creates a review workspace under .opencode/runs/ with manifest.json, shared-review-context.md,
 patches/, and findings/.
 
 Options:
@@ -107,9 +108,7 @@ Options:
   --dry-run                            Alias for preflight-only artifact preparation
   --agents                             Run at most one focused AI review after preflight
   --full-agents                        Experimental: allow selected specialized reviewers
-  --retain                             Keep workspace after command finishes
-  --workspace <path>                   Use a specific workspace path
-  --cwd <path>                         Git repository directory
+  --retain                             Accepted for compatibility: the workspace is always kept
   --slug <slug>                        Verification evidence slug to report in the brief
   --max-reviewers <n>                  Maximum selected reviewers
   --max-patch-bytes-per-reviewer <n>   Maximum patch bytes per reviewer
@@ -228,7 +227,7 @@ function isMinified(file) {
 }
 
 function isGenerated(file) {
-  return /^\.codegraph\//i.test(file) || /^\.opencode-review-\//i.test(file) || /(^|\/)(generated|__generated__|gen)\//i.test(file) || /\.(g|generated)\.(ts|tsx|js|dart|go|java)$/i.test(file);
+  return /^\.codegraph\//i.test(file) || /^\.opencode(?:-review-|\/runs)\//i.test(file) || /(^|\/)(generated|__generated__|gen)\//i.test(file) || /\.(g|generated)\.(ts|tsx|js|dart|go|java)$/i.test(file);
 }
 
 function isMigration(file) {
@@ -935,11 +934,12 @@ function prepareReviewWorkspace(options) {
   // of the change the plan and the evidence are about.
   const plan = readVerificationPlan(cwd);
   const evidence = readEvidenceState(cwd, options.slug);
-  const workspaceRoot = path.join(cwd, ".opencode-review-");
+  // Runtime state: the verification and the attestation ignore this directory.
+  const workspaceRoot = path.join(cwd, ".opencode", "runs");
   if (!options.workspace) fs.mkdirSync(workspaceRoot, { recursive: true });
   const workspace = options.workspace
     ? path.resolve(options.workspace)
-    : fs.mkdtempSync(path.join(workspaceRoot, "run-"));
+    : fs.mkdtempSync(path.join(workspaceRoot, "review-"));
 
   fs.mkdirSync(workspace, { recursive: true });
   fs.mkdirSync(path.join(workspace, "patches"), { recursive: true });
@@ -1055,7 +1055,7 @@ function prepareReviewWorkspace(options) {
       source: "docs/ai/harness/orchestrated-review.md",
       policy: "Local versionable profiles only; do not mutate opencode.json and do not use automatic provider failover.",
     },
-    workspace_retention: options.retain ? "retain" : "cleanup",
+    workspace_retention: "retain",
   };
 
   writeJson(path.join(workspace, "manifest.json"), manifest);
@@ -1116,12 +1116,6 @@ it.
 `;
 }
 
-function cleanupWorkspace(manifest) {
-  if (manifest.workspace_retention === "cleanup") {
-    fs.rmSync(manifest.workspace, { recursive: true, force: true });
-  }
-}
-
 if (isEntrypoint(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
@@ -1138,7 +1132,6 @@ export {
   assertSafeRepoPath,
   buildExecutionPlan,
   classify,
-  cleanupWorkspace,
   isOperationalMarkdown,
   parseArgs,
   prepareReviewWorkspace,

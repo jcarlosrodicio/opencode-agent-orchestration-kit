@@ -12,14 +12,29 @@ permission:
   list: allow
   edit: deny
   bash:
-    "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "rtk": allow
-    "rtk *": ask
-    "npm test*": allow
-    "pnpm test*": allow
-    "bun test*": allow
+    # `deny`, not `ask`: `--auto` approves every `ask`, and a reviewer must not
+    # change what it judges. The last two rules stop the listed commands from
+    # writing. Tests still run project code: this is not a sandbox.
+    "*": deny
+    "git status *": allow
+    "git diff *": allow
+    "rtk git status *": allow
+    "rtk git diff *": allow
+    "npm test *": allow
+    "pnpm test *": allow
+    "bun test *": allow
+    "yarn test *": allow
+    "npm run test*": allow
+    "pnpm run test*": allow
+    "pytest *": allow
+    "python -m pytest *": allow
+    "go test *": allow
+    "cargo test *": allow
+    "mvn test *": allow
+    "gradle test *": allow
+    "./gradlew test *": allow
+    "*>*": deny
+    "*git *--output*": deny
   webfetch: deny
   websearch: deny
   skill:

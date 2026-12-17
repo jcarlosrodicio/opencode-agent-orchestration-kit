@@ -433,7 +433,7 @@ After a tagged release is published, you can install the same CLI directly
 from GitHub without keeping a checkout:
 
 ```bash
-npm install --global "git+https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git#v1.5.1"
+npm install --global "git+https://github.com/jcarlosrodicio/opencode-agent-orchestration-kit.git#v1.6.0"
 oc-switch
 ```
 
@@ -909,7 +909,7 @@ Validate only the canonical identity and current release note with:
 
 ```bash
 npm run check:version
-node scripts/version.mjs --check-tag v1.5.1
+node scripts/version.mjs --check-tag v1.6.0
 ```
 
 Tag validation compares an explicitly supplied tag with the package identity.
@@ -1027,8 +1027,10 @@ The shipped OpenCode configuration contains:
 The default OpenCode permissions are conservative:
 
 - Reads are allowed, except `.env` files, which ask. See [what that covers](docs/security.md#env-files).
-- Edits ask by default.
-- Bash commands ask by default.
+- Edits ask by default. The agents that coordinate or review cannot edit.
+- Bash commands ask by default. The agents that coordinate, review or research
+  run only a short list and refuse the rest, also with `--auto`. See
+  [what that guarantees and what it does not](docs/security.md#what-the-agent-permissions-guarantee).
 - External directories are denied.
 
 Security recommendations:

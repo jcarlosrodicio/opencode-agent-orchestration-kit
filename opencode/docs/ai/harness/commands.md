@@ -165,13 +165,12 @@ Criteria:
   as the human view.
 - No state is written and `developer` is not invoked before explicit human
   approval of the contract.
-- `scripts/loop-state.mjs` performs atomic writes, requires idempotent
+- `oak state` (`scripts/loop-state.mjs`) performs atomic writes, requires idempotent
   `action_id` values, rejects a different contract, prevents simultaneous
   resumes, and serializes concurrent transitions from the same session.
-- `/loop` runs the kit's `scripts/loop-state.mjs` from the OpenCode config
-  directory (`${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}`),
-  never a project-local copy. If it is missing, `/loop` stops and reports; it
-  never improvises a state writer.
+- `/loop` writes its state only through `oak state`, with the sequence written in
+  the command, like `/autonomous`. If `oak` is missing, `/loop` stops and
+  reports; it never improvises a state writer.
 - Each iteration allows one focused `developer` change; `reviewer` has exclusive
   authority to approve or escalate.
 - `developer` commits the change and its versioned artifacts, then verifies that
@@ -326,7 +325,7 @@ Init/context policy:
 
 - Confirm harness `cwd`, `AGENTS.md`, `git state`, `validation commands`, and
   `repo docs` before proposing or applying changes.
-- Run preflight audit: `node scripts/preflight-audit.mjs --iteration iteration-XXX`.
+- `evaluator` runs the preflight audit: `node scripts/preflight-audit.mjs --iteration iteration-XXX`.
 - Consult `mechanisms.jsonl`, `rejected_mechanisms.jsonl`, and benchmarks for
   novelty/pruning before the manifest.
 - Consult `docs/ai/evolution/session-sources.md` before evaluation.
@@ -335,7 +334,7 @@ Session sources:
 
 - Primary source: `~/.local/share/opencode/opencode.db`
 - Optional raw source, opt-in only: `RAW_SESSIONS_DIR`
-- Required staging step: `node scripts/collect-session-evidence.mjs --iteration iteration-XXX`
+- Required staging step, also run by `evaluator`: `node scripts/collect-session-evidence.mjs --iteration iteration-XXX`
 - Without external raw exports, `/evolve` still runs from `opencode.db`
 - Staged output goes to the private state directory,
   `${XDG_STATE_HOME:-~/.local/state}/oak/session-evidence/<workspace-key>/iteration-XXX/`
@@ -362,7 +361,8 @@ Local validation expectations in AHE:
 Allowed no-apply branches:
 
 - `audit-only`: stops after preflight audit when the user requested only harness
-  audit/status; it does not invoke `evaluator`, `debugger`, or `evolver`.
+  audit/status; `evaluator` runs only the audit, and `debugger` and `evolver`
+  are not invoked.
 - `evaluation-only`: stops after `evaluator` when the user requested audit or
   evaluation only and did not authorize analysis, manifest, or implementation.
 - `debugger-only` / `no-apply` / `no-manifest`: stops after `debugger` with root
@@ -430,7 +430,7 @@ Criteria:
 - Returns `review_stage: preflight` and `verdict: not_run`.
 - Reports level, risk flags, considered and filtered files, recommended
   reviewers, budgets, and workspace state.
-- `--retain` preserves artifacts; otherwise the workspace is cleaned.
+- The workspace is kept under `.opencode/runs/`; `--retain` changes nothing.
 
 ## `/review-orchestrated`
 
@@ -457,7 +457,7 @@ Criteria:
 - Filters lockfiles, bundles, sourcemaps, minified assets, and generated files
   from reviewer patches while retaining them as risk signals.
 - Does not automatically exclude database migrations.
-- Cleans the workspace by default; `--retain` preserves it.
+- Keeps the workspace under `.opencode/runs/`, which Git should ignore.
 
 ## `/init`
 

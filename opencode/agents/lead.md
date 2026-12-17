@@ -13,29 +13,28 @@ permission:
   lsp: allow
   edit: deny
   bash:
-    # `deny`, not `ask`: with `--auto` every `ask` is auto-approved, so `ask`
-    # let `lead` run arbitrary commands - including writes - and it did.
-    # Only an explicit deny survives that flag. `lead` delegates; it never
-    # implements, so it needs read-only inspection and the few scripts its own
-    # commands tell it to run.
+    # `deny`, not `ask`: `--auto` approves every `ask`. `lead` delegates, so it
+    # gets inspection and the scripts its own commands name, written in full.
+    # Files are read and searched with the native tools. The last two rules
+    # stop the listed commands from writing. This is a role limit, not a sandbox.
     "*": deny
-    "git status*": allow
-    "git diff*": allow
-    "git log*": allow
-    "cd": allow
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "rtk git status *": allow
+    "rtk git diff *": allow
+    "rtk git log *": allow
     "cd *": allow
-    "ls*": allow
-    "find *": allow
-    "grep *": allow
-    "rg *": allow
-    "node scripts/collect-session-evidence.mjs --iteration *": allow
-    "node *scripts/loop-state.mjs inspect*": allow
-    "node *scripts/mission-status.mjs*": allow
-    "node scripts/preflight-audit.mjs --iteration *": allow
-    "tail *": allow
-    "which": allow
+    "ls *": allow
     "which *": allow
     "wc *": allow
+    "oak verify plan *": allow
+    "oak verify inspect *": allow
+    "oak state inspect *": allow
+    'node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/mission-status.mjs" *': allow
+    'node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/review-orchestrated-prepare.mjs" *': allow
+    "*>*": deny
+    "*git *--output*": deny
   webfetch: allow
   websearch: allow
   todowrite: allow
@@ -89,7 +88,10 @@ flow, do not think for a long time or choose silently: close with
 If `PROJECT_CONTEXT.md` exists at the repository root or under `docs/ai/`, read
 it first as a context accelerator before wider inspection.
 
-For lightweight shell inspection, respect the exact allowlist boundary:
+Locate, read and search files with the native `glob`, `read` and `grep` tools.
+The shell is only for Git state, `ls`, `wc`, `which` and the OAK commands you are
+told to run, each alone: no redirection or pipe. For that shell, respect the
+exact allowlist boundary:
 
 - if the user already named allowlisted shell primitives, reuse those exact forms before inventing nearby variants;
 - avoid adjacent substitutes such as `pwd` when the user already named an allowlisted option such as `cd .` or `which node`;
@@ -121,8 +123,7 @@ running or reasoning out the solution instead of routing it, you have left your
 role.
 
 This no longer depends on you remembering it: your `bash` allowlist denies
-everything that is not read-only inspection, so an attempt to implement is
-refused instead of slipping through.
+everything outside a short inspection list, with or without `--auto`.
 
 ### How you emit the decision
 

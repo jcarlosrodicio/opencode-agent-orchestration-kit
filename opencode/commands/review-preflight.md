@@ -12,7 +12,7 @@ $ARGUMENTS
 
 ## Contract
 
-- Do not modify files in the reviewed repository.
+- Write nothing in the reviewed repository except that workspace.
 - Run:
   `node "${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}/scripts/review-orchestrated-prepare.mjs" --dry-run $ARGUMENTS`
 - Generate the workspace, `manifest.json`, `shared-review-context.md`,
@@ -26,8 +26,9 @@ $ARGUMENTS
 - Return `review_stage: preflight` and `verdict: not_run`; never imply
   approval or final review.
 - Do not claim an AI review was performed. Do not ask follow-up questions.
-- `--retain` preserves the workspace; otherwise clean it at the end.
+- The workspace stays under `.opencode/runs/`, outside the verified tree. Do not
+  try to delete it.
 
 Return level, risk flags, considered and filtered files, minimum review tier,
 verification and evidence state, recommended reviewers clearly marked not
-executed, budgets, and workspace cleanup/retention state.
+executed, budgets, and the workspace path.

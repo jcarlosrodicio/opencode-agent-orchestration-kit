@@ -13,10 +13,9 @@ permission:
   edit: ask
   bash:
     "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "ls*": allow
-    "find *": allow
+    "git status *": allow
+    "git diff *": allow
+    "ls *": allow
   webfetch: allow
   websearch: allow
   skill:

@@ -342,8 +342,9 @@ test("check-catalog fails when OpenCode lists no models", async () => {
   }
 });
 
-function saveWithVersion(version, { restartFails = false } = {}) {
+function saveWithVersion(version, { restartFails = false, prepare = () => {} } = {}) {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "oc-switch-save-"));
+  prepare(homeDir);
   const calls = [];
   const switcher = createOcSwitcher({
     homeDir,
@@ -373,6 +374,26 @@ test("restarts the OpenCode 2 background service with the saved models", async (
     assert.equal(restart.env.PATH, "/usr/bin");
   } finally {
     fs.rmSync(homeDir, { recursive: true, force: true });
+  }
+});
+
+test("saves through a linked shell profile and keeps its mode", async () => {
+  const dotfiles = fs.mkdtempSync(path.join(os.tmpdir(), "oc-switch-dotfiles-"));
+  const target = path.join(dotfiles, "zshrc");
+  fs.writeFileSync(target, "alias ll='ls -l'\n");
+  fs.chmodSync(target, 0o644);
+  const { homeDir, saving } = saveWithVersion("1.19.6", {
+    prepare: (home) => fs.symlinkSync(target, path.join(home, ".zshrc")),
+  });
+  try {
+    await saving;
+    assert.equal(fs.readlinkSync(path.join(homeDir, ".zshrc")), target);
+    assert.match(fs.readFileSync(target, "utf8"), /^alias ll='ls -l'\n[\s\S]*OPENCODE_MODEL='opencode-go\/model-b'/);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o644);
+    assert.deepEqual(fs.readdirSync(dotfiles), ["zshrc"]);
+  } finally {
+    fs.rmSync(homeDir, { recursive: true, force: true });
+    fs.rmSync(dotfiles, { recursive: true, force: true });
   }
 });
 

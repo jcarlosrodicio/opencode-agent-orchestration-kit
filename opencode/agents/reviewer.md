@@ -13,20 +13,40 @@ permission:
   lsp: allow
   edit: deny
   bash:
-    "*": ask
-    "git status*": allow
-    "git diff*": allow
-    "git log*": allow
-    "node --test*": allow
-    "npm test*": allow
-    "pnpm test*": allow
-    "bun test*": allow
+    # `deny`, not `ask`: `--auto` approves every `ask`, and a reviewer must not
+    # change what it judges. The last two rules stop the listed commands from
+    # writing. Tests still run project code: this is not a sandbox.
+    "*": deny
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "git show *": allow
+    "rtk git status *": allow
+    "rtk git diff *": allow
+    "rtk git log *": allow
+    "rtk git show *": allow
+    "oak verify plan *": allow
+    "oak verify inspect *": allow
+    "node --test *": allow
+    "npm test *": allow
+    "pnpm test *": allow
+    "bun test *": allow
+    "yarn test *": allow
     "npm run test*": allow
     "pnpm run test*": allow
+    "pytest *": allow
+    "python -m pytest *": allow
+    "go test *": allow
+    "cargo test *": allow
+    "mvn test *": allow
+    "gradle test *": allow
+    "./gradlew test *": allow
     "npm run lint*": allow
     "pnpm run lint*": allow
     "npm run typecheck*": allow
     "pnpm run typecheck*": allow
+    "*>*": deny
+    "*git *--output*": deny
   webfetch: ask
   websearch: ask
   external_directory: deny
@@ -78,6 +98,11 @@ one. Its coverage line opens the output, its
 findings keep the canonical fields above, and its verdict maps to the canonical
 verdict as that skill defines. Do not read the developer's summary, the run
 events or an autonomy log before forming your own view; read them last.
+
+Your shell runs only Git inspection, `oak verify plan` and `inspect`, and the
+usual test, lint and typecheck commands, each alone: no redirection or pipe. A
+needed check it refuses is a stated limitation or a request to `developer`;
+never look for another way to run it.
 
 Before deciding:
 
