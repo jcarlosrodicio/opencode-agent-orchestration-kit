@@ -3,6 +3,12 @@
 ## Identity
 
 - Base: `master` at `1438db4` (OAK 1.7.0, tree `9916b33`).
+- Candidate: `20a2fa6`, tree `990f07b6465d8b9f3b44c42c7cf855b0cafa9b9b`.
+  Package `opencode-agent-orchestration-kit-2.0.0.tgz`: sha256
+  `fffd756b87d4c59366d72834d5cb59d7235b52f5660b945f7aba0efa94e27b2e`, 801,285
+  bytes, 3,155,054 unpacked, 388 entries; `npm pack` and the package smoke give
+  the same bytes. This report and the run summary are committed after it and
+  are not in the package.
 - Runner: Norma 0.30.0. `verify --changed` selects FULL because `package.json`
   and the gate config change. Review tier: deep.
 - Scope: OpenCode 2 only, no npm dependencies in the installed kit, one
@@ -23,10 +29,10 @@
 
 | Command | Result |
 |---|---|
-| `scripts/harness/verify --changed` (FULL), per commit | passed: 1,547 tests on `4be5798`, 1,568 on `b46a003`, 166-173 s |
-| `npm run check:release` on `4be5798` | passed in 247 s |
-| `npm run first-session-smoke` on 2.6.0 and 2.6.4 | passed; default and custom configuration directory, external network blocked |
-| `opencode-v2-smoke.mjs` core 2.6.0, default 2.6.4 | passed; the default one again on the packed tarball after round 1 |
+| `scripts/harness/verify --changed` (FULL), per commit | passed: 1,547 tests on `4be5798`, 1,568 on `b46a003`, 1,574 plus 36 import checks on `20a2fa6`; 164-173 s |
+| `npm run check:release` | passed: `4be5798` in 247 s, `20a2fa6` in 201 s; audit 0, 294 signatures |
+| `npm run first-session-smoke` on 2.6.0 and 2.6.4 | passed on `4be5798` and `20a2fa6` (24-26 s); default and custom configuration directory, external network blocked |
+| `opencode-v2-smoke.mjs` core 2.6.0, default 2.6.4 | passed on `4be5798` and `20a2fa6`; default packs the commit and loads the extracted payload (11 models, 4 plugins) |
 | Typecheck from `git archive` of `4be5798`, no `node_modules` | `npm --prefix typecheck/v2 ci` 7.9 s, lock unchanged, typecheck 2.2 s, audit 0, 294 signatures; a wrong prop type fails with TS2322 |
 
 The floor guard names what OpenCode 1 took with it: the token-tree tests, 34
@@ -63,7 +69,9 @@ the Open Design plugin installed.
 ## Lifecycle, on the packed tarball
 
 From the 1.7.0 package on npm (integrity checked) to the packed 2.0.0, isolated
-HOME, real OpenCode 2.6.4.
+HOME, real OpenCode 2.6.4. Run first on the `4be5798` tarball and again, all
+cases, on the candidate tarball `fffd756b`; the results below are the
+candidate's unless marked.
 
 - Plain upgrade: the dry run writes nothing; the upgrade removes the OpenCode 1
   files and the managed `package.json` and lock, keeps `node_modules` and
@@ -73,34 +81,43 @@ HOME, real OpenCode 2.6.4.
   for byte, `node_modules` (7,361 files) and an agent of the user's own; doctor
   asks for `"*": deny` in the kept agent; rollback gives the customised tree
   back; uninstall leaves the user's files.
-- A lock written after the upgrade makes rollback refuse; moving it aside lets
-  it through to the customised tree. (On `4be5798`, before the decision to keep
-  the lock with its manifest; see the final lab below.)
+- `package.json` and its lock (D8): a 1.7 user who changed only the lock is
+  refused by a plain upgrade, tree unchanged; `--keep package-lock.json` keeps
+  both byte for byte; rollback gives the customised tree back; uninstall leaves
+  both. With `--keep package.json`, a lock the user rewrites after the upgrade
+  survives rollback and the rest of the tree is the customised 1.7.0 one. (On
+  `4be5798`, before D8, the lock was removed and a new one made rollback
+  refuse.)
 - Refused before any change, target not created: OpenCode 1 in both banner
   forms, 2.5.1, 3.0.0, unreadable output, a failing binary, no binary, and
   OpenCode 1 first on `PATH` with 2.6.4 behind it (`upgrade` and
   `install --force`). Rollback and uninstall need no OpenCode.
 - Clean install and a custom `OPENCODE_CONFIG_DIR`: doctor passes.
 - The sidebar shows the token totals on 2.6.0 and 2.6.4, clean and after an
-  upgrade that left `node_modules` and the `cli.json` entry.
+  upgrade that left `node_modules` and the `cli.json` entry (on `4be5798`; no
+  plugin changed after it, and the candidate's smokes load all four plugins).
+- Worktree removal (D7), on the candidate payload with `--auto`: `developer`
+  and `designer` on 2.6.0 and 2.6.4 get `Permission denied: edit` for
+  `opencode_worktree_remove`, the worktree stays, and both still write a note
+  by relative and by absolute path.
 
 ## Measurements
 
-Lines and files from Git, `1438db4` against `b46a003`.
+Lines and files from Git, `1438db4` against `20a2fa6`.
 
 | | 1.7.0 | 2.0.0 |
 |---|---|---|
-| Production code | 78 files, 24,612 lines | 70, 23,644 |
-| Tests | 55 files, 25,962 lines | 52, 24,845 |
-| Documentation | 145 files, 21,946 lines | 146, 22,164 |
+| Production code | 78 files, 24,612 lines | 71, 23,711 |
+| Tests | 55 files, 25,962 lines | 53, 25,058 |
+| Documentation | 145 files, 21,946 lines | 146, 22,202 |
 | Lockfiles | 2 files, 6,503 lines | 1, 4,233 |
 | CI | 9 files, 339 lines | 8, 283 |
 | Packages in lockfiles: payload, types | 117, 354 | 0, 301 |
 | npm overrides: payload, types | 8, 9 | 0, 3 |
-| npm package: packed, unpacked, entries | 825,289, 3,257,809, 401 | 799,458, 3,145,638, 388 |
-| node:test tests | 1,578 | 1,568 |
+| npm package: packed, unpacked, entries | 825,289, 3,257,809, 401 | 801,285, 3,155,054, 388 |
+| node:test tests | 1,578 | 1,574, plus 36 in the typecheck |
 | Jobs per pull request | 11 | 7 |
-| Full verify on this machine | 172-202 s (1.7.0 run summary) | 166-173 s |
+| Full verify on this machine | 172-202 s (1.7.0 run summary) | 164-173 s |
 
 ## Independent review
 
@@ -163,6 +180,10 @@ Fresh sessions on a different model, read-only, on the commit.
   `@jsx`. The other three fixes were confirmed, with no false positive on the
   15 agents (LF and CRLF) or the 71 payload sources.
 
+Round 6 appears twice in the run events: once with a verdict word the
+review skill does not define, and again after the fix with `unresolved=0` and
+`safe_to_commit`, as the skill asks.
+
 ## Decisions
 
 - OpenCode 1 session tables are still read, so evidence from sessions that
@@ -199,6 +220,24 @@ Fresh sessions on a different model, read-only, on the commit.
   process, with no child process. To check when OpenCode moves to 1.5: plugins
   loaded from disk by a compiled binary, `solid-js` and OpenTUI resolved for
   them, and the Solid JSX of `plugins/oak-tui/`.
+
+## Residual limits
+
+- The import check reads source: a module name built at run time (a computed
+  property, `eval`) is outside it, as documented; the code is reviewed.
+- The agent reader accepts the kit's frontmatter form only; `oak doctor` does
+  not read `opencode.json` agent entries or `OPENCODE_CONFIG_CONTENT`, so a
+  rule given there is the user's.
+- `git worktree remove` in the shell asks in `developer` and `designer`, and
+  `--auto` approves it; deny by default does not cover a tool OpenCode files
+  under a permission the role already has.
+- A tool the user allows by name or by a prefix of three characters or more
+  reaches a deny-by-default role.
+- `oak rollback` says "action required" without naming the file when a file
+  written after the upgrade blocks it.
+- RTK saves nothing on OpenCode 2: its OpenCode plugin does not run there.
+- The first-session smoke runs `lead` and `developer`; the other roles are
+  checked by their rules and by the tool lists.
 
 ## Not covered
 
