@@ -1836,11 +1836,12 @@ test("install names no dependency step", async (t) => {
 
 // An installation of 1.0.27 whose source has moved on to 1.0.28, driven through
 // the CLI. `lead.md` and `designer.md` change in the kit; `stable.md` does not.
-async function customisedFixture(t) {
+async function customisedFixture(t, files = {}) {
   const fixture = makeFixture(t);
   const { sourceRoot, targetRoot } = fixture;
   let version = "1.0.27";
   for (const name of ["designer", "lead", "stable"]) put(sourceRoot, `agents/${name}.md`, `${name} v1\n`);
+  for (const [relative, content] of Object.entries(files)) put(sourceRoot, relative, content);
   const run = async (...args) => {
     const stdout = capture();
     const stderr = capture();
@@ -1946,6 +1947,122 @@ test("upgrade --keep covers a file the kit drops and a file of the user it would
   assert.match(kept.stdout, /the kit no longer has agents\/stable\.md/);
   assert.deepEqual([kit.text("stable"), kit.text("new")], ["mine\n", "my own agent\n"]);
   assert.deepEqual(kit.manifest().preserved_files.map((entry) => entry.path), ["agents/new.md"]);
+});
+
+// OAK 1.7 shipped package.json and package-lock.json; OAK 2 ships neither.
+async function npmFixture(t, { lock = true } = {}) {
+  const kit = await customisedFixture(t, {
+    "package.json": '{"dependencies":{"solid-js":"1.9.12"}}\n',
+    ...(lock ? { "package-lock.json": '{"lockfileVersion":3}\n' } : {}),
+  });
+  const read = (relative) => (fs.existsSync(path.join(kit.targetRoot, relative)) ? fs.readFileSync(path.join(kit.targetRoot, relative), "utf8") : null);
+  const drop = () => {
+    for (const relative of ["package.json", "package-lock.json"]) fs.rmSync(path.join(kit.sourceRoot, relative), { force: true });
+    kit.release("1.0.28", ["lead"]);
+  };
+  return { ...kit, read, drop };
+}
+
+test("upgrade removes the kit's npm manifest and lock when neither changed", async (t) => {
+  const kit = await npmFixture(t);
+  kit.drop();
+  assert.equal((await kit.run("upgrade")).code, 0);
+  assert.deepEqual([kit.read("package.json"), kit.read("package-lock.json")], [null, null]);
+});
+
+test("upgrade --keep package.json keeps its lock too, and rollback and uninstall respect both", async (t) => {
+  const kit = await npmFixture(t);
+  put(kit.targetRoot, "package.json", '{"dependencies":{"solid-js":"1.9.12","left-pad":"1.3.0"}}\n');
+  kit.drop();
+  const before = snapshotTree(kit.targetRoot);
+  const refused = await kit.run("upgrade");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /^Conflict: package\.json \(obsolete-modified\)$/m);
+  assert.deepEqual(snapshotTree(kit.targetRoot), before, "a refused upgrade removed the lock");
+
+  const kept = await kit.run("upgrade", "--keep", "package.json");
+  assert.equal(kept.code, 0);
+  assert.match(kit.read("package.json"), /left-pad/);
+  assert.equal(kit.read("package-lock.json"), '{"lockfileVersion":3}\n', "the lock goes with its manifest");
+  const tracked = [...kit.manifest().owned_files, ...kit.manifest().preserved_files].map((entry) => entry.path);
+  assert.ok(!tracked.includes("package.json") && !tracked.includes("package-lock.json"), "both are the user's now");
+
+  // Rollback has nothing to restore at a kept path, so a lock rewritten after
+  // the upgrade stays as the user left it.
+  put(kit.targetRoot, "package-lock.json", '{"lockfileVersion":3,"packages":{}}\n');
+  assert.equal((await kit.run("rollback")).code, 0);
+  assert.equal(kit.read("package-lock.json"), '{"lockfileVersion":3,"packages":{}}\n');
+  put(kit.targetRoot, "package-lock.json", '{"lockfileVersion":3}\n');
+  const files = (tree) => tree.filter((entry) => !entry.relative.startsWith(".oak/"));
+  assert.deepEqual(files(snapshotTree(kit.targetRoot)), files(before));
+  assert.deepEqual(kit.manifest().owned_files.map((entry) => entry.path).filter((name) => name.startsWith("package")), ["package-lock.json", "package.json"]);
+  assert.equal((await kit.run("upgrade", "--keep", "package.json")).code, 0);
+  assert.equal((await kit.run("uninstall", "--yes")).code, 0);
+  assert.match(kit.read("package.json"), /left-pad/);
+  assert.equal(kit.read("package-lock.json"), '{"lockfileVersion":3}\n');
+});
+
+test("a lock the user changed stops the upgrade, and keeping it keeps its manifest", async (t) => {
+  const kit = await npmFixture(t);
+  put(kit.targetRoot, "package-lock.json", '{"lockfileVersion":3,"packages":{"":{}}}\n');
+  kit.drop();
+  const refused = await kit.run("upgrade");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /^Conflict: package-lock\.json \(obsolete-modified\)$/m);
+  assert.equal((await kit.run("upgrade", "--keep", "package-lock.json")).code, 0);
+  assert.equal(kit.read("package.json"), '{"dependencies":{"solid-js":"1.9.12"}}\n');
+  assert.match(kit.read("package-lock.json"), /packages/);
+});
+
+test("keeping package.json does not create a lock the user removed", async (t) => {
+  const kit = await npmFixture(t);
+  put(kit.targetRoot, "package.json", '{"dependencies":{"left-pad":"1.3.0"}}\n');
+  fs.rmSync(path.join(kit.targetRoot, "package-lock.json"));
+  kit.drop();
+  assert.equal((await kit.run("upgrade", "--keep", "package.json")).code, 0);
+  assert.equal(kit.read("package-lock.json"), null);
+  assert.match(kit.read("package.json"), /left-pad/);
+});
+
+test("a change to the lock alone lets either name keep the pair", async (t) => {
+  for (const name of ["package.json", "package-lock.json"]) {
+    const kit = await npmFixture(t);
+    put(kit.targetRoot, "package-lock.json", '{"lockfileVersion":3,"packages":{"":{}}}\n');
+    kit.drop();
+    const result = await kit.run("upgrade", "--keep", name);
+    assert.equal(result.code, 0, `${name}: ${result.stderr}`);
+    assert.equal(kit.read("package.json"), '{"dependencies":{"solid-js":"1.9.12"}}\n');
+    assert.match(kit.read("package-lock.json"), /packages/);
+  }
+});
+
+test("a lock the user deleted lets either name keep the manifest, and stops a plain upgrade", async (t) => {
+  for (const name of ["package.json", "package-lock.json"]) {
+    const kit = await npmFixture(t);
+    fs.rmSync(path.join(kit.targetRoot, "package-lock.json"));
+    kit.drop();
+    const refused = await kit.run("upgrade");
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /^Conflict: package-lock\.json \(owned-missing\)$/m);
+    const result = await kit.run("upgrade", "--keep", name);
+    assert.equal(result.code, 0, `${name}: ${result.stderr}`);
+    assert.equal(kit.read("package.json"), '{"dependencies":{"solid-js":"1.9.12"}}\n');
+    assert.equal(kit.read("package-lock.json"), null);
+  }
+});
+
+test("a manifest kept on an earlier upgrade keeps the kit's unchanged lock when the kit retires both", async (t) => {
+  const kit = await npmFixture(t);
+  put(kit.targetRoot, "package.json", '{"dependencies":{"left-pad":"1.3.0"}}\n');
+  kit.release("1.0.28", ["lead"]);
+  assert.equal((await kit.run("upgrade", "--keep", "package.json")).code, 0);
+  assert.deepEqual(kit.manifest().preserved_files.map((entry) => entry.path), ["package.json"]);
+  assert.ok(kit.manifest().owned_files.some((entry) => entry.path === "package-lock.json"));
+  for (const relative of ["package.json", "package-lock.json"]) fs.rmSync(path.join(kit.sourceRoot, relative));
+  kit.release("1.0.29", ["lead"]);
+  assert.equal((await kit.run("upgrade")).code, 0);
+  assert.match(kit.read("package.json"), /left-pad/);
+  assert.equal(kit.read("package-lock.json"), '{"lockfileVersion":3}\n');
 });
 
 test("upgrade --keep refuses a path it cannot keep and writes nothing", async (t) => {

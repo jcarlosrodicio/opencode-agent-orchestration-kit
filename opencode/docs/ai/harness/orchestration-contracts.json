@@ -21,7 +21,7 @@
       "id": "designer",
       "mode": "subagent",
       "permission_invariants": {
-        "repository_write": "ask",
+        "repository_write": "unspecified",
         "task_default": "deny"
       },
       "delegates_to": []
@@ -30,7 +30,7 @@
       "id": "developer",
       "mode": "all",
       "permission_invariants": {
-        "repository_write": "allow",
+        "repository_write": "unspecified",
         "task_default": "deny"
       },
       "delegates_to": []

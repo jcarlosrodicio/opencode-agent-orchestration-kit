@@ -23,8 +23,14 @@ the immutable identifier consumed by the repository.
 
 OAK installs no npm dependencies. OpenCode 2 provides `solid-js` and OpenTUI to
 the plugins it loads, and the plugins import `@opencode/plugin` for types only.
-`check:supply-chain` fails if `opencode/package.json` or a lockfile appears in
-the payload, or if a payload source imports any other package.
+`check:supply-chain`, which needs no dependency, fails if `opencode/package.json`
+or a lockfile appears in the payload. `npm run typecheck` reads every payload
+source with the pinned TypeScript parser (`typecheck/v2/payload-imports.mjs`)
+and fails if it imports any other package, uses `require` or `node:module`,
+calls `import()` with a name that is not a string literal, or uses JSX without
+`/** @jsxImportSource @opentui/solid */` as its first line and only `@jsx`
+pragma. It reads the source:
+it catches a dependency nobody noticed, it does not sandbox reviewed code.
 
 The only npm dependencies left are the development packages in
 `typecheck/v2/`, which CI installs to type-check the plugins. Their committed

@@ -722,47 +722,13 @@ for (const relative of ["opencode/package.json", "opencode/package-lock.json"]) 
   });
 }
 
-for (const [label, source, name] of [
-  ["a value import of the plugin SDK", 'import { tool } from "@opencode/plugin"\n', "@opencode/plugin"],
-  ["a type import of another package", 'import type { Client } from "@opencode/sdk"\n', "@opencode/sdk"],
-  ["a value import of an npm package", 'import lodash from "lodash"\n', "lodash"],
-  ["a re-export of an npm package", 'export { z } from "zod"\n', "zod"],
-  ["a side-effect import", 'import "left-pad"\n', "left-pad"],
-  ["a dynamic import", 'const pad = await import("left-pad")\n', "left-pad"],
-  ["a multiline import", 'import {\n  a,\n  b,\n} from "lodash"\n', "lodash"],
-  ["an import without spaces", 'import{foo}from "some-package"\n', "some-package"],
-  ["a require", 'const dep = require("unapproved")\n', "unapproved"],
-  ["a dynamic import of a template literal", "await import(`left-pad`)\n", "left-pad"],
-  ["a second import on the same line", 'import {} from "solid-js"; import "unapproved";\n', "unapproved"],
-]) {
-  test(`payload validation rejects ${label}`, () => {
+for (const field of ["bundleDependencies", "bundledDependencies"]) {
+  test(`surface validation rejects ${field}: true`, () => {
     withSurfaceFixture((root) => {
-      fs.writeFileSync(path.join(root, "opencode/plugins/extra.ts"), source);
-      assert.throws(
-        () => checkSupplyChain(root),
-        (error) => error.code === "INVALID_SUPPLY_CHAIN"
-          && error.message === `opencode/plugins/extra.ts imports ${name}, which OpenCode does not provide to OAK`,
-      );
-    });
-  });
-}
-
-test("payload validation reads .jsx files", () => {
-  withSurfaceFixture((root) => {
-    fs.writeFileSync(path.join(root, "opencode/plugins/extra.jsx"), 'import pad from "left-pad"\n');
-    assert.throws(() => checkSupplyChain(root), /opencode\/plugins\/extra\.jsx imports left-pad/);
-  });
-});
-
-for (const [label, source] of [
-  ["a dynamic import of a variable", "const name = 'x'\nawait import(name)\n"],
-  ["a require of an expression", 'require("left" + "-pad")\n'],
-  ["a template with a substitution", "await import(`${base}/x`)\n"],
-]) {
-  test(`payload validation rejects ${label}`, () => {
-    withSurfaceFixture((root) => {
-      fs.writeFileSync(path.join(root, "opencode/plugins/extra.ts"), source);
-      assert.throws(() => checkSupplyChain(root), /opencode\/plugins\/extra\.ts loads a module whose name is not a string literal/);
+      const packageData = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+      packageData[field] = true;
+      fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify(packageData)}\n`);
+      assert.throws(() => checkSupplyChain(root), new RegExp(`remove ${field}`));
     });
   });
 }

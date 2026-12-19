@@ -25,8 +25,6 @@ const EXACT_KEYS = {
   overrides: ["glob", "minimatch", "tar"],
 };
 // The kit ships no npm dependencies: OpenCode 2 provides what its plugins import.
-const PAYLOAD_VALUE_IMPORTS = new Set(["solid-js"]);
-const PAYLOAD_TYPE_IMPORTS = new Set(["@opencode/plugin", "@opencode/plugin/tui"]);
 const TYPE_WORKSPACE = "typecheck/v2";
 
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -221,7 +219,9 @@ function validatePackages(root, data, fsOps) {
 
   // npm installs every one of these with the package, or asks its user to.
   const installed = ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"];
-  const declared = (manifest) => installed.find((field) => manifest[field] && Object.keys(manifest[field]).length > 0);
+  // `bundleDependencies: true` bundles every dependency.
+  const declared = (manifest) => installed.find((field) => manifest[field] === true
+    || (manifest[field] && typeof manifest[field] === "object" && Object.keys(manifest[field]).length > 0));
   if (declared(rootPackage)) {
     throw invalid(`package.json must not declare runtime dependencies: remove ${declared(rootPackage)}`);
   }
@@ -266,19 +266,6 @@ function validatePackages(root, data, fsOps) {
   }
 }
 
-function payloadSourceFiles(root, fsOps, relative = "opencode") {
-  const files = [];
-  for (const entry of fsOps.readdirSync(path.join(root, relative), { withFileTypes: true })) {
-    const child = `${relative}/${entry.name}`;
-    if (entry.isDirectory()) {
-      if (entry.name !== "node_modules") files.push(...payloadSourceFiles(root, fsOps, child));
-    } else if (/\.(?:[cm]?[jt]sx?)$/.test(entry.name)) {
-      files.push(child);
-    }
-  }
-  return files;
-}
-
 function validateRuntimePayload(root, fsOps) {
   for (const relative of ["opencode/package.json", "opencode/package-lock.json"]) {
     let present = true;
@@ -289,28 +276,6 @@ function validateRuntimePayload(root, fsOps) {
       present = false;
     }
     if (present) throw invalid(`${relative} must not exist: OAK installs no npm dependencies`);
-  }
-  // `import x from "m"`, `import{x}from"m"`, `import "m"`, `export * from "m"`.
-  const statement = /(?:^|[\n;])[^\S\n]*(?:import|export)\s*(type\s+)?(?:[\w$*{},\s]*?\bfrom\s*)?(["'`])([^"'`]+)\2/g;
-  // `import("m")` and `require("m")`, with any quote.
-  const call = /\b(?:import|require)\s*\(\s*(["'`])([^"'`$]+)\1\s*\)/g;
-  // Any other loading form names a module that cannot be checked.
-  const unchecked = /\b(?:import|require)\s*\((?!\s*(["'`])[^"'`$]+\1\s*\))/;
-  for (const relative of payloadSourceFiles(root, fsOps)) {
-    const contents = readText(root, relative, fsOps);
-    if (unchecked.test(contents)) {
-      throw invalid(`${relative} loads a module whose name is not a string literal, so the check cannot read it`);
-    }
-    const specifiers = [
-      ...[...contents.matchAll(statement)].map((match) => ({ name: match[3], typeOnly: Boolean(match[1]) })),
-      ...[...contents.matchAll(call)].map((match) => ({ name: match[2], typeOnly: false })),
-    ];
-    for (const { name, typeOnly } of specifiers) {
-      if (name.startsWith(".") || name.startsWith("node:")) continue;
-      if (PAYLOAD_VALUE_IMPORTS.has(name)) continue;
-      if (typeOnly && PAYLOAD_TYPE_IMPORTS.has(name)) continue;
-      throw invalid(`${relative} imports ${name}, which OpenCode does not provide to OAK`);
-    }
   }
 }
 

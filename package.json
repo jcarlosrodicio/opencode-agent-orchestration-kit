@@ -64,7 +64,7 @@
     "check:supply-chain": "node scripts/check-supply-chain.mjs",
     "contract-check": "bash scripts/check.sh",
     "unit-and-script-tests": "node --test scripts/*.test.mjs opencode/scripts/*.test.mjs opencode/plugins/mission-runtime.test.mjs opencode/runtime/v2/*.test.mjs",
-    "typecheck": "npm --prefix typecheck/v2 exec -- tsc -p typecheck/v2/tsconfig.json",
+    "typecheck": "npm --prefix typecheck/v2 exec -- tsc -p typecheck/v2/tsconfig.json && node --test typecheck/v2/payload-imports.test.mjs",
     "dependency-audit": "npm --prefix typecheck/v2 audit --audit-level=low",
     "dependency-signature-audit": "npm --prefix typecheck/v2 audit signatures",
     "installation-smoke": "bash scripts/install-smoke.sh",

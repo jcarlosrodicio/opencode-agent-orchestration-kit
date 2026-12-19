@@ -55,9 +55,17 @@ only approves what would ask:
   `opencode_worktree_remove` against `edit` on the worktree's absolute path,
   and their `edit` refuses absolute paths (`"/*": deny`). Files of the project
   are checked on their relative path, so writing them still asks.
-- In all of them, redirection and Git's `--output` are refused. The kit
-  commands they may run change no project file: they write the review workspace,
-  under `.opencode/runs/`, and Git objects inside `.git/`.
+- No agent of the kit can remove an OpenCode worktree with OpenCode's tool for
+  it, `opencode_worktree_remove`: `developer` and `designer` also refuse
+  absolute paths under `edit`, and edit the project as before. That tool
+  removes any worktree OpenCode manages for the project, whoever created it,
+  uncommitted changes included, and none of another project. It does not cover
+  the shell: `git worktree remove` asks in `developer` and `designer`, and
+  `--auto` approves it.
+- In `lead`, the reviewers, `researcher` and `specifier`, redirection and
+  Git's `--output` are refused. The kit commands they may run change no project
+  file: they write the review workspace, under `.opencode/runs/`, and Git
+  objects inside `.git/`.
 - Only `lead`, `scoper` and `review_coordinator` start other agents, and only the
   ones their role names: a subagent works with its own permissions, not with
   those of its caller. OpenCode 2 also has tools that open a session of any
@@ -98,9 +106,9 @@ What they do not guarantee:
   OpenCode in a container or a virtual machine.
 - **Limits on the other agents.** `developer`, `designer`, `debugger`,
   `evaluator` and `evolver` ask for anything outside their list, so with
-  `--auto` they can run any command that is not denied. They do not start from
-  deny, so they receive the tools of your MCP servers and plugins, and those
-  with `edit` can remove an OpenCode worktree.
+  `--auto` they can run any command that is not denied, `git worktree remove`
+  included. They do not start from
+  deny, so they receive the tools of your MCP servers and plugins.
 - **Secrets.** A Git read can print a file, `.env` included.
 - **Your own configuration.** A rule in `opencode.json` or
   `OPENCODE_CONFIG_CONTENT` applies after the agent's file. `oak check` and

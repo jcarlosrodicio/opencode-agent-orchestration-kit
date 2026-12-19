@@ -34,14 +34,17 @@ What `oak doctor` may ask for afterwards:
 - **`node_modules` is left over.** OAK 2 installs no npm dependencies and does
   not delete `node_modules`, in case you added your own. Remove it if you did
   not.
-- **A `package.json` you kept** becomes your own file. The kit's
-  `package-lock.json` is removed when you had not changed it. Run
-  `npm install` there only once you keep OAK 2: `oak rollback` refuses while a
-  `package-lock.json` it did not write is in place, so move yours aside before
-  you roll back.
+- **A `package.json` you kept** becomes your own file, and so does its
+  `package-lock.json`: `--keep` on either keeps both as they are, when either
+  changed or the lock is gone, and a `package.json` kept on an earlier upgrade
+  keeps its lock too. OAK does not create a lock you removed and does not run
+  npm. When neither changed, the
+  upgrade removes both; if you create them again, `oak rollback` refuses until
+  you move yours aside.
 - **An agent you kept** (`--keep agents/....md`) lacks the OAK 2 permission
   rules: `"*": deny` at the top of every role that judges, researches or
-  coordinates, and `"/*": deny` under `edit` for `researcher` and `specifier`.
+  coordinates, and no rule under `edit` that allows an absolute path, which the
+  kit's agents get with a final `"/*": deny`.
   `oak doctor` and `oak check` name the rule; copy the kit's `permission` block
   into your file and add your own rules to it.
 
@@ -89,8 +92,9 @@ publication of OAK 2.0.0, and nothing else.
   servers. [Security](security.md#what-the-agent-permissions-guarantee) says
   what this covers and what it does not, and how to give one MCP tool to one
   agent.
-- Removing a worktree (`opencode_worktree_remove`) follows the `edit`
-  permission, checked on the worktree's absolute path.
+- Removing a worktree with `opencode_worktree_remove` follows the `edit`
+  permission, checked on the worktree's absolute path. A shell command such as
+  `git worktree remove` follows the shell rules instead.
 - The `instructions` array is accepted but not applied.
 - Commands with `subtask: true` run as background child sessions.
 - The shell export guard checks calls to the `shell` tool. It does not hook the
@@ -154,10 +158,13 @@ Rules:
 - The kit ships no npm dependencies. The core adapters import
   `@opencode/plugin` for types only. The CLI plugin `oak-tui/tui.tsx` imports
   `solid-js` and uses the `@opentui/solid` JSX runtime, which OpenCode provides
-  to the plugins it loads. `check:supply-chain` fails on any other import from
-  the payload.
+  to the plugins it loads.
 - Types are checked in `typecheck/v2/` with `npm run typecheck`, against the
-  versions pinned there.
+  versions pinned there. The same command reads every payload source with the
+  TypeScript parser and fails on a load of anything else, on `require`, on
+  `node:module`, on an `import()` whose name is not a string literal, and on
+  JSX in a file that does not open with
+  `/** @jsxImportSource @opentui/solid */` as its only `@jsx` pragma.
 
 ## Evidence
 
@@ -171,7 +178,7 @@ binaries installed from npm, a scripted provider on loopback, an isolated
 | A mission toast appears when the session goes `idle` | pass | pass |
 | The same after an upgrade from OAK 1.7.0 that left its `node_modules` and a `cli.json` naming the removed plugin | pass | pass |
 | `scripts/first-session-smoke.mjs` (default and custom config directory) | pass | pass |
-| `researcher` and `specifier` cannot remove an OpenCode worktree under `--auto`, and still write files | pass | pass |
+| `researcher`, `specifier`, `developer` and `designer` cannot remove an OpenCode worktree under `--auto`, and still write files | pass | pass |
 
 The tools each agent receives were also listed on 2.6.1; they were identical
 on the three versions.

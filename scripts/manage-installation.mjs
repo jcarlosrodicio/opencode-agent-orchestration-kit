@@ -11,6 +11,7 @@ import { isEntrypoint } from "../opencode/scripts/entrypoint.mjs";
 import { roleViolations } from "../opencode/scripts/runtime-permission-policy.mjs";
 
 export const SCHEMA_VERSION = 1;
+const NPM_UNIT = { "package.json": "package-lock.json", "package-lock.json": "package.json" };
 export const PROTECTED_ROOT_FILES = [
   "AGENTS.md",
   "opencode.json",
@@ -928,12 +929,15 @@ export function buildPlan({ command, inspection, options = {} }) {
   const nextPreserved = [];
   const allPaths = new Set([...sourceByPath.keys(), ...ownedByPath.keys(), ...preservedByPath.keys()]);
   const keep = new Set((options.keep ?? []).map(normalizeManagedPath));
+  // A manifest and its lock are one unit: keeping one, now or on an earlier
+  // upgrade, keeps the other as it is, and a change to either lets either be kept.
+  const unit = (managedPath) => [managedPath, NPM_UNIT[managedPath]].filter((member) => allPaths.has(member));
+  const kept = (managedPath) => unit(managedPath).some((member) => keep.has(member) || preservedByPath.has(member));
   for (const managedPath of keep) {
     if (!allPaths.has(managedPath)) throw invalid(`--keep ${managedPath}: OAK does not manage this file`);
-    const target = inspection.target[managedPath];
-    if (target?.kind !== "file") throw invalid(`--keep ${managedPath}: there is no file to keep`);
-    const unchanged = ownedByPath.has(managedPath) ? manifestEntryState(ownedByPath.get(managedPath)) : null;
-    if (unchanged && sameState(target, unchanged)) throw invalid(`--keep ${managedPath}: the file has no local changes`);
+    if (!unit(managedPath).some((member) => inspection.target[member]?.kind === "file")) throw invalid(`--keep ${managedPath}: there is no file to keep`);
+    const unchanged = (member) => ownedByPath.has(member) && sameState(inspection.target[member], manifestEntryState(ownedByPath.get(member)));
+    if (unit(managedPath).every(unchanged)) throw invalid(`--keep ${managedPath}: the file has no local changes`);
   }
   const versionState = command === "upgrade"
     ? classifyVersionState(options.kitVersion, inspection.manifest, inspection.source.payloadSha256)
@@ -991,11 +995,13 @@ export function buildPlan({ command, inspection, options = {} }) {
     if (owned) {
       const installed = manifestEntryState(owned);
       if (!source) {
-        if (sameState(target, installed)) {
-          entries.push({ kind: "remove", path: managedPath, before: target, after: null, reason: "obsolete-unchanged" });
-        } else if (keep.has(managedPath)) {
+        if (kept(managedPath) && target.kind === "absent") {
+          warnings.push({ path: managedPath, classification: "obsolete-preserved-missing" });
+        } else if (kept(managedPath) && target.kind === "file") {
           entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "source-removed" });
           warnings.push({ path: managedPath, classification: "obsolete-preserved-present" });
+        } else if (sameState(target, installed)) {
+          entries.push({ kind: "remove", path: managedPath, before: target, after: null, reason: "obsolete-unchanged" });
         } else {
           blockers.push({ path: managedPath, classification: target.kind === "absent" ? "owned-missing" : "obsolete-modified" });
           nextOwned.push(owned);

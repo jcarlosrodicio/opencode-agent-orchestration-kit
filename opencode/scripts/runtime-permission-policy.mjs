@@ -19,10 +19,23 @@ const KEY = `(?:"([^"]+)"|'([^']+)'|([^"'\\s:]+))`;
 
 /** `{ name: "deny" }` or `{ name: { pattern: "allow" } }`. Throws on a form it cannot read. */
 export function agentPermissions(text) {
-  const lines = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "").split(/\r?\n/);
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  const lines = frontmatter.split(/\r?\n/);
   const unreadable = (line) => {
     throw new Error(`cannot check its permissions: write one rule per line, as the kit's agents do (found ${line.trim()})`);
   };
+  // YAML also ends a line at a lone CR; this reader does not.
+  const loneReturn = lines.find((line) => line.includes("\r"));
+  if (loneReturn) unreadable(loneReturn.replaceAll("\r", "\\r"));
+  // Every top-level field is a plain key, once: YAML can spell a key other ways
+  // (escapes, `? key`, tags, anchors), and this reader does not follow them.
+  const fields = new Set();
+  for (const line of lines.filter((line) => /^[^\s#]/.test(line))) {
+    const key = /^(?:"([^"\\]*)"|'([^']*)'|([A-Za-z_][\w.-]*))[ \t]*:(?:\s|$)/.exec(line);
+    const name = key?.[1] ?? key?.[2] ?? key?.[3];
+    if (name === undefined || fields.has(name)) unreadable(line);
+    fields.add(name);
+  }
   const tools = lines.find((line) => /^["']?tools["']?\s*:/.test(line));
   if (tools) unreadable(tools);
   const native = lines.map((line) => /^["']?(permissions|request|system|disabled)["']?\s*:/.exec(line)?.[1]).find(Boolean);
@@ -38,6 +51,8 @@ export function agentPermissions(text) {
     const entry = line.match(new RegExp(`^(  |    )${KEY}:\\s*(.*)$`));
     if (!entry) unreadable(line);
     const key = entry[2] ?? entry[3] ?? entry[4];
+    // YAML decodes escapes in a double-quoted key; this reader does not.
+    if (entry[2]?.includes("\\")) unreadable(line);
     const decision = DECISION.exec(entry[5])?.[2];
     const owner = entry[1].length === 2 ? permissions : rules;
     if (!owner || Object.hasOwn(owner, key)) unreadable(line);
@@ -133,11 +148,16 @@ export function roleViolations(agent, text) {
   const violations = [];
   const decide = (name, value) => resolvePermission(toolRules(permissions, name), value);
   // The first rule must be the default: one placed later overrides the rules
-  // before it. A tool the user allows by name or prefix is theirs to allow.
-  const [first] = Object.entries(permissions);
-  const unnamed = ["oak_unlisted_tool", "unlisted"].some((tool) => decide(tool, "*") !== "deny");
-  if (DEFAULT_DENY.includes(agent) && (first?.[0] !== "*" || first[1] !== "deny" || unnamed)) {
-    violations.push('allows a tool it does not name: start its permission block with "*": deny');
+  // before it. A tool the user allows by name, or by a prefix such as
+  // `github_*`, is theirs to allow; a wildcard without one reopens the rest.
+  if (DEFAULT_DENY.includes(agent)) {
+    const [first, ...rest] = Object.entries(permissions);
+    const reopens = rest.find(([name, own]) => /^[^*?]{0,2}[*?]/.test(name) && patterns(own).some(([, decision]) => decision !== "deny"));
+    if (first?.[0] !== "*" || first[1] !== "deny") {
+      violations.push('allows a tool it does not name: start its permission block with "*": deny');
+    } else if (reopens) {
+      violations.push(`allows a tool it does not name: \`${reopens[0]}\` needs a tool name or a prefix of three characters or more`);
+    }
   }
   for (const file of ENVIRONMENT_FILES) {
     if (resolvePermission(toolRules(permissions, "read"), file, "ask") === "allow") violations.push(`reads ${file} without asking`);
@@ -166,8 +186,9 @@ export function roleViolations(agent, text) {
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
   // `opencode_worktree_remove` follows `edit` on the worktree's absolute path,
   // and `--auto` approves an ask. No rule that can match an absolute path may
-  // follow the last deny of every path.
-  if (DEFAULT_DENY.includes(agent)) {
+  // follow the last deny of every path, in any role: the project's files are
+  // checked on their relative path, and the rest is external_directory's.
+  {
     const own = Object.entries(toolRules(permissions, "edit"));
     // Without a rule for every path, OpenCode allows the rest.
     const rules = own[0]?.[0] === "*" ? own : [["*", "allow"], ...own];

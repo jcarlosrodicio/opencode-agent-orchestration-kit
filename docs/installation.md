@@ -160,6 +160,10 @@ oak upgrade --keep agents/designer.md --keep agents/reviewer.md
   [acknowledge it](#doctor-and-preserved-merge-acknowledgement). OAK does not
   merge for you.
 - To go back to the kit's file, copy it over yours and run `oak upgrade`.
+- `package.json` and `package-lock.json` go together: keeping one keeps the
+  other as it is, if it exists, and either can be kept when either changed or
+  the lock is gone. A `package.json` kept on an earlier upgrade keeps its lock
+  when the kit stops shipping both.
 
 A kept agent does not receive the kit's fixes. If it allows something this
 version refuses to its role, `oak doctor` reports `agent-permissions` with the
