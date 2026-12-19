@@ -23,6 +23,18 @@ export function agentPermissions(text) {
   const unreadable = (line) => {
     throw new Error(`cannot check its permissions: write one rule per line, as the kit's agents do (found ${line.trim()})`);
   };
+  // YAML also ends a line at a lone CR; this reader does not.
+  const loneReturn = lines.find((line) => line.includes("\r"));
+  if (loneReturn) unreadable(loneReturn.replaceAll("\r", "\\r"));
+  // Every top-level field is a plain key, once: YAML can spell a key other ways
+  // (escapes, `? key`, tags, anchors), and this reader does not follow them.
+  const fields = new Set();
+  for (const line of lines.filter((line) => /^[^\s#]/.test(line))) {
+    const key = /^(?:"([^"\\]*)"|'([^']*)'|([A-Za-z_][\w.-]*))[ \t]*:(?:\s|$)/.exec(line);
+    const name = key?.[1] ?? key?.[2] ?? key?.[3];
+    if (name === undefined || fields.has(name)) unreadable(line);
+    fields.add(name);
+  }
   const tools = lines.find((line) => /^["']?tools["']?\s*:/.test(line));
   if (tools) unreadable(tools);
   const native = lines.map((line) => /^["']?(permissions|request|system|disabled)["']?\s*:/.exec(line)?.[1]).find(Boolean);
@@ -38,6 +50,9 @@ export function agentPermissions(text) {
     const entry = line.match(new RegExp(`^(  |    )${KEY}:\\s*(.*)$`));
     if (!entry) unreadable(line);
     const key = entry[2] ?? entry[3] ?? entry[4];
+    // YAML decodes escapes in a double-quoted key, and reads a bare `*` or `?`
+    // as something other than a name; this reader does neither.
+    if (entry[2]?.includes("\\") || /^[*?]/.test(entry[4] ?? "")) unreadable(line);
     const decision = DECISION.exec(entry[5])?.[2];
     const owner = entry[1].length === 2 ? permissions : rules;
     if (!owner || Object.hasOwn(owner, key)) unreadable(line);
@@ -86,6 +101,9 @@ const SPECIALISTS = ["review_api", "review_coordinator", "review_quality", "revi
 // must not do has to resolve to `deny`.
 const READ_ONLY = ["lead", "reviewer", ...SPECIALISTS];
 export const CLOSED_SHELL = [...READ_ONLY, "researcher", "specifier"];
+// Roles that judge, research or coordinate start from deny. OpenCode allows a
+// tool that has no rule, which is how MCP and plugin tools reach an agent.
+export const DEFAULT_DENY = [...CLOSED_SHELL, "scoper"];
 
 const ENVIRONMENT_FILES = [".env", "app/.env", ".env.local", "app/.env.production"];
 // RTK runs any program through these, `rtk lint` included.
@@ -129,6 +147,16 @@ export function roleViolations(agent, text) {
   }
   const violations = [];
   const decide = (name, value) => resolvePermission(toolRules(permissions, name), value);
+  // The first rule must be the default: one placed later overrides the rules
+  // before it. A tool the user allows by name, or by a prefix such as
+  // `github_*`, is theirs to allow; a wildcard without one reopens the rest.
+  if (DEFAULT_DENY.includes(agent)) {
+    const [first, ...rest] = Object.entries(permissions);
+    const reopens = rest.find(([name, own]) => /^[^*?]{0,2}[*?]/.test(name) && patterns(own).some(([, decision]) => decision !== "deny"));
+    const receives = "receives the MCP and plugin tools of any server or plugin, which its role does not list";
+    if (first?.[0] !== "*" || first[1] !== "deny") violations.push(`${receives}; this file lacks the fix of OAK 1.7.1: start its permission block with "*": deny`);
+    else if (reopens) violations.push(`${receives}: \`${reopens[0]}\` reopens them after "*": deny, so name a tool or a prefix of three characters or more`);
+  }
   for (const file of ENVIRONMENT_FILES) {
     if (resolvePermission(toolRules(permissions, "read"), file, "ask") === "allow") violations.push(`reads ${file} without asking`);
   }

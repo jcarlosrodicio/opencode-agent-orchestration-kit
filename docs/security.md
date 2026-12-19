@@ -37,6 +37,12 @@ operational guidance.
 These rules hold with and without `--auto`, because they are `deny` and `--auto`
 only approves what would ask:
 
+- **The roles that judge, research or coordinate start from deny.** `lead`,
+  `reviewer`, the focused reviewers, `review_coordinator`, `researcher`,
+  `specifier` and `scoper` begin their `permission` block with `"*": deny`, so
+  they receive only the tools they name. OpenCode otherwise allows a tool that
+  has no rule, which is how the tools of an MCP server or a plugin reached them
+  up to OAK 1.7.0.
 - `lead`, `reviewer`, `review_coordinator` and the focused reviewers cannot edit
   files with OpenCode's tools, and their shell runs only a short list: Git reads,
   a few read-only `oak` queries, the kit's own preparation scripts, and test,
@@ -55,13 +61,17 @@ only approves what would ask:
 
 What they do not guarantee:
 
+- **That every new tool is refused.** `"*": deny` refuses a tool whose
+  permission has no rule. A tool that OpenCode files under a permission the
+  agent already has, such as `edit`, follows that permission.
 - **Isolation from the code under review.** Running a project's tests runs its
   code, and that code can write files or reach the network. A list of commands
   is not a sandbox. The options of a test or lint command, such as `--fix` or a
   report path, can also write files. To review code you do not trust, run
   OpenCode in a container or a virtual machine.
-- **Limits on the other agents.** `developer`, `designer`, `scoper`, `debugger`,
-  `evaluator` and `evolver` ask for anything outside their list, so with
+- **Limits on the other agents.** `developer`, `designer`, `debugger`,
+  `evaluator` and `evolver` ask for anything outside their list, and `scoper` for
+  a shell command outside its list or an edit under `docs/ai/`, so with
   `--auto` they can run any command that is not denied.
 - **Secrets.** A Git read can print a file, `.env` included.
 
@@ -76,6 +86,28 @@ export OPENCODE_CONFIG_CONTENT='{
 ```
 
 `review_tests` takes the same rule.
+
+### Give one MCP tool to one agent
+
+The roles that start from deny receive no MCP or plugin tool. MCP tools are
+named `<server>_<tool>`. Allow the exact tool in the agent's own file, after
+`"*": deny`:
+
+```yaml
+permission:
+  "*": deny
+  # ...the kit's rules...
+  github_search_issues: allow
+```
+
+The file then differs from the kit's: keep it with `oak upgrade --keep` and
+merge the kit's changes when `oak doctor` reports them. `"github_*": allow`
+would give every tool of that server, including those that write.
+
+Measured on OpenCode 1.19.6 and 2.6.4: with that rule `lead` received and ran
+the allowed tool and was not offered the server's other tool. The same rule in
+an `opencode.json` did not work on every version, because the agent's own rules
+can come after it.
 
 ### With RTK
 

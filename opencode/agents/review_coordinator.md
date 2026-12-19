@@ -2,6 +2,13 @@
 description: Coordinates deterministic review preparation and explicit partial AI review modes.
 mode: primary
 permission:
+  # Deny by default: OpenCode allows a tool that has no rule, so a tool that a
+  # plugin, an MCP server or a later OpenCode adds stays off until a rule below
+  # allows it.
+  "*": deny
+  # OpenCode asks before it repeats the same call a third time, as without
+  # the rule above.
+  doom_loop: ask
   read:
     "*": allow
     "*.env": ask
