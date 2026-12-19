@@ -86,6 +86,9 @@ const SPECIALISTS = ["review_api", "review_coordinator", "review_quality", "revi
 // must not do has to resolve to `deny`.
 const READ_ONLY = ["lead", "reviewer", ...SPECIALISTS];
 export const CLOSED_SHELL = [...READ_ONLY, "researcher", "specifier"];
+// Roles that judge, research or coordinate start from deny. OpenCode allows a
+// tool that has no rule, which is how MCP and plugin tools reach an agent.
+export const DEFAULT_DENY = [...CLOSED_SHELL, "scoper"];
 
 const ENVIRONMENT_FILES = [".env", "app/.env", ".env.local", "app/.env.production"];
 // RTK runs any program through these, `rtk lint` included.
@@ -129,6 +132,16 @@ export function roleViolations(agent, text) {
   }
   const violations = [];
   const decide = (name, value) => resolvePermission(toolRules(permissions, name), value);
+  // The first rule must be the default: one placed later overrides the rules
+  // before it. A tool the user allows by name, or by a prefix such as
+  // `github_*`, is theirs to allow; a wildcard without one reopens the rest.
+  if (DEFAULT_DENY.includes(agent)) {
+    const [first, ...rest] = Object.entries(permissions);
+    const reopens = rest.find(([name, own]) => /^[^*?]{0,2}[*?]/.test(name) && patterns(own).some(([, decision]) => decision !== "deny"));
+    const missing = "receives the MCP and plugin tools of any server or plugin, which its role does not list; this file lacks the fix of OAK 1.7.1";
+    if (first?.[0] !== "*" || first[1] !== "deny") violations.push(`${missing}: start its permission block with "*": deny`);
+    else if (reopens) violations.push(`${missing}: \`${reopens[0]}\` needs a tool name or a prefix of three characters or more`);
+  }
   for (const file of ENVIRONMENT_FILES) {
     if (resolvePermission(toolRules(permissions, "read"), file, "ask") === "allow") violations.push(`reads ${file} without asking`);
   }

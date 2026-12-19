@@ -2,6 +2,10 @@
 description: Main product-development orchestrator for research, design, spec, implementation, and review.
 mode: primary
 permission:
+  # Deny by default: OpenCode allows a tool that has no rule, so a tool that a
+  # plugin, an MCP server or a later OpenCode adds stays off until a rule below
+  # allows it.
+  "*": deny
   read:
     "*": allow
     "*.env": ask
@@ -44,6 +48,7 @@ permission:
   "automation_*": deny
   todowrite: allow
   external_directory: deny
+  question: allow
   skill: allow
   task:
     "*": deny
