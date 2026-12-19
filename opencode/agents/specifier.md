@@ -2,6 +2,10 @@
 description: Turns goals, research, and design handoffs into specs, tasks, acceptance criteria, and validation plans.
 mode: subagent
 permission:
+  # Deny by default: OpenCode allows a tool that has no rule, so a tool that a
+  # plugin, an MCP server or a later OpenCode adds stays off until a rule below
+  # allows it.
+  "*": deny
   read:
     "*": allow
     "*.env": ask
@@ -11,7 +15,11 @@ permission:
   grep: allow
   list: allow
   lsp: allow
-  edit: ask
+  edit:
+    "*": ask
+    # OpenCode checks this permission on the absolute path of a worktree it
+    # removes; files of the project are checked on their relative path.
+    "/*": deny
   bash:
     # `deny`, not `ask`: this agent reads web content and `--auto` approves every
     # `ask`. Its work needs no other command.

@@ -1,6 +1,6 @@
-// Translates OpenCode 2 events ({ type, data }) into the OpenCode 1 event shape
-// ({ type, properties }) consumed by scripts/mission-runtime-observer.mjs, and
-// into the agent_session run events that runtime/v1/mission-runtime.ts records.
+// Translates OpenCode 2 events ({ type, data }) into the { type, properties }
+// shape consumed by scripts/mission-runtime-observer.mjs, and into the
+// agent_session run events of the open task run.
 const EXECUTION_EVENTS = {
   "session.execution.started": (sessionID) => ({
     type: "session.status",

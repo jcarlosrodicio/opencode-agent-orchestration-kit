@@ -31,15 +31,15 @@ export function shouldVerifyCatalog(mode, request, stableTested) {
   return mode === "default" && request === stableTested;
 }
 
-// The catalog step is pinned to the tested stable boundary: older OpenCode 2
-// releases list no models through `opencode models`.
+// The catalog step is pinned to the tested stable boundary, so one pinned
+// release proves it.
 function stableTestedBoundary() {
   const compatibility = JSON.parse(
     fs.readFileSync(path.join(ROOT, "compatibility.json"), "utf8"),
   );
-  const stable = compatibility?.opencode_v2?.stable_tested;
+  const stable = compatibility?.opencode?.stable_tested;
   if (typeof stable !== "string" || !CANONICAL.test(stable)) {
-    throw new Error("compatibility.json opencode_v2.stable_tested is invalid");
+    throw new Error("compatibility.json opencode.stable_tested is invalid");
   }
   return stable;
 }
@@ -195,7 +195,7 @@ async function main() {
       return result.stdout;
     };
 
-    run("npm", ["--prefix", config, "ci", "--ignore-scripts"]);
+    // The kit ships no dependencies: OpenCode provides what its plugins import.
     const version = parseVersion(run("npx", opencodeArgs("--version")));
     if (!version || !version.startsWith("2.") || (request !== "latest" && version !== request)) {
       throw new Error(`resolved OpenCode ${safe(version)} does not match ${request}`);

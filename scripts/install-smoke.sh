@@ -15,8 +15,29 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# install and upgrade read `opencode --version` first: give them the minimum OpenCode 2.
+fake_bin="$smoke_root/bin"
+mkdir -p "$fake_bin"
+cat >"$fake_bin/opencode" <<'SH'
+#!/usr/bin/env bash
+test "$#" -eq 1
+test "$1" = "--version"
+printf '%s\n' "${OAK_SMOKE_OPENCODE_VERSION:-opencode v2.6.0}"
+SH
+chmod 755 "$fake_bin/opencode"
+export PATH="$fake_bin:$PATH"
+
 cd "$root"
 expected_version="$(node -p "require('./package.json').version")"
+
+# OpenCode 1 is refused before anything is written.
+refused_target="$smoke_root/refused"
+if refused_output="$(OAK_SMOKE_OPENCODE_VERSION=1.19.6 ./install.sh --target "$refused_target" 2>&1)"; then
+  echo "install accepted OpenCode 1" >&2
+  exit 1
+fi
+grep -q 'OpenCode 1.19.6 is OpenCode 1' <<<"$refused_output"
+test ! -e "$refused_target"
 expected_line="opencode-agent-orchestration-kit $expected_version"
 
 mkdir -p "$target"
@@ -119,25 +140,13 @@ fi
 
 (
   cd "$target"
-  npm ci --ignore-scripts
   node scripts/check-harness.mjs
-  node --input-type=module -e "import('@opencode-ai/plugin').then(() => console.log('installed plugin import ok'))"
 )
 
 node scripts/oak.mjs check --target "$target"
 node scripts/oak.mjs replay >/dev/null
 
-fake_bin="$smoke_root/bin"
-mkdir -p "$fake_bin"
-cat >"$fake_bin/opencode" <<'SH'
-#!/usr/bin/env bash
-test "$#" -eq 1
-test "$1" = "--version"
-printf '%s\n' '1.14.41'
-SH
-chmod 755 "$fake_bin/opencode"
-
-doctor_output="$(PATH="$fake_bin:$PATH" ./doctor.sh --target "$target")"
+doctor_output="$(./doctor.sh --target "$target")"
 grep -q '^doctor: healthy;' <<<"$doctor_output"
 for check in \
   opencode-version node-version dependencies installed-files file-drift \
@@ -146,7 +155,7 @@ for check in \
 do
   grep -Eq "^\[(pass|info|not-applicable)\] $check:" <<<"$doctor_output"
 done
-grep -Eq '^\[not-applicable\] plugin-entries:' <<<"$doctor_output"
+grep -Eq '^\[pass\] plugin-entries:' <<<"$doctor_output"
 grep -Eq '^summary: .*action-required=0 ' <<<"$doctor_output"
 
 echo "installation smoke ok"

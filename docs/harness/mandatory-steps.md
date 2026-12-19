@@ -27,8 +27,8 @@ and the group in scripts/harness/config.sh when adding a test surface.
 
 ## Step 4 - Verification gate
 
-Install the two type workspaces when needed with `npm --prefix opencode ci --ignore-scripts`
-and `npm --prefix typecheck/v2 ci --ignore-scripts`. Stage all intended files,
+Install the type workspace when needed with
+`npm --prefix typecheck/v2 ci --ignore-scripts`. Stage all intended files,
 including new files checked by the package smoke. Inspect
 `scripts/harness/verify --explain`, then run `scripts/harness/verify --changed`.
 Use `scripts/harness/verify --full` for bootstrap before the base has a selector,

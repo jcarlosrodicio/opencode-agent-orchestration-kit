@@ -2,6 +2,10 @@
 description: Final code-review authority. Audits the real diff, safety, architecture, evidence, and task compliance without editing files.
 mode: subagent
 permission:
+  # Deny by default: OpenCode allows a tool that has no rule, so a tool that a
+  # plugin, an MCP server or a later OpenCode adds stays off until a rule below
+  # allows it.
+  "*": deny
   read:
     "*": allow
     "*.env": ask

@@ -43,7 +43,7 @@ jobs:
           uname -a || true
           node --version
           npm --version
-          node -e 'const p=require("./opencode/package.json"); console.log(JSON.stringify({arch:process.arch,platform:process.platform,plugin:p.dependencies["@opencode-ai/plugin"],opentuiCore:p.dependencies["@opentui/core"],opentuiSolid:p.dependencies["@opentui/solid"]}))'
+          node -e 'console.log(JSON.stringify({arch:process.arch,platform:process.platform}))'
 
       - name: Validate release tag
         if: matrix.canonical && startsWith(github.ref, 'refs/tags/')
@@ -55,27 +55,37 @@ jobs:
       - name: Unit and script tests
         run: npm run unit-and-script-tests
 
-      - name: Install OpenCode tool dependencies
-        working-directory: opencode
-        run: npm ci --ignore-scripts
-
-      - name: Audit OpenCode tool dependencies
-        if: matrix.canonical
-        run: npm run dependency-audit
-
-      - name: Verify dependency signatures
-        if: matrix.canonical
-        run: npm run dependency-signature-audit
-
-      - name: Typecheck TUI token plugin
-        run: npm run typecheck
-
       - name: Installation smoke
         run: npm run installation-smoke
 
       - name: Smoke npm package
         if: matrix.canonical
         run: npm run package-smoke
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+
+      - name: Install type dependencies
+        run: npm --prefix typecheck/v2 ci --ignore-scripts
+
+      - name: Audit type dependencies
+        run: npm run dependency-audit
+
+      - name: Verify dependency signatures
+        run: npm run dependency-signature-audit
+
+      - name: Typecheck plugins
+        run: npm run typecheck
 
   # opencode-boundaries:start
   opencode-compatibility:
@@ -85,11 +95,11 @@ jobs:
       matrix:
         include:
           - mode: core
-            opencode: "1.14.41"
+            opencode: "2.6.0"
           - mode: core
-            opencode: "1.18.4"
+            opencode: "2.6.4"
           - mode: default
-            opencode: "1.18.4"
+            opencode: "2.6.4"
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -100,5 +110,5 @@ jobs:
           node-version: 24
 
       - name: Smoke OpenCode boundary
-        run: bash scripts/opencode-compat-smoke.sh "${{ matrix.mode }}" "${{ matrix.opencode }}"
+        run: node scripts/opencode-v2-smoke.mjs "${{ matrix.mode }}" "${{ matrix.opencode }}"
   # opencode-boundaries:end

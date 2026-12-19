@@ -1,6 +1,7 @@
-// OpenCode 1 stores sessions in `session`, `message` and `part`. OpenCode 2 stores
-// them in `session_v2` and one `session_message` row per message. The OpenCode 2
-// queries reshape rows into the OpenCode 1 row shape that summarizeSqlite consumes.
+// OpenCode 2 stores sessions in `session_v2` and one `session_message` row per
+// message. OAK no longer runs on OpenCode 1, but a database can still hold its
+// `session`, `message` and `part` tables: they are read as historical data. The
+// OpenCode 2 queries reshape rows into the row shape that summarizeSqlite consumes.
 export const SESSION_TABLES_SQL =
   "select name from sqlite_master where type = 'table' and name in ('session', 'session_v2');";
 
@@ -16,7 +17,7 @@ export function pickSessionSchemas(rows) {
   const names = new Set(rows.map((row) => row.name));
   const schemas = [];
   if (names.has("session_v2")) schemas.push("v2");
-  if (names.has("session")) schemas.push("v1"); // oak:v1-only
+  if (names.has("session")) schemas.push("v1");
   if (schemas.length === 0) throw new Error("OpenCode database has neither a session nor a session_v2 table");
   return schemas;
 }
@@ -24,7 +25,6 @@ export function pickSessionSchemas(rows) {
 // summarizeSqlite reads only message roles and text parts. Tool output makes up
 // most of a real database, so the queries never load message data or other parts.
 export function sessionQueries(schema, { cutoffFilter }) {
-  // oak:v1-only — start
   if (schema === "v1") {
     return {
       sessions: `select ${SESSION_COLUMNS} from session order by time_updated desc, id desc;`,
@@ -32,7 +32,6 @@ export function sessionQueries(schema, { cutoffFilter }) {
       parts: `select id, message_id, session_id, time_created, time_updated, data from part where json_extract(data, '$.type') = 'text' ${cutoffFilter} order by session_id, time_created, id;`,
     };
   }
-  // oak:v1-only — end
   return {
     sessions: `select ${SESSION_COLUMNS} from session_v2 order by time_updated desc, id desc;`,
     messages: `select id, session_id, time_created, time_updated, type as role from session_message where type in ('user', 'assistant') ${cutoffFilter} order by session_id, time_created, id;`,

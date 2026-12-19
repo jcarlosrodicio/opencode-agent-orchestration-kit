@@ -12,8 +12,8 @@
  * binary.
  */
 const DECISION = /^(["']?)(allow|ask|deny)\1\s*(?:#.*)?$/;
-// Names of one permission: OpenCode 1 reads the first, and OpenCode 2 turns it into
-// another of them before it applies the rules.
+// Names of one permission: the configuration uses the first, and OpenCode 2 turns
+// it into another of them before it applies the rules.
 const SAME_PERMISSION = [["bash", "shell"], ["task", "subagent"], ["edit", "write", "patch", "apply_patch"]];
 const KEY = `(?:"([^"]+)"|'([^']+)'|([^"'\\s:]+))`;
 
@@ -86,6 +86,9 @@ const SPECIALISTS = ["review_api", "review_coordinator", "review_quality", "revi
 // must not do has to resolve to `deny`.
 const READ_ONLY = ["lead", "reviewer", ...SPECIALISTS];
 export const CLOSED_SHELL = [...READ_ONLY, "researcher", "specifier"];
+// Roles that judge, research or coordinate start from deny. OpenCode allows a
+// tool that has no rule, which is how plugin and MCP tools reach an agent.
+export const DEFAULT_DENY = [...CLOSED_SHELL, "scoper"];
 
 const ENVIRONMENT_FILES = [".env", "app/.env", ".env.local", "app/.env.production"];
 // RTK runs any program through these, `rtk lint` included.
@@ -129,6 +132,9 @@ export function roleViolations(agent, text) {
   }
   const violations = [];
   const decide = (name, value) => resolvePermission(toolRules(permissions, name), value);
+  if (DEFAULT_DENY.includes(agent) && decide("oak_unlisted_tool", "*") !== "deny") {
+    violations.push('allows a tool it does not name: start its permission block with "*": deny');
+  }
   for (const file of ENVIRONMENT_FILES) {
     if (resolvePermission(toolRules(permissions, "read"), file, "ask") === "allow") violations.push(`reads ${file} without asking`);
   }
@@ -154,6 +160,12 @@ export function roleViolations(agent, text) {
   if (starters.length > 0) violations.push(`can open or schedule a session: ${starters.join(", ")} must be deny`);
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
+  // `opencode_worktree_remove` follows `edit` on the worktree's absolute path,
+  // and `--auto` approves an ask.
+  const worktree = decide("edit", "/home/user/.local/share/opencode/worktree/a1b2c3/feature");
+  if (DEFAULT_DENY.includes(agent) && worktree !== "deny") {
+    violations.push(`can remove an OpenCode worktree: edit resolves to ${worktree} for an absolute path; add "/*": deny to edit`);
+  }
   if (agent === "developer" && open("external_directory")) {
     violations.push(`external_directory must be deny, not ${open("external_directory")}: evidence stays in the project`);
   }

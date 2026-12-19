@@ -4,7 +4,6 @@ The kit is organized as an OpenCode config directory:
 
 - `AGENTS.md`: global behavior rules.
 - `opencode.json`: models, permissions, plugin registration, default agent.
-- `tui.json`: TUI plugin registration.
 - `agents/`: role prompts.
 - `commands/`: slash commands.
 - `docs/ai/harness/`: agent-readable contracts for agents, commands, evidence, and checks.
@@ -25,13 +24,9 @@ to validate the core harness contracts. In this repository,
 `npm run check` also runs every bundled `node:test` suite. Use
 `npm run check:release` for the complete release-readiness path.
 
-The bundled TUI token plugin is registered in `tui.json`. It shows lead token
-usage and total usage across child/subagent sessions when OpenCode exposes that
-session tree through the TUI plugin API. It re-reads a session only when its
-messages change. If the installation kept your own `tui.json`, add it there:
-
-```json
-{
-  "plugin": ["./plugins/token-tree-usage.tsx"]
-}
-```
+The sidebar plugin in `plugins/oak-tui/` shows lead token usage and the total
+across child sessions. OpenCode 2 loads it from the `plugins/` directory, so it
+needs no registration and no npm install: OpenCode provides `solid-js` and
+OpenTUI. OpenCode 2 copies an OAK 1.7 `tui.json` into `cli.json` the first time
+it starts; an entry left there for `./plugins/token-tree-usage.tsx` points at a
+file OAK 2.0.0 no longer ships, and `oak doctor` reports it.

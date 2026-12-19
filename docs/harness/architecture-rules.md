@@ -10,7 +10,7 @@ and its node:test suite. Keep one owner per rule.
   not a public dependency. Change its adapter, not its upstream gate.
 - opencode/ is installed separately. Public Node helpers must not import
   maintainer tooling, require POSIX by default or assume a personal home.
-  Keep runtime adapters for OpenCode 1 and 2 separate. Preserve least privilege,
+  It targets OpenCode 2 only and ships no npm dependencies. Preserve least privilege,
   explicit approvals, private evidence boundaries and rollback.
 - Keep process execution, storage and network access at existing boundaries.
   Exercise errors with synthetic fixtures. Do not add a framework, server,

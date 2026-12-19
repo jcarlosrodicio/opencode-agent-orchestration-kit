@@ -54,7 +54,7 @@ Verify `opencode/skills/open-design/SKILL.md` exists and `OPEN_DESIGN_URL` is se
 
 ## tool accepts invented URL
 
-It should not by default. `open_design.ts` reads `OPEN_DESIGN_URL` and exposes an
+It should not by default. The Open Design tools read `OPEN_DESIGN_URL` and exposes an
 optional per-call `baseUrl` only for explicit overrides. A per-call value is
 rejected unless `OPEN_DESIGN_ALLOW_BASE_URL_OVERRIDE=1` and its origin is listed
 in `OPEN_DESIGN_ALLOWED_BASE_URLS`.
@@ -67,7 +67,7 @@ with a bounded diagnostic. If you run Open Design behind a proxy that redirects
 to another host, add that host to your own infrastructure instead of weakening
 the client policy.
 
-## Plugin shows as failed on OpenCode 2
+## Plugin shows as failed
 
 Run `opencode plugin list`. A plugin listed with the ID `-` failed to load.
 For details, run `opencode api plugin.list`, find the entry whose
@@ -76,8 +76,10 @@ the list can be empty until plugins activate; run the command again.
 
 ## Token usage does not appear in the TUI
 
-Check that `tui.json` has the [plugin entry](configuration.md), restart OpenCode,
-and remember that it depends on OpenCode exposing child sessions to plugins.
+The sidebar plugin loads from `plugins/oak-tui/` without any entry; restart
+OpenCode. Run `oak doctor`: `plugin-entries` names a `cli.json` entry that
+points at a file OAK no longer ships, such as `./plugins/token-tree-usage.tsx`
+from OAK 1.7. The totals depend on OpenCode exposing child sessions to plugins.
 
 ## Docker permissions
 

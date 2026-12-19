@@ -33,7 +33,7 @@ bits, version and release-note consistency, compatibility pins, supply-chain
 pins, threat-model shape, use-case manifests, public boundary, Open Design
 compose, agent/command/skill frontmatter and the harness orchestration contract.
 The selected run adds the use-case groups of `impact.map` and,
-when TypeScript changed, `npm run typecheck` and/or `npm run typecheck:v2`.
+when TypeScript changed, `npm run typecheck`.
 The gate's floor guard reports skip/focus markers, suppressions, stubs, deleted
 tests, net-removed assertions and a changed gate config. CI repeats the main
 matrix as a backstop; do not re-derive what it or the local stamp already proved.

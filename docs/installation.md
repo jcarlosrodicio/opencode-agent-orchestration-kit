@@ -3,8 +3,10 @@
 Prerequisites include Node.js `^22.9.0 || ^24.0.0` and npm. See the
 [compatibility matrix](compatibility.md) for supported OpenCode versions,
 platform status, exact integration pins, and evidence.
-OpenCode 2 (`>=2.0.18 <3.0.0`) is supported experimentally; see
-[OpenCode 2 support](opencode-v2.md).
+OAK 2.0.0 needs OpenCode 2 (`>=2.6.0 <3.0.0`). `install` and `upgrade` run
+`opencode --version` first and refuse, before they change anything, when it
+reports OpenCode 1, a version outside that range, or nothing they can read.
+To stay on OpenCode 1, keep OAK 1.7; see [OpenCode 2](opencode-v2.md).
 
 ## Install the published CLI package
 
@@ -80,9 +82,6 @@ These pre-existing root files remain user-owned by default when they differ:
 ```text
 AGENTS.md
 opencode.json
-tui.json
-package.json
-package-lock.json
 ```
 
 An exact initial match may be adopted without rewriting. A differing protected file is preserved with source and user baselines so `doctor` can report later changes. A legacy install with no manifest is treated as an initial install.
@@ -214,9 +213,9 @@ beyond its role. It does not see rules added by another configuration layer, suc
 as `OPENCODE_CONFIG_CONTENT`. `oak-command` looks for `oak` on `PATH`, without
 running it.
 
-`plugin-entries` is `not-applicable` outside OpenCode 2. On OpenCode 2 it
-inspects, without executing them, the local `./...` plugin references from
-`opencode.json`, `tui.json` and `cli.json`, and the `plugins/` entry files that
+`plugin-entries` is `not-applicable` when `opencode --version` is not a
+supported OpenCode 2. Otherwise it inspects, without executing them, the local
+`./...` plugin references from `opencode.json` and `cli.json`, and the `plugins/` entry files that
 OpenCode 2 will load. The legacy `plugin` key holds reference strings only; the
 native OpenCode 2 `plugins` key holds reference strings or
 `[reference, options]` tuples. The check reports a file whose default export has
@@ -226,7 +225,7 @@ repository-relative path, never an absolute path or its contents.
 
 Exit codes follow the same split as the rest of this section. An invalid-JSON
 `cli.json` becomes an actionable finding and the report still renders with exit
-`1`. An invalid `opencode.json` or `tui.json`, a tuple under the legacy `plugin`
+`1`. An invalid `opencode.json`, a tuple under the legacy `plugin`
 key, and filesystem errors (permission denied, symlink, non-regular file) for
 any of these files stop the analysis with exit `2` and no report.
 
@@ -302,18 +301,8 @@ opencode auth login
 opencode models openai --refresh
 ```
 
-Nothing else is required. The Open Design tools are the only part of the kit
-that needs npm dependencies; without them those tools answer with this same
-instruction and everything else works. To enable them:
+Nothing else is required. OAK installs no npm dependencies: OpenCode provides
+what the plugins import. A `package.json` you added yourself, and its
+`node_modules`, are yours; OAK neither reads nor removes them.
 
-```bash
-(cd "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" && npm ci --ignore-scripts)
-```
-
-Use `npm ci --ignore-scripts` only when the target's shipped `package.json` and
-`package-lock.json` remain intact. If either protected manifest was preserved
-because it differs, review and merge required dependencies into the user-owned
-manifests before choosing an install command; the kit lockfile does not control
-that target.
-
-If a protected `opencode.json` or `tui.json` was preserved, merge the relevant plugin entries manually and use `doctor --accept-preserved` only after reviewing the complete tuple.
+If a protected `opencode.json` was preserved, merge the relevant plugin entries manually and use `doctor --accept-preserved` only after reviewing the complete tuple.

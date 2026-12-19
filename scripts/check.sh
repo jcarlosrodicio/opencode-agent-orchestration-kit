@@ -37,10 +37,8 @@ scripts/first-session-smoke.mjs
 scripts/package-smoke.test.mjs
 scripts/benchmark-tool-paths.mjs
 scripts/benchmark-tool-paths.test.mjs
-scripts/opencode-compat-smoke.sh
 scripts/opencode-v2-smoke.mjs
 scripts/opencode-v2-smoke.test.mjs
-.github/workflows/opencode-v2.yml
 scripts/manage-installation.mjs
 scripts/manage-installation.test.mjs
 scripts/oak.mjs
@@ -48,22 +46,13 @@ scripts/oak.test.mjs
 docs/releases/v${kit_version}.md
 opencode/AGENTS.md
 opencode/opencode.json
-opencode/tui.json
 opencode/.gitignore
-opencode/package.json
-opencode/package-lock.json
-opencode/plugins/token-tree-usage.tsx
-opencode/runtime/v1/token-tree-usage-core.mjs
-opencode/runtime/v1/token-tree-usage-core.d.mts
-opencode/scripts/token-tree-usage-core.test.mjs
-opencode/scripts/token-tree-usage.test.mjs
 opencode/plugins/oak-tui/server.ts
 opencode/plugins/oak-tui/tui.tsx
 opencode/runtime/v2/token-usage.mjs
 opencode/runtime/v2/token-usage.d.mts
 opencode/runtime/v2/token-usage.test.mjs
 opencode/plugins/shell-export-guard.ts
-opencode/runtime/v1/shell-export-guard.ts
 opencode/runtime/v2/shell-export-guard.ts
 opencode/scripts/shell-export-guard-core.mjs
 opencode/scripts/shell-export-guard-core.d.mts
@@ -77,15 +66,11 @@ typecheck/v2/package.json
 typecheck/v2/package-lock.json
 typecheck/v2/tsconfig.json
 opencode/plugins/mission-runtime.ts
-opencode/runtime/v1/mission-runtime.ts
 opencode/runtime/v2/mission-runtime.ts
 opencode/runtime/v2/mission-events.mjs
 opencode/runtime/v2/mission-events.d.mts
 opencode/runtime/v2/mission-events.test.mjs
 opencode/plugins/mission-runtime.test.mjs
-opencode/tools/open_design.ts
-opencode/tools/plugin-sdk.mjs
-opencode/tools/plugin-sdk.d.mts
 opencode/tools/open-design-http.mjs
 opencode/tools/open-design-tools.mjs
 opencode/tools/open-design-tools.d.mts
@@ -186,7 +171,7 @@ for file in $required_files; do
   test -f "$file" || { echo "Missing required file: $file" >&2; exit 1; }
 done
 
-for file in install.sh uninstall.sh upgrade.sh doctor.sh rollback.sh scripts/check.sh scripts/oak.mjs scripts/opencode-compat-smoke.sh scripts/package-smoke.sh; do
+for file in install.sh uninstall.sh upgrade.sh doctor.sh rollback.sh scripts/check.sh scripts/oak.mjs scripts/package-smoke.sh; do
   test -x "$file" || { echo "Not executable: $file" >&2; exit 1; }
 done
 
@@ -227,7 +212,6 @@ for (const dir of ['opencode/agents', 'opencode/commands', ...fs.readdirSync('op
 console.log('frontmatter ok')
 NODE
 
-grep -q './plugins/token-tree-usage.tsx' opencode/tui.json
 
 grep -q 'Open Design' README.md
 grep -q 'oak check' README.md
@@ -252,34 +236,14 @@ grep -q 'Never invoke `reviewer` before' opencode/agents/lead.md
 node <<'NODE'
 const fs = require('fs')
 const rootPackage = JSON.parse(fs.readFileSync('package.json', 'utf8'))
-if (rootPackage.dependencies?.['@opencode-ai/plugin']) {
-  throw new Error('package.json should not carry @opencode-ai/plugin; keep it scoped to opencode/package.json')
-}
-
-const opencodePackage = JSON.parse(fs.readFileSync('opencode/package.json', 'utf8'))
-if (opencodePackage.dependencies?.['@opencode-ai/plugin'] !== '1.14.41') {
-  throw new Error('opencode/package.json must pin @opencode-ai/plugin to 1.14.41')
-}
-if (opencodePackage.dependencies?.['@opentui/core'] !== '0.2.5') {
-  throw new Error('opencode/package.json must pin @opentui/core to 0.2.5')
-}
-if (opencodePackage.dependencies?.['@opentui/solid'] !== '0.2.5') {
-  throw new Error('opencode/package.json must pin @opentui/solid to 0.2.5')
-}
-if (opencodePackage.dependencies?.['solid-js'] !== '1.9.12') {
-  throw new Error('opencode/package.json must pin solid-js to 1.9.12')
-}
-if (opencodePackage.overrides?.['brace-expansion'] !== '5.0.12') {
-  throw new Error('opencode/package.json must override brace-expansion to 5.0.12')
+if (rootPackage.dependencies && Object.keys(rootPackage.dependencies).length > 0) {
+  throw new Error('package.json must not carry runtime dependencies: OpenCode provides what the plugins import')
 }
 NODE
 
-grep -q 'Lead' opencode/plugins/token-tree-usage.tsx
-grep -q 'Subagents' opencode/plugins/token-tree-usage.tsx
-grep -q 'Partial total' opencode/plugins/token-tree-usage.tsx
+
 grep -q 'sidebar.content' opencode/plugins/oak-tui/tui.tsx
 grep -q 'Subagents' opencode/plugins/oak-tui/tui.tsx
-grep -q 'setup() {}' opencode/plugins/token-tree-usage.tsx
 
 node scripts/check-public-boundary.mjs
 node scripts/check-open-design-compose.mjs

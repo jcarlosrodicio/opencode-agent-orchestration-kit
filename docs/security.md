@@ -22,8 +22,10 @@ operational guidance.
   in `OPEN_DESIGN_ALLOWED_BASE_URLS`.
 - Prefer localhost, VPN, Tailscale, WireGuard, or authenticated HTTPS reverse proxy.
 - Review generated files before copying them into application code.
-- Keep shipped npm manifests together and use `npm ci --ignore-scripts` for
-  automated installs. Review every lockfile `resolved` URL, integrity change,
+- The installed kit ships no npm manifest: OpenCode provides what the plugins
+  import, and the supply-chain check refuses a package import in `opencode/`.
+  The type workspace `typecheck/v2` is installed with `npm ci --ignore-scripts`
+  and is never published. Review every lockfile `resolved` URL, integrity change,
   lifecycle script, and non-registry dependency when updating it.
 - Run the low-threshold dependency audit and `npm audit signatures` before a
   release. A registry or network failure blocks that release attempt.
@@ -37,12 +39,22 @@ operational guidance.
 These rules hold with and without `--auto`, because they are `deny` and `--auto`
 only approves what would ask:
 
+- **The roles that judge, research or coordinate start from deny.** `lead`,
+  `reviewer`, the focused reviewers, `review_coordinator`, `researcher`,
+  `specifier` and `scoper` begin their `permission` block with `"*": deny`, so
+  they receive only the tools they name. OpenCode otherwise allows a tool that
+  has no rule, which is how the tools of a plugin or an MCP server, Code Mode
+  (`execute`) and OpenCode's own session and automation tools reached them in
+  OAK 1.7.
 - `lead`, `reviewer`, `review_coordinator` and the focused reviewers cannot edit
   files with OpenCode's tools, and their shell runs only a short list: Git reads,
   a few read-only `oak` queries, the kit's own preparation scripts, and test,
   lint and typecheck commands for the reviewers that need them.
 - `researcher` and `specifier` run only Git reads. Their edits ask, and `--auto`
-  approves those.
+  approves those, but they cannot remove a worktree: OpenCode checks
+  `opencode_worktree_remove` against `edit` on the worktree's absolute path,
+  and their `edit` refuses absolute paths (`"/*": deny`). Files of the project
+  are checked on their relative path, so writing them still asks.
 - In all of them, redirection and Git's `--output` are refused. The kit
   commands they may run change no project file: they write the review workspace,
   under `.opencode/runs/`, and Git objects inside `.git/`.
@@ -52,18 +64,65 @@ only approves what would ask:
   agent without a question, or schedule work that outlives the session. Every
   agent is refused them (`opencode_*` and `automation_*`), and all but `designer`,
   which needs it for Open Design, are refused Code Mode (`execute`).
+- Only the three agents that talk to you (`lead`, `scoper`,
+  `review_coordinator`) may use OpenCode's `question` tool. The others return
+  their open questions in their result.
+
+The tools each one receives, measured on OpenCode 2.6.0, 2.6.1 and 2.6.4 with
+the kit's plugins loaded; the lists were identical on the three versions, and
+adding an MCP server on 2.6.4 did not change those of `lead` and `reviewer`:
+
+| Agent | Tools it receives |
+|---|---|
+| `lead` | `glob`, `grep`, `question`, `read`, `shell`, `skill`, `subagent`, `webfetch`, `websearch` |
+| `reviewer` | `glob`, `grep`, `read`, `shell`, `skill`, `webfetch`, `websearch` |
+| `review_coordinator` | `glob`, `grep`, `question`, `read`, `shell`, `skill`, `subagent` |
+| focused reviewers | `glob`, `grep`, `read`, `shell`, `skill` |
+| `researcher`, `specifier` | `edit`, `glob`, `grep`, `opencode_worktree_remove` (refused on use), `read`, `shell`, `skill`, `webfetch`, `websearch`, `write` |
+| `scoper` | `edit`, `glob`, `grep`, `opencode_worktree_remove` (refused on use), `question`, `read`, `shell`, `skill`, `subagent`, `webfetch`, `websearch`, `write` |
+
+`opencode_worktree_remove` stays in the list because OpenCode files it under
+`edit`; a call is refused.
 
 What they do not guarantee:
 
+- **That every new tool is refused.** `"*": deny` refuses a tool whose
+  permission has no rule. A tool that OpenCode files under a permission the
+  agent already has, as it files `opencode_worktree_remove` under `edit`,
+  follows that permission. A later OpenCode can add such a tool, and only
+  measuring what the agent receives shows it.
 - **Isolation from the code under review.** Running a project's tests runs its
   code, and that code can write files or reach the network. A list of commands
   is not a sandbox. The options of a test or lint command, such as `--fix` or a
   report path, can also write files. To review code you do not trust, run
   OpenCode in a container or a virtual machine.
-- **Limits on the other agents.** `developer`, `designer`, `scoper`, `debugger`,
+- **Limits on the other agents.** `developer`, `designer`, `debugger`,
   `evaluator` and `evolver` ask for anything outside their list, so with
-  `--auto` they can run any command that is not denied.
+  `--auto` they can run any command that is not denied. They do not start from
+  deny, so they receive the tools of your MCP servers and plugins, and those
+  with `edit` can remove an OpenCode worktree.
 - **Secrets.** A Git read can print a file, `.env` included.
+- **Your own configuration.** A rule in `opencode.json` or
+  `OPENCODE_CONFIG_CONTENT` applies after the agent's file. `oak check` and
+  `oak doctor` read the agent files, not those layers.
+
+### Give one MCP tool to one agent
+
+The roles that start from deny receive no MCP tool. MCP tools are named
+`<server>_<tool>`. Allow the exact tool for the agent that needs it, in
+`opencode.json`:
+
+```json
+{
+  "agent": {
+    "lead": { "permission": { "github_search_issues": "allow" } }
+  }
+}
+```
+
+`"github_*": allow` would give every tool of that server, including those that
+write. Measured on 2.6.4: with the exact rule, `lead` received and ran the
+allowed tool and was not offered the server's other tool.
 
 If your project uses a test command that is not in the list, `reviewer` reports
 it as a limitation. Allow the exact command, without a wildcard, so it cannot be
@@ -85,9 +144,11 @@ lists the forms RTK 0.42.0 produces for what `developer` and the agents that
 refuse by default may already run, and refuses to `developer` the RTK form of
 every Git and GitHub command it refuses without RTK.
 
-RTK saves nothing on OpenCode 2 today. Its plugin has the OpenCode 1 format:
-OpenCode 2.0.18 and 2.6.1 load the file and never call it, so commands run as
-written. The rules below still apply to an adapted plugin.
+RTK saves nothing on OpenCode 2 today. Its plugin has the OpenCode 1 format,
+and OpenCode 2 never calls it: with the plugin of RTK 0.42.0 installed, OpenCode
+2.6.0 and 2.6.4 ran `git log -1` as written, while `rtk git log -1` prints a
+different, shorter form. The rules below still apply to an adapted plugin, and
+no wrapper may allow what the agent refuses without it.
 
 - **Never allow `rtk *`, `rtk lint *`, `rtk proxy *`, `rtk run *`, `rtk test *`,
   `rtk err *`, `rtk summary *` or `rtk npx *`.** They run whatever program they
@@ -141,9 +202,10 @@ export OPENCODE_CONFIG_CONTENT='{
 }'
 ```
 
-Use the variable, not the project's `.opencode/opencode.json`: with a custom
-`OPENCODE_CONFIG_DIR`, OpenCode 1 applies the kit after that file and the
-question comes back.
+Use the variable, not the project's `.opencode/opencode.json`: OpenCode 2
+applies an agent rule from the variable after the kit's agent file, which is
+measured; the order of a project file against a custom `OPENCODE_CONFIG_DIR` is
+not.
 
 This closes the `read` tool only. To keep a secret from an unattended agent, do
 not leave it in the workspace.

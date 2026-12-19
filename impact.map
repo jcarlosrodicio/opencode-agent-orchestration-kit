@@ -13,9 +13,9 @@
 #
 # The targets are groups implemented by harness_test_selected in config.sh, not
 # individual files: the group -> file mapping lives there, next to the runner
-# command, so a test can move without editing this map. `typecheck` and
-# `typecheck-v2` are commands, not node:test files, and run only when a matching
-# source path changes.
+# command, so a test can move without editing this map. `typecheck` is a
+# command, not a node:test file, and runs only when a matching source path
+# changes.
 #
 # Each npm suite belongs to one group. contract-check runs the docs fixtures. The selector test,
 # scripts/harness/impact-map.test.mjs, is outside the map: scripts/harness/** is
@@ -32,7 +32,6 @@ uc install      install
 uc security     security
 uc cross        cross
 uc typecheck    typecheck
-uc typecheck-v2 typecheck-v2
 
 # --- scripts/: the kit's own commands, checks and smoke wrappers -------------
 # check.sh is the contract-check gate itself: a change to what the gate checks
@@ -55,7 +54,6 @@ path scripts/oc-switch*                  cli
 path scripts/version*                    cli install
 path scripts/benchmark-tool-paths*       cli
 path scripts/opencode-v2-smoke*          cross
-path scripts/opencode-compat-smoke.sh    cross
 path scripts/open-design-*               open-design
 
 # --- opencode/: the public payload ------------------------------------------
@@ -66,7 +64,6 @@ path opencode/commands/**                harness
 path opencode/skills/**                  harness
 path opencode/AGENTS.md                  harness
 path opencode/opencode.json              harness
-path opencode/tui.json                   harness
 path opencode/.gitignore                 harness
 path opencode/docs/ai/harness/**         harness
 path opencode/docs/ai/evolution/**       delivery
@@ -75,19 +72,15 @@ path opencode/docs/ai/specs/**           runtime delivery
 path opencode/docs/**                    harness delivery
 path opencode/references/**              harness delivery
 
-# TypeScript sources: the v1 typecheck covers plugins, runtime/v1 and
-# tools/open_design.ts; the v2 typecheck covers plugins and runtime/v2.
-path opencode/plugins/token-tree-usage*          runtime typecheck typecheck-v2
-path opencode/plugins/mission-runtime*            runtime typecheck typecheck-v2
-path opencode/plugins/oak-tui/**                  runtime typecheck typecheck-v2
-path opencode/plugins/open-design.ts              open-design runtime typecheck typecheck-v2
-path opencode/plugins/shell-export-guard.ts       security runtime typecheck typecheck-v2
-path opencode/runtime/v1/shell-export-guard.ts    security
-path opencode/runtime/v1/**                       runtime typecheck
-path opencode/runtime/v2/**                       runtime typecheck-v2
+# TypeScript sources: the typecheck covers plugins and runtime/v2.
+path opencode/plugins/mission-runtime*            runtime typecheck
+path opencode/plugins/oak-tui/**                  runtime typecheck
+path opencode/plugins/open-design.ts              open-design runtime typecheck
+path opencode/plugins/shell-export-guard.ts       security runtime typecheck
+path opencode/runtime/v2/**                       runtime typecheck
 path opencode/runtime/v2/open-design.ts           open-design
 path opencode/runtime/v2/shell-export-guard.ts    security
-path opencode/tools/**                            open-design typecheck
+path opencode/tools/**                            open-design
 
 # Runtime, evidence and delivery scripts.
 path opencode/scripts/adaptive-verification*      FULL
@@ -96,7 +89,6 @@ path opencode/scripts/skill-resolver*             harness
 path opencode/scripts/update-skill-registry*      harness
 path opencode/scripts/runtime-permission-policy*  security
 path opencode/scripts/shell-export-*              security runtime
-path opencode/scripts/token-tree-usage*           runtime
 path opencode/scripts/mission-runtime*            runtime
 path opencode/scripts/project-capability-snapshot* runtime
 path opencode/scripts/session-evidence-storage*   delivery typecheck

@@ -19,7 +19,7 @@ import {
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const HASH = "a".repeat(64);
-const BASENAME = "opencode-agent-orchestration-kit-1.7.0.tgz";
+const BASENAME = "opencode-agent-orchestration-kit-2.0.0.tgz";
 const REQUIRED = [
   "package/package.json",
   "package/supply-chain.json",
@@ -30,8 +30,6 @@ const REQUIRED = [
   "package/scripts/package-smoke.sh",
   "package/scripts/package-smoke.mjs",
   "package/opencode/opencode.json",
-  "package/opencode/package.json",
-  "package/opencode/package-lock.json",
   "package/opencode/agents/lead.md",
   "package/opencode/docs/ai/harness/orchestration-contracts.json",
   "package/docs/installation.md",
@@ -107,8 +105,8 @@ test("validatePackedFileSet accepts representative public package files", () => 
 
 test("validatePackedFileSet reports a missing required representative", () => {
   assert.throws(
-    () => validatePackedFileSet(REQUIRED.filter((name) => name !== "package/opencode/package-lock.json")),
-    /opencode\/package-lock\.json/,
+    () => validatePackedFileSet(REQUIRED.filter((name) => name !== "package/opencode/opencode.json")),
+    /opencode\/opencode\.json/,
   );
 });
 
@@ -269,7 +267,7 @@ test("smokeTarball checks the tracked set before extraction", async () => {
   await assert.rejects(
     smokeTarball({
       repositoryRoot: ROOT,
-      tarball: "/public/opencode-agent-orchestration-kit-1.7.0.tgz",
+      tarball: "/public/opencode-agent-orchestration-kit-2.0.0.tgz",
       captureTarball(_source, destination) {
         fs.writeFileSync(destination, "fixture");
         return { size: 1 };
@@ -294,7 +292,7 @@ test("smokeTarball validates both archive listings before extraction", async () 
   await assert.rejects(
     smokeTarball({
       repositoryRoot: ROOT,
-      tarball: "/public/opencode-agent-orchestration-kit-1.7.0.tgz",
+      tarball: "/public/opencode-agent-orchestration-kit-2.0.0.tgz",
       captureTarball(_source, destination) {
         fs.writeFileSync(destination, "fixture");
         return { size: 1 };

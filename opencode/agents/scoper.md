@@ -2,6 +2,10 @@
 description: Lightweight orchestrator for research -> scoped specification. No design, implementation, or review.
 mode: primary
 permission:
+  # Deny by default: OpenCode allows a tool that has no rule, so a tool that a
+  # plugin, an MCP server or a later OpenCode adds stays off until a rule below
+  # allows it.
+  "*": deny
   read:
     "*": allow
     "*.env": ask
@@ -26,6 +30,7 @@ permission:
   "automation_*": deny
   todowrite: allow
   external_directory: deny
+  question: allow
   skill:
     "*": deny
     "oak-enrich-task": allow

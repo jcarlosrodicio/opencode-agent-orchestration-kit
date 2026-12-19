@@ -1,5 +1,4 @@
-// Matches the OpenCode 1 sidebar (plugins/token-tree-usage.tsx), which shows
-// OpenCode 1 message totals; those include cache reads and writes.
+// Session totals include cache reads and writes.
 function sessionTokens(session) {
   const tokens = session?.tokens;
   if (!tokens) return 0;

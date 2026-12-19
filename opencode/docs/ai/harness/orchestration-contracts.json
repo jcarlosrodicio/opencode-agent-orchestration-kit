@@ -75,7 +75,7 @@
       "id": "researcher",
       "mode": "subagent",
       "permission_invariants": {
-        "repository_write": "ask",
+        "repository_write": "unspecified",
         "task_default": "deny"
       },
       "delegates_to": []
@@ -155,7 +155,7 @@
       "id": "specifier",
       "mode": "subagent",
       "permission_invariants": {
-        "repository_write": "ask",
+        "repository_write": "unspecified",
         "task_default": "deny"
       },
       "delegates_to": []

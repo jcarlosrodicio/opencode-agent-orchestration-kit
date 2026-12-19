@@ -1445,13 +1445,17 @@ function localPathFromString(value) {
   return rel;
 }
 
+// Files that OAK 2.0.0 removed with OpenCode 1. Past evolution runs still name
+// them, and their records stay as they were written.
+const RETIRED_PATHS = new Set(["plugins/token-tree-usage.tsx", "tui.json", "package.json", "package-lock.json"]);
+
 function checkReferencedJsonPaths(rel, json) {
   if (!json) return;
   const runRel = path.dirname(rel);
 
   for (const value of collectReferencedPathStrings(json)) {
     const localPath = localPathFromString(value);
-    if (!localPath) continue;
+    if (!localPath || RETIRED_PATHS.has(localPath)) continue;
 
     const candidates = localPath.startsWith("docs/")
       ? [localPath]
@@ -3124,22 +3128,20 @@ function checkShellExportGuardContract() {
   const policyRel = "scripts/shell-export-policy.mjs";
   const policyTestRel = "scripts/shell-export-policy.test.mjs";
   const coreRel = "scripts/shell-export-guard-core.mjs";
-  const v1Rel = "runtime/v1/shell-export-guard.ts";
   const v2Rel = "runtime/v2/shell-export-guard.ts";
   const pluginRel = "plugins/shell-export-guard.ts";
-  const surfaces = [policyRel, policyTestRel, coreRel, v1Rel, v2Rel, pluginRel];
+  const surfaces = [policyRel, policyTestRel, coreRel, v2Rel, pluginRel];
 
   for (const rel of surfaces) {
     if (!exists(rel)) fail(`${rel}: missing shell export guard surface`);
   }
   if (!surfaces.every(exists)) return;
 
-  // The policy and the core have their own tests. These three only wire them
+  // The policy and the core have their own tests. These two only wire them
   // into OpenCode, which no unit test loads.
   for (const [rel, tokens] of [
-    [v1Rel, ["tool.execute.before", "assertShellCallAllowed", "oak:v1-only"]],
     [v2Rel, ['"execute.before"', "assertShellCallAllowed"]],
-    [pluginRel, ["oak.shell-export-guard", "server:", "setup:"]],
+    [pluginRel, ["oak.shell-export-guard", "setup:"]],
   ]) {
     const source = read(rel);
     for (const token of tokens) {
@@ -3165,12 +3167,10 @@ function checkShellExportGuardContract() {
 }
 
 function checkOpenDesignToolContract() {
-  const rel = "tools/open_design.ts";
   const sharedRel = "tools/open-design-tools.mjs";
   const policyRel = "tools/open-design-url-policy.mjs";
   const httpRel = "tools/open-design-http.mjs";
   const surfaces = [
-    rel,
     sharedRel,
     policyRel,
     httpRel,
@@ -3185,7 +3185,7 @@ function checkOpenDesignToolContract() {
   const shared = read(sharedRel);
   const policy = read(policyRel);
   const http = read(httpRel);
-  const source = `${read(rel)}\n${shared}\n${policy}\n${http}`;
+  const source = `${shared}\n${policy}\n${http}`;
   if (/randomUUID|node:crypto/.test(source)) {
     fail(`${sharedRel}: Open Design tool must not depend on randomUUID or node:crypto`);
   }
@@ -3204,7 +3204,6 @@ function checkMissionRuntimeContract() {
     "scripts/mission-status.mjs",
     "scripts/mission-runtime-observer.mjs",
     "scripts/mission-runtime.test.mjs",
-    "runtime/v1/mission-runtime.ts",
     "plugins/mission-runtime.test.mjs",
     "commands/loop-status.md",
     "docs/ai/specs/mission-runtime.md",
@@ -3223,23 +3222,17 @@ function checkMissionRuntimeContract() {
   }
 
   const observer = read("scripts/mission-runtime-observer.mjs");
-  const plugin = read("runtime/v1/mission-runtime.ts");
-  for (const token of ["event:", "chat.message", "showToast", "mission-runtime-observer.mjs"]) {
-    if (!plugin.includes(token)) fail(`${required[3]}: missing plugin token ${token}`);
-  }
   const entry = read("plugins/mission-runtime.ts");
-  for (const token of ["oak.mission-runtime", "server:", "setup:"]) {
+  for (const token of ["oak.mission-runtime", "setup:"]) {
     if (!entry.includes(token)) fail(`plugins/mission-runtime.ts: missing plugin token ${token}`);
   }
   const v2Plugin = read("runtime/v2/mission-runtime.ts");
   const v2Events = read("runtime/v2/mission-events.mjs");
-  if (/writeFile|appendFile|rename|\.opencode\/loops/.test(`${observer}\n${plugin}\n${entry}\n${v2Plugin}\n${v2Events}`)) {
+  if (/writeFile|appendFile|rename|\.opencode\/loops/.test(`${observer}\n${entry}\n${v2Plugin}\n${v2Events}`)) {
     fail("mission runtime observer: must not write durable loop state");
   }
-  for (const rel of ["runtime/v1/mission-runtime.ts", "runtime/v2/mission-runtime.ts"]) {
-    if (!read(rel).includes("appendRunEvent")) {
-      fail(`${rel}: run events must go through appendRunEvent only`);
-    }
+  if (!v2Plugin.includes("appendRunEvent")) {
+    fail("runtime/v2/mission-runtime.ts: run events must go through appendRunEvent only");
   }
 }
 

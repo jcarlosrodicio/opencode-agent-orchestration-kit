@@ -36,17 +36,10 @@ test("observer ignores child sessions and duplicate root events", async () => {
   assert.deepEqual(observer.stats().child_session_ids, ["child"]);
 });
 
-test("plugin has event and notification hooks and writes only run events", () => {
-  const source = fs.readFileSync(path.join(root, "runtime/v1/mission-runtime.ts"), "utf8");
-  assert.match(source, /missionRuntimeV1/);
-  assert.match(source, /event:/);
-  assert.match(source, /chat\.message/);
-  assert.match(source, /showToast/);
-  assert.doesNotMatch(source, /writeFile|appendFile|rename|\.opencode\/loops/);
-  assert.match(source, /appendRunEvent/);
+test("plugin entry exposes only the OpenCode 2 setup hook", () => {
   const entry = fs.readFileSync(path.join(root, "plugins/mission-runtime.ts"), "utf8");
-  assert.match(entry, /server: missionRuntimeV1/);
   assert.match(entry, /setup: missionRuntimeV2/);
+  assert.doesNotMatch(entry, /server:/);
 });
 
 test("OpenCode 2 adapter records run events from the event stream only", () => {

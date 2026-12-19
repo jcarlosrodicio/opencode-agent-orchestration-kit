@@ -22,8 +22,12 @@ const EXACT_KEYS = {
   commit: ["commit"],
   image: ["tag", "digest"],
   version: ["version"],
-  overrides: ["@babel/core", "brace-expansion", "cross-spawn", "effect", "glob", "seroval", "seroval-plugins", "zod"],
+  overrides: ["glob", "minimatch", "tar"],
 };
+// The kit ships no npm dependencies: OpenCode 2 provides what its plugins import.
+const PAYLOAD_VALUE_IMPORTS = new Set(["solid-js"]);
+const PAYLOAD_TYPE_IMPORTS = new Set(["@opencode/plugin", "@opencode/plugin/tui"]);
+const TYPE_WORKSPACE = "typecheck/v2";
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -101,17 +105,9 @@ export function validateSupplyChainData(data) {
 
   assertStableVersion(data.external_refs.pnpm.version, "external_refs.pnpm.version");
   assertStableVersion(data.external_refs.opencode_ai.version, "external_refs.opencode_ai.version");
-  assertStableVersion(data.npm_overrides["@babel/core"], "npm_overrides.@babel/core");
-  assertStableVersion(
-    data.npm_overrides["brace-expansion"],
-    "npm_overrides.brace-expansion",
-  );
-  assertStableVersion(data.npm_overrides["cross-spawn"], "npm_overrides.cross-spawn");
-  assertStableVersion(data.npm_overrides.effect, "npm_overrides.effect");
-  assertStableVersion(data.npm_overrides.glob, "npm_overrides.glob");
-  assertStableVersion(data.npm_overrides.seroval, "npm_overrides.seroval");
-  assertStableVersion(data.npm_overrides["seroval-plugins"], "npm_overrides.seroval-plugins");
-  assertStableVersion(data.npm_overrides.zod, "npm_overrides.zod");
+  for (const dependency of EXACT_KEYS.overrides) {
+    assertStableVersion(data.npm_overrides[dependency], `npm_overrides.${dependency}`);
+  }
   return data;
 }
 
@@ -191,8 +187,8 @@ function validatePackages(root, data, fsOps) {
     throw invalid("package.json bin.oc-switch must be scripts/oc-switch.mjs");
   }
   for (const [script, command] of [
-    ["dependency-audit", "npm --prefix opencode audit --omit=dev --audit-level=low"],
-    ["dependency-signature-audit", "npm --prefix opencode audit signatures"],
+    ["dependency-audit", `npm --prefix ${TYPE_WORKSPACE} audit --audit-level=low`],
+    ["dependency-signature-audit", `npm --prefix ${TYPE_WORKSPACE} audit signatures`],
     ["package-smoke", "bash scripts/package-smoke.sh"],
   ]) {
     if (rootPackage.scripts?.[script] !== command) {
@@ -223,50 +219,87 @@ function validatePackages(root, data, fsOps) {
     validateInstallLine(command, `package.json#scripts.${script}`);
   }
 
-  const packaged = readJson(root, "opencode/package.json", fsOps);
-  assertExactKeys(packaged.overrides, EXACT_KEYS.overrides, "opencode/package.json overrides");
-  for (const dependency of EXACT_KEYS.overrides) {
-    if (packaged.overrides[dependency] !== data.npm_overrides[dependency]) {
-      throw invalid(
-        `opencode/package.json override ${dependency} must be exactly ${data.npm_overrides[dependency]}`,
-      );
-    }
+  if (rootPackage.dependencies && Object.keys(rootPackage.dependencies).length > 0) {
+    throw invalid("package.json must not declare runtime dependencies");
   }
 
-  // CI also installs the OpenCode 2 type workspace, so its lockfile follows the same rules.
-  for (const relative of ["opencode/package-lock.json", "typecheck/v2/package-lock.json"]) {
-    const packages = readJson(root, relative, fsOps).packages;
-    if (!packages || typeof packages !== "object" || Array.isArray(packages)) {
-      throw invalid(`${relative} packages must be an object`);
-    }
-    for (const [name, entry] of Object.entries(packages)) {
-      if (name === "") continue;
-      if (
-        !entry
-        || typeof entry !== "object"
-        || typeof entry.resolved !== "string"
-        || !/^https:\/\/registry\.npmjs\.org\/[^?#\s]+$/.test(entry.resolved)
-      ) {
-        throw invalid(`${relative} ${name} must include a canonical npm registry resolved URL`);
-      }
-      if (typeof entry.integrity !== "string" || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(entry.integrity)) {
-        throw invalid(`${relative} ${name} must include non-empty sha512 integrity`);
-      }
+  // CI installs the type workspace, the only npm dependencies OAK still has.
+  const typePackage = `${TYPE_WORKSPACE}/package.json`;
+  const typeLock = `${TYPE_WORKSPACE}/package-lock.json`;
+  const workspace = readJson(root, typePackage, fsOps);
+  if (workspace.dependencies && Object.keys(workspace.dependencies).length > 0) {
+    throw invalid(`${typePackage} must declare devDependencies only`);
+  }
+  assertExactKeys(workspace.overrides, EXACT_KEYS.overrides, `${typePackage} overrides`);
+  for (const dependency of EXACT_KEYS.overrides) {
+    if (workspace.overrides[dependency] !== data.npm_overrides[dependency]) {
+      throw invalid(`${typePackage} override ${dependency} must be exactly ${data.npm_overrides[dependency]}`);
     }
   }
-  const lock = readJson(root, "opencode/package-lock.json", fsOps);
+  const lock = readJson(root, typeLock, fsOps);
+  const packages = lock.packages;
+  if (!packages || typeof packages !== "object" || Array.isArray(packages)) {
+    throw invalid(`${typeLock} packages must be an object`);
+  }
+  for (const [name, entry] of Object.entries(packages)) {
+    if (name === "") continue;
+    if (
+      !entry
+      || typeof entry !== "object"
+      || typeof entry.resolved !== "string"
+      || !/^https:\/\/registry\.npmjs\.org\/[^?#\s]+$/.test(entry.resolved)
+    ) {
+      throw invalid(`${typeLock} ${name} must include a canonical npm registry resolved URL`);
+    }
+    if (typeof entry.integrity !== "string" || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(entry.integrity)) {
+      throw invalid(`${typeLock} ${name} must include non-empty sha512 integrity`);
+    }
+  }
   for (const dependency of EXACT_KEYS.overrides) {
-    const entry = lock.packages?.[`node_modules/${dependency}`];
+    const entry = packages[`node_modules/${dependency}`];
     if (entry?.version !== data.npm_overrides[dependency]) {
-      throw invalid(
-        `opencode/package-lock.json ${dependency} must resolve to ${data.npm_overrides[dependency]}`,
-      );
+      throw invalid(`${typeLock} ${dependency} must resolve to ${data.npm_overrides[dependency]}`);
     }
-    if (typeof entry.resolved !== "string" || !entry.resolved.startsWith("https://registry.npmjs.org/")) {
-      throw invalid(`opencode/package-lock.json ${dependency} must use the npm registry`);
+  }
+}
+
+function payloadSourceFiles(root, fsOps, relative = "opencode") {
+  const files = [];
+  for (const entry of fsOps.readdirSync(path.join(root, relative), { withFileTypes: true })) {
+    const child = `${relative}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules") files.push(...payloadSourceFiles(root, fsOps, child));
+    } else if (/\.(?:[cm]?js|[cm]?ts|tsx)$/.test(entry.name)) {
+      files.push(child);
     }
-    if (typeof entry.integrity !== "string" || !entry.integrity.startsWith("sha512-")) {
-      throw invalid(`opencode/package-lock.json ${dependency} must include sha512 integrity`);
+  }
+  return files;
+}
+
+function validateRuntimePayload(root, fsOps) {
+  for (const relative of ["opencode/package.json", "opencode/package-lock.json"]) {
+    let present = true;
+    try {
+      fsOps.lstatSync(path.join(root, relative));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      present = false;
+    }
+    if (present) throw invalid(`${relative} must not exist: OAK installs no npm dependencies`);
+  }
+  const statement = /(?:^|\n)[^\S\n]*(import|export)\s+(type\s+)?(?:[^;'"]*?\s+from\s*)?["']([^"']+)["']/g;
+  const dynamic = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  for (const relative of payloadSourceFiles(root, fsOps)) {
+    const contents = readText(root, relative, fsOps);
+    const specifiers = [
+      ...[...contents.matchAll(statement)].map((match) => ({ name: match[3], typeOnly: Boolean(match[2]) })),
+      ...[...contents.matchAll(dynamic)].map((match) => ({ name: match[1], typeOnly: false })),
+    ];
+    for (const { name, typeOnly } of specifiers) {
+      if (name.startsWith(".") || name.startsWith("node:")) continue;
+      if (PAYLOAD_VALUE_IMPORTS.has(name)) continue;
+      if (typeOnly && PAYLOAD_TYPE_IMPORTS.has(name)) continue;
+      throw invalid(`${relative} imports ${name}, which OpenCode does not provide to OAK`);
     }
   }
 }
@@ -397,7 +430,6 @@ function validateWorkflowActions(root, data, fsOps) {
   for (const relative of [
     ".github/workflows/check.yml",
     ".github/workflows/compatibility-canary.yml",
-    ".github/workflows/opencode-v2.yml",
   ]) {
     const workflow = readText(root, relative, fsOps);
     const seen = new Map([...approved.keys()].map((action) => [action, 0]));
@@ -500,14 +532,7 @@ function canonicalDocumentationPinBlock(data) {
 | Node image | ${data.external_refs.node_image.tag} | \`${data.external_refs.node_image.digest}\` |
 | pnpm | ${data.external_refs.pnpm.version} | exact version |
 | opencode-ai | ${data.external_refs.opencode_ai.version} | exact version |
-| @babel/core override | ${data.npm_overrides["@babel/core"]} | exact version |
-| brace-expansion override | ${data.npm_overrides["brace-expansion"]} | exact version |
-| cross-spawn override | ${data.npm_overrides["cross-spawn"]} | exact version |
-| effect override | ${data.npm_overrides.effect} | exact version |
-| glob override | ${data.npm_overrides.glob} | exact version |
-| seroval override | ${data.npm_overrides.seroval} | exact version |
-| seroval-plugins override | ${data.npm_overrides["seroval-plugins"]} | exact version |
-| zod override | ${data.npm_overrides.zod} | exact version |
+${EXACT_KEYS.overrides.map((dependency) => `| ${dependency} override | ${data.npm_overrides[dependency]} | exact version |`).join("\n")}
 <!-- supply-chain-pins:end -->`;
 }
 
@@ -532,14 +557,7 @@ function validateDocumentation(root, data, fsOps) {
       "| Node image |",
       "| pnpm |",
       "| opencode-ai |",
-      "| @babel/core override |",
-      "| brace-expansion override |",
-      "| cross-spawn override |",
-      "| effect override |",
-      "| glob override |",
-      "| seroval override |",
-      "| seroval-plugins override |",
-      "| zod override |",
+      ...EXACT_KEYS.overrides.map((dependency) => `| ${dependency} override |`),
     ].map((row) => actualBlock.indexOf(row));
     const rowsAreOrdered = rowPositions.every(
       (position, index) => position >= 0 && (index === 0 || position > rowPositions[index - 1]),
@@ -571,7 +589,6 @@ function validateDocumentation(root, data, fsOps) {
       ["sudo apt-get install -y sqlite3", "Ubuntu/Debian sqlite3 install command"],
       ["npm run check:release", "release gate"],
     ]],
-    ["docs/installation.md", [["npm ci --ignore-scripts", "frozen install command"]]],
     ["docs/compatibility.md", [
       ["core smoke", "core smoke contract"],
       ["default-config smoke", "default-config smoke contract"],
@@ -604,6 +621,7 @@ function validateDocumentation(root, data, fsOps) {
 
 function validateSurfaces(root, data, fsOps) {
   validatePackages(root, data, fsOps);
+  validateRuntimePayload(root, fsOps);
   validateAutomatedInstalls(root, fsOps);
   validateStarterConfig(root, fsOps);
   validateWorkflowActions(root, data, fsOps);

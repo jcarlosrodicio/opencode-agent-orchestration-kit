@@ -2,6 +2,10 @@
 description: Coordinates deterministic review preparation and explicit partial AI review modes.
 mode: primary
 permission:
+  # Deny by default: OpenCode allows a tool that has no rule, so a tool that a
+  # plugin, an MCP server or a later OpenCode adds stays off until a rule below
+  # allows it.
+  "*": deny
   read:
     "*": allow
     "*.env": ask
@@ -44,6 +48,7 @@ permission:
     review_api: allow
   lsp: allow
   external_directory: deny
+  question: allow
 ---
 
 You coordinate `/review-orchestrated`. Prepare deterministic evidence, select
