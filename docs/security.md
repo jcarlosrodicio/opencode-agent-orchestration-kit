@@ -69,9 +69,10 @@ What they do not guarantee:
   is not a sandbox. The options of a test or lint command, such as `--fix` or a
   report path, can also write files. To review code you do not trust, run
   OpenCode in a container or a virtual machine.
-- **Limits on the other agents.** `developer`, `designer`, `scoper`, `debugger`,
-  `evaluator` and `evolver` ask for anything outside their list, so with
-  `--auto` they can run any command that is not denied.
+- **Limits on the other agents.** `developer`, `designer`, `debugger`,
+  `evaluator` and `evolver` ask for anything outside their list, and `scoper` for
+  a shell command outside its list, so with `--auto` they can run any command
+  that is not denied.
 - **Secrets.** A Git read can print a file, `.env` included.
 
 If your project uses a test command that is not in the list, `reviewer` reports
@@ -105,10 +106,8 @@ would give every tool of that server, including those that write.
 
 Measured on OpenCode 1.19.6 and 2.6.4: with that rule `lead` received and ran
 the allowed tool and was not offered the server's other tool. The same rule in
-`OPENCODE_CONFIG_CONTENT` worked on both, but that variable replaces any value
-you already set and `oak doctor` does not see it. In the project's
-`opencode.json` it worked only on OpenCode 2, and in the `opencode.json` next to
-the agents on neither: the agent's own rules come after it.
+an `opencode.json` did not work on every version, because the agent's own rules
+can come after it.
 
 ### With RTK
 

@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
 
 import { CLOSED_SHELL, DEFAULT_DENY, agentPermissions, resolvePermission, roleViolations } from "./runtime-permission-policy.mjs";
 
@@ -164,7 +163,8 @@ test("a role that must start from deny is reported without its default, and name
 
 test("the 1.7.0 agents are reported, and the roles that build are not asked for a default deny", () => {
   for (const id of everyAgent) {
-    const before = execFileSync("git", ["show", `1438db4:opencode/agents/${id}.md`], { cwd: agentsDir, encoding: "utf8" });
+    // An agent of 1.7.0 is the one of 1.7.1 without its default deny.
+    const before = DEFAULT_DENY.includes(id) ? withoutDefaultDeny(id) : agent(id);
     const found = roleViolations(id, before).join("\n");
     if (DEFAULT_DENY.includes(id)) assert.match(found, MISSING_FIX, id);
     else assert.doesNotMatch(found, MISSING_FIX, id);
@@ -175,9 +175,16 @@ test("a default deny that is not first, or that a later wildcard reopens, is rep
   for (const [id, label, from, to, expected] of [
     ["scoper", "a default that asks", '  "*": deny\n', '  "*": ask\n', /start its permission block/],
     ["researcher", "a deny of one tool in place of the default", '  "*": deny\n', "  oak_unlisted_tool: deny\n", /start its permission block/],
-    ["reviewer", "a later wildcard of any length", '  external_directory: deny\n', '  external_directory: deny\n  "**": allow\n', /`\*\*` needs a tool name/],
-    ["review_tests", "a wildcard for every long name", '  external_directory: deny\n', '  external_directory: deny\n  "??????????????????*": allow\n', /`\?+\*` needs/],
-    ["lead", "a wildcard that starts the name", '  external_directory: deny\n', '  external_directory: deny\n  "*tool": allow\n', /`\*tool` needs/],
+    ["reviewer", "a later wildcard of any length", '  external_directory: deny\n', '  external_directory: deny\n  "**": allow\n', /`\*\*` reopens them/],
+    ["review_tests", "a wildcard for every long name", '  external_directory: deny\n', '  external_directory: deny\n  "??????????????????*": allow\n', /`\?+\*` reopens them/],
+    ["lead", "a wildcard that starts the name", '  external_directory: deny\n', '  external_directory: deny\n  "*tool": allow\n', /`\*tool` reopens them/],
+    ["reviewer", "a prefix of two characters", '  external_directory: deny\n', '  external_directory: deny\n  "ab*": allow\n', /`ab\*` reopens them/],
+    ["reviewer", "a wildcard that asks, which --auto approves", '  external_directory: deny\n', '  external_directory: deny\n  "*x": ask\n', /`\*x` reopens them/],
+    ["reviewer", "a wildcard with rules of its own", '  external_directory: deny\n', '  external_directory: deny\n  "*x":\n    foo: allow\n', /`\*x` reopens them/],
+    ["reviewer", "an escaped key that YAML reads as a wildcard", '  external_directory: deny\n', '  external_directory: deny\n  "\\x2a\\x2a": allow\n', /cannot check its permissions/],
+    ["reviewer", "a second permission block", /\n---\n/, '\npermission:\n  "*": allow\n---\n', /cannot check its permissions/],
+    ["reviewer", "a bare wildcard that YAML does not read as a name", '  "*": deny\n', "  *: deny\n", /cannot check its permissions/],
+    ["reviewer", "a lone carriage return that hides a second block", "mode: subagent\n", 'mode: subagent\rpermission:\r  "*": allow\n', /cannot check its permissions/],
   ]) {
     await t.test(`${id}: ${label}`, () => {
       assert.match(roleViolations(id, edited(id, from, to)).join("\n"), expected);
@@ -188,7 +195,7 @@ test("a default deny that is not first, or that a later wildcard reopens, is rep
 });
 
 test("a tool the user allows by name or by a prefix of three characters is theirs to allow", () => {
-  for (const rule of ["  fk_lookup: allow\n", '  "github_*": allow\n']) {
+  for (const rule of ["  fk_lookup: allow\n", '  "github_*": allow\n', '  "abc*": allow\n']) {
     assert.deepEqual(roleViolations("reviewer", edited("reviewer", "  external_directory: deny\n", `  external_directory: deny\n${rule}`)), []);
   }
 });

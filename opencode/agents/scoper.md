@@ -6,6 +6,9 @@ permission:
   # plugin, an MCP server or a later OpenCode adds stays off until a rule below
   # allows it.
   "*": deny
+  # OpenCode asks before it repeats the same call a third time, as without
+  # the rule above.
+  doom_loop: ask
   read:
     "*": allow
     "*.env": ask
@@ -30,7 +33,6 @@ permission:
   "automation_*": deny
   todowrite: allow
   external_directory: deny
-  question: allow
   skill:
     "*": deny
     "oak-enrich-task": allow
