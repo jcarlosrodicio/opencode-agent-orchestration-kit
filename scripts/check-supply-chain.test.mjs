@@ -690,24 +690,28 @@ test("surface validation rejects a lockfile not regenerated to the tar override"
   });
 });
 
-test("surface validation rejects runtime dependencies in the type workspace", () => {
-  withSurfaceFixture((root) => {
-    const relative = "typecheck/v2/package.json";
-    const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    packageData.dependencies = { "solid-js": "1.9.17" };
-    fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
-    assert.throws(() => checkSupplyChain(root), /typecheck\/v2\/package\.json must declare devDependencies only/);
+for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+  test(`surface validation rejects ${field} in the type workspace`, () => {
+    withSurfaceFixture((root) => {
+      const relative = "typecheck/v2/package.json";
+      const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
+      packageData[field] = { "solid-js": "1.9.17" };
+      fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
+      assert.throws(() => checkSupplyChain(root), new RegExp(`typecheck/v2/package\\.json must declare devDependencies only: remove ${field}`));
+    });
   });
-});
+}
 
-test("surface validation rejects root runtime dependencies", () => {
-  withSurfaceFixture((root) => {
-    const packageData = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-    packageData.dependencies = { "left-pad": "1.3.0" };
-    fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify(packageData)}\n`);
-    assert.throws(() => checkSupplyChain(root), /package\.json must not declare runtime dependencies/);
+for (const field of ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies"]) {
+  test(`surface validation rejects root ${field}`, () => {
+    withSurfaceFixture((root) => {
+      const packageData = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+      packageData[field] = field === "bundleDependencies" ? ["left-pad"] : { "left-pad": "1.3.0" };
+      fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify(packageData)}\n`);
+      assert.throws(() => checkSupplyChain(root), new RegExp(`package\\.json must not declare runtime dependencies: remove ${field}`));
+    });
   });
-});
+}
 
 for (const relative of ["opencode/package.json", "opencode/package-lock.json"]) {
   test(`surface validation rejects a shipped ${relative}`, () => {
@@ -726,6 +730,10 @@ for (const [label, source, name] of [
   ["a side-effect import", 'import "left-pad"\n', "left-pad"],
   ["a dynamic import", 'const pad = await import("left-pad")\n', "left-pad"],
   ["a multiline import", 'import {\n  a,\n  b,\n} from "lodash"\n', "lodash"],
+  ["an import without spaces", 'import{foo}from "some-package"\n', "some-package"],
+  ["a require", 'const dep = require("unapproved")\n', "unapproved"],
+  ["a dynamic import of a template literal", "await import(`left-pad`)\n", "left-pad"],
+  ["a second import on the same line", 'import {} from "solid-js"; import "unapproved";\n', "unapproved"],
 ]) {
   test(`payload validation rejects ${label}`, () => {
     withSurfaceFixture((root) => {
@@ -735,6 +743,26 @@ for (const [label, source, name] of [
         (error) => error.code === "INVALID_SUPPLY_CHAIN"
           && error.message === `opencode/plugins/extra.ts imports ${name}, which OpenCode does not provide to OAK`,
       );
+    });
+  });
+}
+
+test("payload validation reads .jsx files", () => {
+  withSurfaceFixture((root) => {
+    fs.writeFileSync(path.join(root, "opencode/plugins/extra.jsx"), 'import pad from "left-pad"\n');
+    assert.throws(() => checkSupplyChain(root), /opencode\/plugins\/extra\.jsx imports left-pad/);
+  });
+});
+
+for (const [label, source] of [
+  ["a dynamic import of a variable", "const name = 'x'\nawait import(name)\n"],
+  ["a require of an expression", 'require("left" + "-pad")\n'],
+  ["a template with a substitution", "await import(`${base}/x`)\n"],
+]) {
+  test(`payload validation rejects ${label}`, () => {
+    withSurfaceFixture((root) => {
+      fs.writeFileSync(path.join(root, "opencode/plugins/extra.ts"), source);
+      assert.throws(() => checkSupplyChain(root), /opencode\/plugins\/extra\.ts loads a module whose name is not a string literal/);
     });
   });
 }

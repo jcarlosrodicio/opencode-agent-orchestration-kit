@@ -778,7 +778,6 @@ test("[D009] doctor diagnostic executable-scripts follows approved manifest mode
     "doctor.sh",
     "rollback.sh",
     "scripts/check.sh",
-    "scripts/opencode-compat-smoke.sh",
     "scripts/package-smoke.sh",
   ]) {
     put(path.join(sourceOnly.root, "repo"), relative, "#!/usr/bin/env bash\n", 0o755);
@@ -1753,6 +1752,8 @@ test("install and upgrade refuse an unsupported OpenCode before changing anythin
     "no binary": [() => ({ status: null, error: Object.assign(new Error("spawn opencode ENOENT"), { code: "ENOENT" }) }), /could not read the OpenCode version/],
     "failing binary": [() => ({ status: 1, stdout: "", stderr: "crash" }), /could not read the OpenCode version/],
     "unreadable banner": [() => ({ status: 0, stdout: "opencode dev\n", stderr: "" }), /could not read the OpenCode version/],
+    "two versions": [() => ({ status: 0, stdout: "opencode v2.6.4\n1.18.4\n", stderr: "" }), /could not read the OpenCode version/],
+    "a version and more text": [() => ({ status: 0, stdout: "opencode v2.6.4\nupdate available\n", stderr: "" }), /could not read the OpenCode version/],
     "runner throws": [() => { throw new Error("timeout"); }, /could not read the OpenCode version/],
   };
   for (const [label, [commandRunner, message]] of Object.entries(runners)) {

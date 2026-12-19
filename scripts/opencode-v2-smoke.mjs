@@ -150,8 +150,24 @@ async function main() {
     });
   }
   try {
+    for (const dir of ["home", "data", "cache", "state", "npm", "pack", "extracted"]) fs.mkdirSync(path.join(smokeRoot, dir), { recursive: true });
+    // The default smoke loads what npm ships: pack the kit and load the extracted
+    // starter configuration as it is.
+    let source = path.join(ROOT, "opencode");
+    if (mode === "default") {
+      const packed = spawnSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", path.join(smokeRoot, "pack")], {
+        cwd: ROOT,
+        env: { PATH: process.env.PATH, HOME: path.join(smokeRoot, "home"), npm_config_cache: path.join(smokeRoot, "npm") },
+        encoding: "utf8",
+      });
+      const name = packed.status === 0 ? JSON.parse(packed.stdout)?.[0]?.filename : null;
+      if (typeof name !== "string" || path.basename(name) !== name) throw new Error("npm pack did not report one tarball");
+      const extracted = spawnSync("tar", ["-xzf", path.join(smokeRoot, "pack", name), "-C", path.join(smokeRoot, "extracted")]);
+      if (extracted.status !== 0) throw new Error("the packed tarball did not extract");
+      source = path.join(smokeRoot, "extracted", "package", "opencode");
+    }
     const config = path.join(smokeRoot, "config", "opencode");
-    fs.cpSync(path.join(ROOT, "opencode"), config, {
+    fs.cpSync(source, config, {
       recursive: true,
       filter: (source) => !source.split(path.sep).some((part) => part === "node_modules" || part === ".oak"),
     });
@@ -160,16 +176,9 @@ async function main() {
     if (mode === "core") {
       parsed.plugin = [];
       fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
-    } else {
-      if (Object.hasOwn(parsed, "plugin")) {
-        throw new Error("the default config must not declare external plugins");
-      }
-      if (verifyCatalog) {
-        parsed.provider = { ...(parsed.provider ?? {}), "oak-catalog": CATALOG_PROVIDER };
-        fs.writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
-      }
+    } else if (Object.hasOwn(parsed, "plugin")) {
+      throw new Error("the default config must not declare external plugins");
     }
-    for (const dir of ["home", "data", "cache", "state", "npm"]) fs.mkdirSync(path.join(smokeRoot, dir), { recursive: true });
     const env = {
       PATH: process.env.PATH,
       HOME: path.join(smokeRoot, "home"),
@@ -207,7 +216,12 @@ async function main() {
       const wrapper = path.join(smokeRoot, "bin", "opencode");
       fs.mkdirSync(path.dirname(wrapper), { recursive: true });
       fs.writeFileSync(wrapper, catalogWrapper(request), { mode: 0o755 });
-      const catalogEnv = { ...env, OPENCODE_BIN: wrapper };
+      // The probe provider reaches only this step, so the starter configuration stays as shipped.
+      const catalogEnv = {
+        ...env,
+        OPENCODE_BIN: wrapper,
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { "oak-catalog": CATALOG_PROVIDER } }),
+      };
       try {
         run(wrapper, ["service", "set", "port", String(await freePort())], catalogEnv);
         const models = parseCatalogCount(

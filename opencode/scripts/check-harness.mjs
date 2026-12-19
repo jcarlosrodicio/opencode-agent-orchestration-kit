@@ -1445,9 +1445,12 @@ function localPathFromString(value) {
   return rel;
 }
 
-// Files that OAK 2.0.0 removed with OpenCode 1. Past evolution runs still name
-// them, and their records stay as they were written.
-const RETIRED_PATHS = new Set(["plugins/token-tree-usage.tsx", "tui.json", "package.json", "package-lock.json"]);
+// Files that OAK 2.0.0 removed with OpenCode 1, named by the one past evolution
+// run that still does. Records stay as they were written; a new one may not.
+const RETIRED_PATHS = new Map([[
+  "docs/ai/evolution/runs/iteration-010-token-plugin-sidebar-content/change_manifest.json",
+  new Set(["plugins/token-tree-usage.tsx", "tui.json", "package.json", "package-lock.json"]),
+]]);
 
 function checkReferencedJsonPaths(rel, json) {
   if (!json) return;
@@ -1455,7 +1458,7 @@ function checkReferencedJsonPaths(rel, json) {
 
   for (const value of collectReferencedPathStrings(json)) {
     const localPath = localPathFromString(value);
-    if (!localPath || RETIRED_PATHS.has(localPath)) continue;
+    if (!localPath || RETIRED_PATHS.get(rel)?.has(localPath)) continue;
 
     const candidates = localPath.startsWith("docs/")
       ? [localPath]

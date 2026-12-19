@@ -251,7 +251,10 @@ export function detectOpenCode(commandRunner, compatibility) {
   }
   if (observed?.status !== 0 || observed?.error) return { version: null, supported: false };
   // OpenCode 2 prints `opencode v<version>`; OpenCode 1 prints the bare version.
-  const banner = String(observed.stdout ?? "").split(/\r?\n/, 1)[0].trim().replace(/^opencode\s+/, "");
+  // Anything more is not a version OAK can trust.
+  const lines = String(observed.stdout ?? "").trim().split(/\r?\n/);
+  if (lines.length !== 1) return { version: null, supported: false };
+  const banner = lines[0].trim().replace(/^opencode\s+/, "");
   let version;
   try {
     version = parseRuntimeVersion(banner, "OpenCode").canonical;

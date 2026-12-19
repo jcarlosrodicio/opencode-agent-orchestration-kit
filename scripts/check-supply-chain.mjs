@@ -219,16 +219,19 @@ function validatePackages(root, data, fsOps) {
     validateInstallLine(command, `package.json#scripts.${script}`);
   }
 
-  if (rootPackage.dependencies && Object.keys(rootPackage.dependencies).length > 0) {
-    throw invalid("package.json must not declare runtime dependencies");
+  // npm installs every one of these with the package, or asks its user to.
+  const installed = ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"];
+  const declared = (manifest) => installed.find((field) => manifest[field] && Object.keys(manifest[field]).length > 0);
+  if (declared(rootPackage)) {
+    throw invalid(`package.json must not declare runtime dependencies: remove ${declared(rootPackage)}`);
   }
 
   // CI installs the type workspace, the only npm dependencies OAK still has.
   const typePackage = `${TYPE_WORKSPACE}/package.json`;
   const typeLock = `${TYPE_WORKSPACE}/package-lock.json`;
   const workspace = readJson(root, typePackage, fsOps);
-  if (workspace.dependencies && Object.keys(workspace.dependencies).length > 0) {
-    throw invalid(`${typePackage} must declare devDependencies only`);
+  if (declared(workspace)) {
+    throw invalid(`${typePackage} must declare devDependencies only: remove ${declared(workspace)}`);
   }
   assertExactKeys(workspace.overrides, EXACT_KEYS.overrides, `${typePackage} overrides`);
   for (const dependency of EXACT_KEYS.overrides) {
@@ -269,7 +272,7 @@ function payloadSourceFiles(root, fsOps, relative = "opencode") {
     const child = `${relative}/${entry.name}`;
     if (entry.isDirectory()) {
       if (entry.name !== "node_modules") files.push(...payloadSourceFiles(root, fsOps, child));
-    } else if (/\.(?:[cm]?js|[cm]?ts|tsx)$/.test(entry.name)) {
+    } else if (/\.(?:[cm]?[jt]sx?)$/.test(entry.name)) {
       files.push(child);
     }
   }
@@ -287,13 +290,20 @@ function validateRuntimePayload(root, fsOps) {
     }
     if (present) throw invalid(`${relative} must not exist: OAK installs no npm dependencies`);
   }
-  const statement = /(?:^|\n)[^\S\n]*(import|export)\s+(type\s+)?(?:[^;'"]*?\s+from\s*)?["']([^"']+)["']/g;
-  const dynamic = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  // `import x from "m"`, `import{x}from"m"`, `import "m"`, `export * from "m"`.
+  const statement = /(?:^|[\n;])[^\S\n]*(?:import|export)\s*(type\s+)?(?:[\w$*{},\s]*?\bfrom\s*)?(["'`])([^"'`]+)\2/g;
+  // `import("m")` and `require("m")`, with any quote.
+  const call = /\b(?:import|require)\s*\(\s*(["'`])([^"'`$]+)\1\s*\)/g;
+  // Any other loading form names a module that cannot be checked.
+  const unchecked = /\b(?:import|require)\s*\((?!\s*(["'`])[^"'`$]+\1\s*\))/;
   for (const relative of payloadSourceFiles(root, fsOps)) {
     const contents = readText(root, relative, fsOps);
+    if (unchecked.test(contents)) {
+      throw invalid(`${relative} loads a module whose name is not a string literal, so the check cannot read it`);
+    }
     const specifiers = [
-      ...[...contents.matchAll(statement)].map((match) => ({ name: match[3], typeOnly: Boolean(match[2]) })),
-      ...[...contents.matchAll(dynamic)].map((match) => ({ name: match[1], typeOnly: false })),
+      ...[...contents.matchAll(statement)].map((match) => ({ name: match[3], typeOnly: Boolean(match[1]) })),
+      ...[...contents.matchAll(call)].map((match) => ({ name: match[2], typeOnly: false })),
     ];
     for (const { name, typeOnly } of specifiers) {
       if (name.startsWith(".") || name.startsWith("node:")) continue;

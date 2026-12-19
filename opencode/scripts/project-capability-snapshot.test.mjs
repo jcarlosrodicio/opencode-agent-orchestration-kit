@@ -168,7 +168,7 @@ test("repo_root is an absolute path", () => {
 // ── Test 7: Module export works ─────────────────────────────────────────
 
 test("script exports generateSnapshot function", async () => {
-  const mod = await import(scriptPath);
+  const mod = await import("./project-capability-snapshot.mjs");
   assert.equal(typeof mod.generateSnapshot, "function");
 });
 

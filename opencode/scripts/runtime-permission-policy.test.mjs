@@ -66,7 +66,7 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["designer", "every RTK command", '    "ls *": allow\n', '    "ls *": allow\n    "rtk *": allow\n', /through RTK without asking: `rtk proxy/],
     ["developer", "every RTK command, before its refusals", '    "*": ask\n', '    "*": ask\n    "rtk *": allow\n', /through RTK without asking: `rtk proxy/],
     ["researcher", "edits without asking", '    "*": ask\n    # OpenCode', '    "*": allow\n    # OpenCode', /edits the code without asking/],
-    ["researcher", "removes a worktree after asking", '    "/*": deny\n', "", /can remove an OpenCode worktree: edit resolves to ask/],
+    ["researcher", "removes a worktree after asking", '    "/*": deny\n', "", /can remove an OpenCode worktree: edit resolves to ask for an absolute path \(\*\)/],
     ["specifier", "edits anything after asking", /\n  edit:\n(?:    .*\n)+/, "\n  edit: ask\n", /can remove an OpenCode worktree/],
     ["reviewer", "no rule about delegation", "  task: deny\n", "", /delegate to an agent that writes/, true],
     ["reviewer", "refuses only one delegate", "  task: deny\n", "  task:\n    developer: deny\n", /delegate to an agent that writes/, true],
@@ -105,6 +105,11 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["developer", "the older tools block", "mode: all", "mode: all\ntools:\n  bash: true", /write one rule per line/],
     ["reviewer", "no default deny", DEFAULT_DENY_RULE, "\n", /allows a tool it does not name: start its permission block with "\*": deny/],
     ["scoper", "a default that asks", '  "*": deny\n  read:', '  "*": ask\n  read:', /allows a tool it does not name/],
+    ["researcher", "a deny of one tool in place of the default", '  "*": deny\n  read:', "  oak_unlisted_tool: deny\n  read:", /allows a tool it does not name/],
+    ["review_tests", "a default deny that is not the first rule", "  external_directory: deny\n", '  external_directory: deny\n  "*": deny\n', /allows a tool it does not name/, true],
+    ["researcher", "a deny of Linux paths only", '    "/*": deny\n', '    "/home/*": deny\n', /can remove an OpenCode worktree: edit resolves to ask for an absolute path \(\*\)/],
+    ["specifier", "a later rule for another absolute path", '    "/*": deny\n', '    "/*": deny\n    "/opt/*": ask\n', /can remove an OpenCode worktree: edit resolves to ask for an absolute path \(\/opt\/\*\)/],
+    ["researcher", "a later rule for the home folder", '    "/*": deny\n', '    "/*": deny\n    "~/*": ask\n', /can remove an OpenCode worktree/],
     ["lead", "a default deny that a later wildcard undoes", "  external_directory: deny\n", '  external_directory: deny\n  "*tool": allow\n', /allows a tool it does not name/],
   ]) {
     // The last column starts from the agent without its default deny, to reach

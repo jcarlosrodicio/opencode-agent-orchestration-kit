@@ -132,7 +132,11 @@ export function roleViolations(agent, text) {
   }
   const violations = [];
   const decide = (name, value) => resolvePermission(toolRules(permissions, name), value);
-  if (DEFAULT_DENY.includes(agent) && decide("oak_unlisted_tool", "*") !== "deny") {
+  // The first rule must be the default: one placed later overrides the rules
+  // before it. A tool the user allows by name or prefix is theirs to allow.
+  const [first] = Object.entries(permissions);
+  const unnamed = ["oak_unlisted_tool", "unlisted"].some((tool) => decide(tool, "*") !== "deny");
+  if (DEFAULT_DENY.includes(agent) && (first?.[0] !== "*" || first[1] !== "deny" || unnamed)) {
     violations.push('allows a tool it does not name: start its permission block with "*": deny');
   }
   for (const file of ENVIRONMENT_FILES) {
@@ -161,10 +165,18 @@ export function roleViolations(agent, text) {
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
   // `opencode_worktree_remove` follows `edit` on the worktree's absolute path,
-  // and `--auto` approves an ask.
-  const worktree = decide("edit", "/home/user/.local/share/opencode/worktree/a1b2c3/feature");
-  if (DEFAULT_DENY.includes(agent) && worktree !== "deny") {
-    violations.push(`can remove an OpenCode worktree: edit resolves to ${worktree} for an absolute path; add "/*": deny to edit`);
+  // and `--auto` approves an ask. No rule that can match an absolute path may
+  // follow the last deny of every path.
+  if (DEFAULT_DENY.includes(agent)) {
+    const own = Object.entries(toolRules(permissions, "edit"));
+    // Without a rule for every path, OpenCode allows the rest.
+    const rules = own[0]?.[0] === "*" ? own : [["*", "allow"], ...own];
+    const from = rules.findLastIndex(([pattern, decision]) => ["*", "/*"].includes(pattern) && decision === "deny");
+    const absolute = rules.slice(from + 1)
+      .find(([pattern, decision]) => decision !== "deny" && /^(?:[*?/~]|\$HOME)/.test(pattern));
+    if (absolute) {
+      violations.push(`can remove an OpenCode worktree: edit resolves to ${absolute[1]} for an absolute path (${absolute[0]}); end edit with "/*": deny`);
+    }
   }
   if (agent === "developer" && open("external_directory")) {
     violations.push(`external_directory must be deny, not ${open("external_directory")}: evidence stays in the project`);

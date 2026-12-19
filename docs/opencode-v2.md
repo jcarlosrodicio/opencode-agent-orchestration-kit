@@ -35,8 +35,10 @@ What `oak doctor` may ask for afterwards:
   not delete `node_modules`, in case you added your own. Remove it if you did
   not.
 - **A `package.json` you kept** becomes your own file. The kit's
-  `package-lock.json` is removed when you had not changed it, so run
-  `npm install` there if you still need those dependencies.
+  `package-lock.json` is removed when you had not changed it. Run
+  `npm install` there only once you keep OAK 2: `oak rollback` refuses while a
+  `package-lock.json` it did not write is in place, so move yours aside before
+  you roll back.
 - **An agent you kept** (`--keep agents/....md`) lacks the OAK 2 permission
   rules: `"*": deny` at the top of every role that judges, researches or
   coordinates, and `"/*": deny` under `edit` for `researcher` and `specifier`.
