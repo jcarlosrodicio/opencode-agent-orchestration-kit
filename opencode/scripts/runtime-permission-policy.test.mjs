@@ -182,6 +182,7 @@ test("a default deny that is not first, or that a later wildcard reopens, is rep
     ["reviewer", "a wildcard that asks, which --auto approves", '  external_directory: deny\n', '  external_directory: deny\n  "*x": ask\n', /`\*x` reopens them/],
     ["reviewer", "a wildcard with rules of its own", '  external_directory: deny\n', '  external_directory: deny\n  "*x":\n    foo: allow\n', /`\*x` reopens them/],
     ["reviewer", "an escaped key that YAML reads as a wildcard", '  external_directory: deny\n', '  external_directory: deny\n  "\\x2a\\x2a": allow\n', /cannot check its permissions/],
+    ["reviewer", "an escaped top-level key that YAML reads as tools", "mode: subagent\n", 'mode: subagent\n"tool\\x73":\n  github_x: true\n', /cannot check its permissions/],
     ["reviewer", "a second permission block", /\n---\n/, '\npermission:\n  "*": allow\n---\n', /cannot check its permissions/],
     ["reviewer", "a bare wildcard that YAML does not read as a name", '  "*": deny\n', "  *: deny\n", /cannot check its permissions/],
     ["reviewer", "a lone carriage return that hides a second block", "mode: subagent\n", 'mode: subagent\rpermission:\r  "*": allow\n', /cannot check its permissions/],

@@ -71,8 +71,8 @@ What they do not guarantee:
   OpenCode in a container or a virtual machine.
 - **Limits on the other agents.** `developer`, `designer`, `debugger`,
   `evaluator` and `evolver` ask for anything outside their list, and `scoper` for
-  a shell command outside its list, so with `--auto` they can run any command
-  that is not denied.
+  a shell command outside its list or an edit under `docs/ai/`, so with
+  `--auto` they can run any command that is not denied.
 - **Secrets.** A Git read can print a file, `.env` included.
 
 If your project uses a test command that is not in the list, `reviewer` reports
