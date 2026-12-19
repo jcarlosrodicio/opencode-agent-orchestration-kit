@@ -43,9 +43,9 @@ only approves what would ask:
   `reviewer`, the focused reviewers, `review_coordinator`, `researcher`,
   `specifier` and `scoper` begin their `permission` block with `"*": deny`, so
   they receive only the tools they name. OpenCode otherwise allows a tool that
-  has no rule, which is how the tools of a plugin or an MCP server, Code Mode
-  (`execute`) and OpenCode's own session and automation tools reached them in
-  OAK 1.7.
+  has no rule, which is how the tools of a plugin or an MCP server reached them
+  up to OAK 1.7.0, as Code Mode (`execute`) and OpenCode's own session and
+  automation tools did before 1.7.0.
 - `lead`, `reviewer`, `review_coordinator` and the focused reviewers cannot edit
   files with OpenCode's tools, and their shell runs only a short list: Git reads,
   a few read-only `oak` queries, the kit's own preparation scripts, and test,
@@ -59,9 +59,11 @@ only approves what would ask:
   it, `opencode_worktree_remove`: `developer` and `designer` also refuse
   absolute paths under `edit`, and edit the project as before. That tool
   removes any worktree OpenCode manages for the project, whoever created it,
-  uncommitted changes included, and none of another project. It does not cover
-  the shell: `git worktree remove` asks in `developer` and `designer`, and
-  `--auto` approves it.
+  uncommitted changes included, and none of another project. Measured with
+  OpenCode 2.6.0 and 2.6.4 on macOS; the rule relies on the worktree's path
+  starting with `/`, as it does on macOS and Linux. It does not cover the
+  shell: `git worktree remove` asks in `developer` and `designer`, and `--auto`
+  approves it.
 - In `lead`, the reviewers, `researcher` and `specifier`, redirection and
   Git's `--output` are refused. The kit commands they may run change no project
   file: they write the review workspace, under `.opencode/runs/`, and Git
@@ -105,32 +107,49 @@ What they do not guarantee:
   report path, can also write files. To review code you do not trust, run
   OpenCode in a container or a virtual machine.
 - **Limits on the other agents.** `developer`, `designer`, `debugger`,
-  `evaluator` and `evolver` ask for anything outside their list, so with
+  `evaluator` and `evolver` ask for anything outside their list, and `scoper` for
+  a shell command outside its list or an edit under `docs/ai/`, so with
   `--auto` they can run any command that is not denied, `git worktree remove`
-  included. They do not start from
-  deny, so they receive the tools of your MCP servers and plugins.
+  included. The five that are not `scoper` do not start from deny, so they
+  receive the tools of your MCP servers and plugins.
 - **Secrets.** A Git read can print a file, `.env` included.
-- **Your own configuration.** A rule in `opencode.json` or
+- **Your own configuration.** A rule in the project's `opencode.json` or in
   `OPENCODE_CONFIG_CONTENT` applies after the agent's file. `oak check` and
   `oak doctor` read the agent files, not those layers.
 
 ### Give one MCP tool to one agent
 
-The roles that start from deny receive no MCP tool. MCP tools are named
-`<server>_<tool>`. Allow the exact tool for the agent that needs it, in
-`opencode.json`:
+The roles that start from deny receive no MCP or plugin tool. MCP tools are
+named `<server>_<tool>`. Allow the exact tool for the agent that needs it, in a
+place OpenCode reads after the agent's `"*": deny`:
 
-```json
-{
-  "agent": {
-    "lead": { "permission": { "github_search_issues": "allow" } }
-  }
-}
-```
+- The agent's own file, after `"*": deny`:
 
-`"github_*": allow` would give every tool of that server, including those that
-write. Measured on 2.6.4: with the exact rule, `lead` received and ran the
-allowed tool and was not offered the server's other tool.
+  ```yaml
+  permission:
+    "*": deny
+    # ...the kit's rules...
+    github_search_issues: allow
+  ```
+
+  The file then differs from the kit's: keep it with `oak upgrade --keep` and
+  merge the kit's changes when `oak doctor` reports them.
+- The `OPENCODE_CONFIG_CONTENT` variable:
+
+  ```bash
+  export OPENCODE_CONFIG_CONTENT='{
+    "agent": { "lead": { "permission": { "github_search_issues": "allow" } } }
+  }'
+  ```
+
+The global `opencode.json`, in the folder that holds the kit's agents, does not
+work: OpenCode 2.6.4 applies the agent's file after it, and `"*": deny` refuses
+the tool. `"github_*": allow` would give every tool of that server, including
+those that write.
+
+Measured on OpenCode 2.6.4: with the rule in either place, `lead` received the
+allowed tool; with the rule in its file, it ran it and was not offered the
+server's other tool.
 
 If your project uses a test command that is not in the list, `reviewer` reports
 it as a limitation. Allow the exact command, without a wildcard, so it cannot be

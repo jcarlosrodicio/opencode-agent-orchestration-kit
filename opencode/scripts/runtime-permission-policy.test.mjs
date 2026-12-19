@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CLOSED_SHELL, agentPermissions, resolvePermission, roleViolations } from "./runtime-permission-policy.mjs";
+import { CLOSED_SHELL, DEFAULT_DENY, agentPermissions, resolvePermission, roleViolations } from "./runtime-permission-policy.mjs";
 
 const agentsDir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "agents");
 const agent = (id) => fs.readFileSync(path.join(agentsDir, `${id}.md`), "utf8");
@@ -13,7 +13,7 @@ const bash = (id, command) => resolvePermission(agentPermissions(agent(id)).bash
 
 const DEFAULT_DENY_RULE = /\n  # Deny by default:[^\n]*\n(?:  #[^\n]*\n)*  "\*": deny\n/;
 
-/** The agent without its first rule, as an installation kept from OAK 1 has it. */
+/** The agent without its first rule, as an installation kept from OAK 1.7.0 has it. */
 function withoutDefaultDeny(id) {
   const text = agent(id).replace(DEFAULT_DENY_RULE, "\n");
   assert.notEqual(text, agent(id), `${id} has no default deny`);
@@ -105,15 +105,15 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["review_tests", "a shell rule under another tool", "  websearch: deny", '  websearch: deny\n    "shell canary*": allow', /write one rule per line/],
     ["reviewer", "a field of OpenCode 2's own format", "mode: subagent", "mode: subagent\nrequest:\n  body:\n    temperature: 0.1", /OpenCode 2 ignores it in an agent that has `request`/],
     ["developer", "the older tools block", "mode: all", "mode: all\ntools:\n  bash: true", /write one rule per line/],
-    ["reviewer", "no default deny", DEFAULT_DENY_RULE, "\n", /allows a tool it does not name: start its permission block with "\*": deny/],
-    ["scoper", "a default that asks", '  "*": deny\n  read:', '  "*": ask\n  read:', /allows a tool it does not name/],
-    ["researcher", "a deny of one tool in place of the default", '  "*": deny\n  read:', "  oak_unlisted_tool: deny\n  read:", /allows a tool it does not name/],
-    ["review_tests", "a default deny that is not the first rule", "  external_directory: deny\n", '  external_directory: deny\n  "*": deny\n', /allows a tool it does not name/, true],
+    ["reviewer", "no default deny", DEFAULT_DENY_RULE, "\n", /lacks the fix of OAK 1\.7\.1: start its permission block with "\*": deny/],
+    ["scoper", "a default that asks", /\n  "\*": deny\n/, '\n  "*": ask\n', /receives the MCP and plugin tools/],
+    ["researcher", "a deny of one tool in place of the default", /\n  "\*": deny\n/, "\n  oak_unlisted_tool: deny\n", /receives the MCP and plugin tools/],
+    ["review_tests", "a default deny that is not the first rule", "  external_directory: deny\n", '  external_directory: deny\n  "*": deny\n', /receives the MCP and plugin tools/, true],
     ["researcher", "a deny of Linux paths only", '    "/*": deny\n', '    "/home/*": deny\n', /can remove an OpenCode worktree: edit resolves to ask for an absolute path \(\*\)/],
     ["specifier", "a later rule for another absolute path", '    "/*": deny\n', '    "/*": deny\n    "/opt/*": ask\n', /can remove an OpenCode worktree: edit resolves to ask for an absolute path \(\/opt\/\*\)/],
     ["researcher", "a later rule for the home folder", '    "/*": deny\n', '    "/*": deny\n    "~/*": ask\n', /can remove an OpenCode worktree/],
-    ["researcher", "a later wildcard of any length with two named refusals", '  "*": deny\n  read:', '  "*": deny\n  "**": allow\n  oak_unlisted_tool: deny\n  unlisted: deny\n  read:', /allows a tool it does not name: `\*\*` needs a tool name/],
-    ["reviewer", "a wildcard for every long name", "  external_directory: deny\n", '  external_directory: deny\n  "??????????????????*": allow\n', /allows a tool it does not name: `\?+\*` needs/],
+    ["researcher", "a later wildcard of any length with two named refusals", /\n  "\*": deny\n/, '\n  "*": deny\n  "**": allow\n  oak_unlisted_tool: deny\n  unlisted: deny\n', /`\*\*` reopens them/],
+    ["reviewer", "a wildcard for every long name", "  external_directory: deny\n", '  external_directory: deny\n  "??????????????????*": allow\n', /`\?+\*` reopens them/],
     ["researcher", "an escaped slash in a quoted key", '    "/*": deny\n', '    "/*": deny\n    "\\u002fopt/*": ask\n', /write one rule per line/],
     ["specifier", "an escaped slash YAML also decodes", '    "/*": deny\n', '    "/*": deny\n    "\\/opt/*": ask\n', /write one rule per line/],
     ["reviewer", "an escaped field OpenCode 2 reads as request", "\npermission:\n", '\n"\\u0072equest": {}\npermission:\n', /write one rule per line/],
@@ -122,7 +122,7 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["reviewer", "a tagged key", "\npermission:\n", "\n!!str request: {}\npermission:\n", /write one rule per line/],
     ["reviewer", "an anchored key", "\npermission:\n", "\n&field request: {}\npermission:\n", /write one rule per line/],
     ["reviewer", "a second permission block", "\npermission:\n", '\npermission:\n  "*": allow\npermission:\n', /write one rule per line/],
-    ["lead", "a default deny that a later wildcard undoes", "  external_directory: deny\n", '  external_directory: deny\n  "*tool": allow\n', /allows a tool it does not name: `\*tool`/],
+    ["lead", "a default deny that a later wildcard undoes", "  external_directory: deny\n", '  external_directory: deny\n  "*tool": allow\n', /`\*tool` reopens them/],
   ]) {
     // The last column starts from the agent without its default deny, to reach
     // the rule behind it.
@@ -167,5 +167,58 @@ test("a command keeps its permission when RTK rewrites it", () => {
     }
     // RTK turns `npm run lint` into this, which runs ESLint and not the script.
     assert.notEqual(bash(id, "rtk lint"), "allow", id);
+  }
+});
+
+// 1.7.1: the roles that judge, research or coordinate start from deny, so the
+// tools of an MCP server or a plugin reach them only when a rule names them.
+const MISSING_FIX = /lacks the fix of OAK 1\.7\.1/;
+
+test("a role that must start from deny is reported without its default, and names the missing fix", () => {
+  for (const id of DEFAULT_DENY) {
+    const text = edited(id, DEFAULT_DENY_RULE, "\n");
+    const found = roleViolations(id, text).join("\n");
+    assert.match(found, MISSING_FIX, id);
+    assert.match(found, /start its permission block with "\*": deny/, id);
+  }
+});
+
+test("the 1.7.0 agents are reported, and the roles that build are not asked for a default deny", () => {
+  for (const id of everyAgent) {
+    // An agent of 1.7.0 is the one of 1.7.1 without its default deny.
+    const before = DEFAULT_DENY.includes(id) ? withoutDefaultDeny(id) : agent(id);
+    const found = roleViolations(id, before).join("\n");
+    if (DEFAULT_DENY.includes(id)) assert.match(found, MISSING_FIX, id);
+    else assert.doesNotMatch(found, MISSING_FIX, id);
+  }
+});
+
+test("a default deny that is not first, or that a later wildcard reopens, is reported", async (t) => {
+  for (const [id, label, from, to, expected] of [
+    ["scoper", "a default that asks", '  "*": deny\n', '  "*": ask\n', /start its permission block/],
+    ["researcher", "a deny of one tool in place of the default", '  "*": deny\n', "  oak_unlisted_tool: deny\n", /start its permission block/],
+    ["reviewer", "a later wildcard of any length", '  external_directory: deny\n', '  external_directory: deny\n  "**": allow\n', /`\*\*` reopens them/],
+    ["review_tests", "a wildcard for every long name", '  external_directory: deny\n', '  external_directory: deny\n  "??????????????????*": allow\n', /`\?+\*` reopens them/],
+    ["lead", "a wildcard that starts the name", '  external_directory: deny\n', '  external_directory: deny\n  "*tool": allow\n', /`\*tool` reopens them/],
+    ["reviewer", "a prefix of two characters", '  external_directory: deny\n', '  external_directory: deny\n  "ab*": allow\n', /`ab\*` reopens them/],
+    ["reviewer", "a wildcard that asks, which --auto approves", '  external_directory: deny\n', '  external_directory: deny\n  "*x": ask\n', /`\*x` reopens them/],
+    ["reviewer", "a wildcard with rules of its own", '  external_directory: deny\n', '  external_directory: deny\n  "*x":\n    foo: allow\n', /`\*x` reopens them/],
+    ["reviewer", "an escaped key that YAML reads as a wildcard", '  external_directory: deny\n', '  external_directory: deny\n  "\\x2a\\x2a": allow\n', /cannot check its permissions/],
+    ["reviewer", "an escaped top-level key that YAML reads as tools", "mode: subagent\n", 'mode: subagent\n"tool\\x73":\n  github_x: true\n', /cannot check its permissions/],
+    ["reviewer", "a second permission block", /\n---\n/, '\npermission:\n  "*": allow\n---\n', /cannot check its permissions/],
+    ["reviewer", "a bare wildcard that YAML does not read as a name", '  "*": deny\n', "  *: deny\n", /cannot check its permissions/],
+    ["reviewer", "a lone carriage return that hides a second block", "mode: subagent\n", 'mode: subagent\rpermission:\r  "*": allow\n', /cannot check its permissions/],
+  ]) {
+    await t.test(`${id}: ${label}`, () => {
+      assert.match(roleViolations(id, edited(id, from, to)).join("\n"), expected);
+    });
+  }
+  const last = edited("review_tests", DEFAULT_DENY_RULE, "\n").replace("  external_directory: deny\n", '  external_directory: deny\n  "*": deny\n');
+  assert.match(roleViolations("review_tests", last).join("\n"), /start its permission block/, "a default deny placed last");
+});
+
+test("a tool the user allows by name or by a prefix of three characters is theirs to allow", () => {
+  for (const rule of ["  fk_lookup: allow\n", '  "github_*": allow\n', '  "abc*": allow\n']) {
+    assert.deepEqual(roleViolations("reviewer", edited("reviewer", "  external_directory: deny\n", `  external_directory: deny\n${rule}`)), []);
   }
 });

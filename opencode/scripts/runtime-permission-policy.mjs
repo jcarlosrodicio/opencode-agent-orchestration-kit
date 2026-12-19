@@ -51,8 +51,9 @@ export function agentPermissions(text) {
     const entry = line.match(new RegExp(`^(  |    )${KEY}:\\s*(.*)$`));
     if (!entry) unreadable(line);
     const key = entry[2] ?? entry[3] ?? entry[4];
-    // YAML decodes escapes in a double-quoted key; this reader does not.
-    if (entry[2]?.includes("\\")) unreadable(line);
+    // YAML decodes escapes in a double-quoted key, and reads a bare `*` or `?`
+    // as something other than a name; this reader does neither.
+    if (entry[2]?.includes("\\") || /^[*?]/.test(entry[4] ?? "")) unreadable(line);
     const decision = DECISION.exec(entry[5])?.[2];
     const owner = entry[1].length === 2 ? permissions : rules;
     if (!owner || Object.hasOwn(owner, key)) unreadable(line);
@@ -153,11 +154,9 @@ export function roleViolations(agent, text) {
   if (DEFAULT_DENY.includes(agent)) {
     const [first, ...rest] = Object.entries(permissions);
     const reopens = rest.find(([name, own]) => /^[^*?]{0,2}[*?]/.test(name) && patterns(own).some(([, decision]) => decision !== "deny"));
-    if (first?.[0] !== "*" || first[1] !== "deny") {
-      violations.push('allows a tool it does not name: start its permission block with "*": deny');
-    } else if (reopens) {
-      violations.push(`allows a tool it does not name: \`${reopens[0]}\` needs a tool name or a prefix of three characters or more`);
-    }
+    const receives = "receives the MCP and plugin tools of any server or plugin, which its role does not list";
+    if (first?.[0] !== "*" || first[1] !== "deny") violations.push(`${receives}; this file lacks the fix of OAK 1.7.1: start its permission block with "*": deny`);
+    else if (reopens) violations.push(`${receives}: \`${reopens[0]}\` reopens them after "*": deny, so name a tool or a prefix of three characters or more`);
   }
   for (const file of ENVIRONMENT_FILES) {
     if (resolvePermission(toolRules(permissions, "read"), file, "ask") === "allow") violations.push(`reads ${file} without asking`);

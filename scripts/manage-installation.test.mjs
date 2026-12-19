@@ -2112,9 +2112,12 @@ test("doctor reports a kept agent without the limits of its role, even once it i
   assert.match(unsafe.stdout, /^doctor: action required;/);
   assert.match(unsafe.stdout, /^\[action-required\] agent-permissions: .*agents\/review_api\.md shell can write: `touch out\.txt` resolves to ask/m);
 
-  // A reviewer kept from OAK 1.7 has no default deny.
-  put(kit.targetRoot, "agents/review_api.md", agent("deny").replace('  "*": deny\n', ""));
-  assert.match((await kit.run("doctor")).stdout, /^\[action-required\] agent-permissions: .*agents\/review_api\.md allows a tool it does not name: start its permission block with "\*": deny/m);
+  // A reviewer customised under OAK 1.7.0 and kept has no default deny.
+  put(kit.targetRoot, "agents/review_api.md", `${agent("deny").replace('  "*": deny\n', "")}mine\n`);
+  assert.equal((await kit.run("upgrade", "--keep", "agents/review_api.md")).code, 0);
+  const kept = await kit.run("doctor");
+  assert.equal(kept.code, 1);
+  assert.match(kept.stdout, /^\[action-required\] agent-permissions: .*agents\/review_api\.md receives the MCP and plugin tools of any server or plugin, which its role does not list; this file lacks the fix of OAK 1\.7\.1: start its permission block with "\*": deny/m);
 
   put(kit.targetRoot, "agents/review_api.md", agent("deny").replace("permission:", "request: {}\npermission:"));
   const mixed = (await kit.run("doctor")).stdout;

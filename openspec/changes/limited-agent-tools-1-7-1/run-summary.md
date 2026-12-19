@@ -1,0 +1,43 @@
+{
+  "schema": "norma.run.summary/1",
+  "run": {
+    "schema": "norma.run/1",
+    "run_id": "nr_20261219T145600Z_17876c91",
+    "kind": "production",
+    "change": "limited-agent-tools-1-7-1",
+    "branch": "fix/limited-agent-tools-1.7.1",
+    "repo": "oak-1.7.1",
+    "started_at": "2026-12-19T14:56:00Z",
+    "norma_version": "0.30.0"
+  },
+  "closed_at": "2026-12-19T17:35:21Z",
+  "events": [
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T14:58:47Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T15:13:20Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T15:19:24Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T15:52:41Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T15:54:36Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:01:42Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:12:37Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:14:56Z", "type": "floor", "outcome": "clean", "findings": 0},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:14:56Z", "type": "verify", "mode": "full", "selection": "FULL package.json", "outcome": "pass", "exit_code": 0, "duration_clock": "realtime_ns", "tree": "a46aa89331c1b8294b8b90e1105b831c92e9c494", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "source": "changed", "computed": "FULL", "full_reason": "package.json", "policy": "same", "trust": "authority", "duration_ms": 177425, "duration_s": 177},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:19:19Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:24:23Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:28:38Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:37:29Z", "type": "review", "review": "adversarial", "round": 1, "tier": "deep", "files_in_change": 21, "blocking": 1, "should_fix": 6, "nit": 6, "pre_existing": 2, "verdict": "not_safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:37:43Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:41:03Z", "type": "floor", "outcome": "clean", "findings": 0},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:41:03Z", "type": "verify", "mode": "full", "selection": "FULL package.json", "outcome": "pass", "exit_code": 0, "duration_clock": "realtime_ns", "tree": "8c3433ccd32955ec4e33edecd410e14045404d55", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "source": "changed", "computed": "FULL", "full_reason": "package.json", "policy": "same", "trust": "authority", "duration_ms": 219150, "duration_s": 219},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T16:43:04Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:13:26Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:15:28Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:24:02Z", "type": "review", "review": "adversarial", "round": 2, "tier": "deep", "files_in_change": 21, "blocking": 0, "should_fix": 1, "nit": 4, "pre_existing": 1, "unresolved": 0, "verdict": "safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:24:27Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:27:20Z", "type": "floor", "outcome": "clean", "findings": 0},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:27:20Z", "type": "verify", "mode": "full", "selection": "FULL package.json", "outcome": "fail", "exit_code": 1, "duration_clock": "realtime_ns", "tree": "708b6b6fafb4cd67cd121af8931b23d3b3988491", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "reason": "tree_changed", "source": "changed", "computed": "FULL", "full_reason": "package.json", "policy": "same", "trust": "authority", "duration_ms": 196803, "duration_s": 196},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:27:35Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:30:47Z", "type": "floor", "outcome": "clean", "findings": 0},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:30:47Z", "type": "verify", "mode": "full", "selection": "FULL package.json", "outcome": "pass", "exit_code": 0, "duration_clock": "realtime_ns", "tree": "7a49d3aee9112afbcfc2d1e0f7770d47813393c5", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "source": "changed", "computed": "FULL", "full_reason": "package.json", "policy": "same", "trust": "authority", "duration_ms": 193962, "duration_s": 193},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T145600Z_17876c91", "at": "2026-12-19T17:30:57Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"}
+  ]
+}
