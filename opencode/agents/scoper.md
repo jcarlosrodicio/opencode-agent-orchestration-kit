@@ -33,7 +33,6 @@ permission:
   "automation_*": deny
   todowrite: allow
   external_directory: deny
-  question: allow
   skill:
     "*": deny
     "oak-enrich-task": allow

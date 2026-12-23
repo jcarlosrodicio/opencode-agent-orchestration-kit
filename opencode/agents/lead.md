@@ -51,7 +51,6 @@ permission:
   "automation_*": deny
   todowrite: allow
   external_directory: deny
-  question: allow
   skill: allow
   task:
     "*": deny

@@ -16,7 +16,7 @@ const VALID_COMPATIBILITY = {
   opencode: {
     supported_range: ">=2.6.0 <3.0.0",
     minimum_tested: "2.6.0",
-    stable_tested: "2.6.4",
+    stable_tested: "2.6.7",
     canary: "latest",
     plugin_sdk: "2.6.0",
   },
@@ -65,7 +65,7 @@ Canonical Node engine: \`${VALID_COMPATIBILITY.node.engines}\`.
 | Node.js 26 | experimental | non-blocking canary only |
 | Node.js 20 and EOL/odd lines | unsupported | no release guarantee |
 | OpenCode 2.6.0 | tested | minimum boundary in the blocking core smoke |
-| OpenCode 2.6.4 | tested | pinned stable boundary in the blocking core and default smokes |
+| OpenCode 2.6.7 | tested | pinned stable boundary in the blocking core and default smokes |
 | OpenCode >=2.6.0 <3.0.0 | supported | boundary-tested compatibility promise |
 | ${UNSUPPORTED_OPENCODE_SURFACE} | unsupported | requires a reviewed policy change |
 | \`@opencode/plugin\` 2.6.0 | tested | type-only pin in typecheck/v2; never installed with the harness |
@@ -122,9 +122,9 @@ const OPENCODE_BOUNDARY_JOB = `
           - mode: core
             opencode: "2.6.0"
           - mode: core
-            opencode: "2.6.4"
+            opencode: "2.6.7"
           - mode: default
-            opencode: "2.6.4"
+            opencode: "2.6.7"
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -356,11 +356,11 @@ for (const [label, mutate, message] of [
   ["a leftover sdk contract", (data) => { data.sdk = { opencode_plugin: "1.14.41", opentui_core: "0.2.5", opentui_solid: "0.2.5" }; }, /compatibility keys must be exactly/],
   ["a missing tested boundary", (data) => { delete data.opencode.stable_tested; }, /opencode keys must be exactly/],
   ["a missing plugin SDK pin", (data) => { delete data.opencode.plugin_sdk; }, /opencode keys must be exactly/],
-  ["a non-canonical tested boundary", (data) => { data.opencode.stable_tested = "v2.6.4"; }, /opencode\.stable_tested must use MAJOR\.MINOR\.PATCH/],
+  ["a non-canonical tested boundary", (data) => { data.opencode.stable_tested = "v2.6.7"; }, /opencode\.stable_tested must use MAJOR\.MINOR\.PATCH/],
   ["a non-canonical plugin SDK pin", (data) => { data.opencode.plugin_sdk = "v2.6.0"; }, /opencode\.plugin_sdk must use MAJOR\.MINOR\.PATCH/],
   ["a tested boundary at the minimum", (data) => { data.opencode.stable_tested = "2.6.0"; }, /opencode\.minimum_tested must be older than stable_tested/],
   ["a tested boundary outside the range", (data) => { data.opencode.stable_tested = "3.0.0"; }, /opencode\.stable_tested must fall inside supported_range/],
-  ["a pinned canary", (data) => { data.opencode.canary = "2.6.4"; }, /opencode\.canary must be latest/],
+  ["a pinned canary", (data) => { data.opencode.canary = "2.6.7"; }, /opencode\.canary must be latest/],
   ["a missing OpenCode contract", (data) => { delete data.opencode; }, /compatibility keys must be exactly/],
 ]) {
   test(`OpenCode compatibility rejects ${label}`, (t) => {
@@ -431,8 +431,8 @@ test("documentation and boundary workflow follow a promoted stable OpenCode vers
     opencode: { ...VALID_COMPATIBILITY.opencode, stable_tested: "2.7.1" },
   };
   const root = makeFixture(t, compatibility);
-  writeText(root, "docs/compatibility.md", COMPATIBILITY_MATRIX.replaceAll("2.6.4", "2.7.1"));
-  writeText(root, ".github/workflows/check.yml", VALID_WORKFLOW.replaceAll("2.6.4", "2.7.1"));
+  writeText(root, "docs/compatibility.md", COMPATIBILITY_MATRIX.replaceAll("2.6.7", "2.7.1"));
+  writeText(root, ".github/workflows/check.yml", VALID_WORKFLOW.replaceAll("2.6.7", "2.7.1"));
 
   assert.equal(checkCompatibility(root).opencode.stable_tested, "2.7.1");
 });
@@ -506,7 +506,7 @@ for (const surface of [
 }
 
 for (const [label, linePrefix, message] of [
-  ["pinned OpenCode tested boundary", "| OpenCode 2.6.4 |", /docs\/compatibility\.md must classify OpenCode 2\.6\.4 as tested/],
+  ["pinned OpenCode tested boundary", "| OpenCode 2.6.7 |", /docs\/compatibility\.md must classify OpenCode 2\.6\.7 as tested/],
   ["unsupported OpenCode 1 and 3 boundary", `| ${UNSUPPORTED_OPENCODE_SURFACE} |`, /docs\/compatibility\.md must classify OpenCode <2\.6\.0 \(OpenCode 1 included\) or >=3\.0\.0 as unsupported/],
   ["OpenCode plugin SDK pin", "| `@opencode/plugin` 2.6.0 |", /docs\/compatibility\.md must classify @opencode\/plugin 2\.6\.0 as tested/],
 ]) {
@@ -953,19 +953,19 @@ test("OpenCode boundary job rejects the former OpenCode 1 boundaries", (t) => {
     ".github/workflows/check.yml",
     VALID_WORKFLOW.replace(
       OPENCODE_BOUNDARY_JOB,
-      OPENCODE_BOUNDARY_JOB.replaceAll('"2.6.0"', '"1.14.41"').replaceAll('"2.6.4"', '"1.18.4"'),
+      OPENCODE_BOUNDARY_JOB.replaceAll('"2.6.0"', '"1.14.41"').replaceAll('"2.6.7"', '"1.18.4"'),
     ),
   );
   assertInvalidCompatibility(
     () => checkCompatibility(root),
-    /OpenCode boundary job must exactly test core\/2\.6\.0, core\/2\.6\.4, default\/2\.6\.4/,
+    /OpenCode boundary job must exactly test core\/2\.6\.0, core\/2\.6\.7, default\/2\.6\.7/,
   );
 });
 
 for (const [label, mutate] of [
   ["minimum core tested version", (workflow) => workflow.replace('          - mode: core\n            opencode: "2.6.0"\n', "")],
-  ["stable core tested version", (workflow) => workflow.replace('          - mode: core\n            opencode: "2.6.4"\n', "")],
-  ["stable default tested version", (workflow) => workflow.replace('          - mode: default\n            opencode: "2.6.4"\n', "")],
+  ["stable core tested version", (workflow) => workflow.replace('          - mode: core\n            opencode: "2.6.7"\n', "")],
+  ["stable default tested version", (workflow) => workflow.replace('          - mode: default\n            opencode: "2.6.7"\n', "")],
   [
     "Node 24 setup",
     (workflow) => workflow.replace(
@@ -977,7 +977,7 @@ for (const [label, mutate] of [
     "matrix-version smoke invocation",
     (workflow) => workflow.replace(
       'run: node scripts/opencode-v2-smoke.mjs "${{ matrix.mode }}" "${{ matrix.opencode }}"',
-      "run: node scripts/opencode-v2-smoke.mjs core 2.6.4",
+      "run: node scripts/opencode-v2-smoke.mjs core 2.6.7",
     ),
   ],
   [
@@ -1146,7 +1146,7 @@ for (const [label, mutate] of [
   ["push trigger", (workflow) => workflow.replace("  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n")],
   ["pull_request trigger", (workflow) => workflow.replace("  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")],
   ["canonical canary Node", (workflow) => workflow.replace("          node-version: 26", "          node-version: 24")],
-  ["canonical latest argument", (workflow) => workflow.replace("opencode-v2-smoke.mjs core latest", "opencode-v2-smoke.mjs core 2.6.4")],
+  ["canonical latest argument", (workflow) => workflow.replace("opencode-v2-smoke.mjs core latest", "opencode-v2-smoke.mjs core 2.6.7")],
   ["the OpenCode 2 smoke", (workflow) => workflow.replace("run: node scripts/opencode-v2-smoke.mjs core latest", "run: bash scripts/opencode-compat-smoke.sh core latest")],
   ["read-only permissions", (workflow) => workflow.replace("contents: read", "contents: write")],
   ["blocking failure behavior", (workflow) => workflow.replace("    runs-on: ubuntu-latest", "    continue-on-error: true\n    runs-on: ubuntu-latest")],

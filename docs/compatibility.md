@@ -25,7 +25,7 @@ while `supported` describes the maintained promise derived from that evidence.
 | Node.js 26 | experimental | non-blocking canary only |
 | Node.js 20 and EOL/odd lines | unsupported | no release guarantee |
 | OpenCode 2.6.0 | tested | minimum boundary in the blocking core smoke |
-| OpenCode 2.6.4 | tested | pinned stable boundary in the blocking core and default-config smokes |
+| OpenCode 2.6.7 | tested | pinned stable boundary in the blocking core and default-config smokes |
 | OpenCode >=2.6.0 <3.0.0 | supported | boundary-tested compatibility promise; `oak install` and `oak upgrade` refuse any other version |
 | OpenCode <2.6.0 (OpenCode 1 included) or >=3.0.0 | unsupported | requires a reviewed policy change; use OAK 1.7 for OpenCode 1 |
 | `@opencode/plugin` 2.6.0 | tested | type-only pin in typecheck/v2; never installed with the harness |
@@ -54,13 +54,11 @@ identifiers and their release labels live in
   changed what agents are offered (session and automation tools on by
   default, Code Mode able to call direct tools, OpenTUI 0.9), so evidence from
   an earlier OpenCode 2 does not carry over.
-- **Recommended**: OpenCode 2.6.4, the latest stable release when OAK 2.0.0 was
+- **Recommended**: OpenCode 2.6.7, the latest stable release when OAK 2.0.0 was
   prepared, and the pinned stable boundary.
-- **Verified**: 2.6.0 and 2.6.4 run the boundary smokes; the agent tool lists
-  were also measured on 2.6.1.
-- **Not verified**: 2.6.3, and every release after 2.6.4. They are inside the
-  supported range, which is a promise to fix what breaks, not evidence. 2.6.2
-  exists only as a library (`@opencode/plugin`); there is no 2.6.2 binary.
+- **Verified**: 2.6.0 and 2.6.7.
+- **Not verified**: every other release of the supported range, which is a
+  promise to fix what breaks, not evidence.
 
 `oak install` and `oak upgrade` read `opencode --version` from the first
 `opencode` on `PATH`, before they change anything. They refuse OpenCode 1, any
@@ -101,7 +99,7 @@ plugins are checked against:
 | `@opentui/solid` | `0.9.18` |
 | `solid-js` | `1.9.17` |
 
-## Evidence as of 2026-12-19
+## Evidence as of 2026-12-23
 
 ### Local evidence
 
@@ -109,14 +107,14 @@ Recorded on macOS (arm64) with Node.js 24.14.1, OpenCode binaries installed
 from npm into a scratch directory, a scripted model provider on loopback, an
 isolated `HOME` and XDG directories, and external network blocked:
 
-- `scripts/first-session-smoke.mjs` on 2.6.0 and 2.6.4: the packed kit
+- `scripts/first-session-smoke.mjs` on 2.6.0 and 2.6.7: the packed kit
   installs with `oak install` into the default and a custom config directory,
   `lead` and `developer` load their skills, read an ordinary file, are refused
   `.env` without approval, and every scripted shell call resolves under
   `--auto` as `runtime-permission-policy.mjs` says.
-- The tools each agent is offered, measured on 2.6.0, 2.6.1 and 2.6.4: see
+- The tools each agent is offered, measured on 2.6.0 and 2.6.7: see
   [what the agent permissions guarantee](security.md#what-the-agent-permissions-guarantee).
-- The `oak-tui` sidebar and mission toast in a real terminal on 2.6.0 and 2.6.4,
+- The `oak-tui` sidebar and mission toast in a real terminal on 2.6.0 and 2.6.7,
   without `opencode/package.json` or `node_modules`.
 
 This evidence confirms the committed contract on one machine; it is not
@@ -126,7 +124,7 @@ evidence that every remote runner combination passed.
 
 The release-blocking policy requires Ubuntu jobs on Node.js 22 and 24, a macOS
 job on Node.js 24, the `typecheck` job, core OpenCode smokes at both `2.6.0`
-and `2.6.4`, and a default-config smoke at `2.6.4`. Core evidence loads the
+and `2.6.7`, and a default-config smoke at `2.6.7`. Core evidence loads the
 working-tree harness from an isolated copy with its external plugin list
 empty. It therefore covers the maintained OpenCode boundary without Open
 Design service access or Impeccable.

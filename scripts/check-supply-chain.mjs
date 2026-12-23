@@ -22,7 +22,7 @@ const EXACT_KEYS = {
   commit: ["commit"],
   image: ["tag", "digest"],
   version: ["version"],
-  overrides: ["glob", "minimatch", "tar"],
+  overrides: ["glob", "minimatch", "parse5", "tar"],
 };
 // The kit ships no npm dependencies: OpenCode 2 provides what its plugins import.
 const TYPE_WORKSPACE = "typecheck/v2";

@@ -13,8 +13,8 @@ permission:
   lsp: allow
   edit:
     "*": allow
-    # OpenCode checks this permission on the absolute path of a worktree it
-    # removes; files of the project are checked on their relative path.
+    # Refuses removing an OpenCode worktree outside the project. Files and
+    # worktrees inside it are checked on their relative path.
     "/*": deny
   bash:
     "*": ask

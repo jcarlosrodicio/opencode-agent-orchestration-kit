@@ -115,7 +115,7 @@ deterministic replay of the routing examples.
 
 | | Status |
 | --- | --- |
-| OpenCode 2, from 2.6.0 | Supported; 2.6.4 is recommended. See [versions](docs/compatibility.md#versions) |
+| OpenCode 2, from 2.6.0 | Supported; 2.6.7 is recommended. See [versions](docs/compatibility.md#versions) |
 | OpenCode 1 | Not supported. Stay on OAK 1.7, or [move to OpenCode 2](docs/opencode-v2.md#moving-from-oak-17) |
 | Node.js 22.9 or later 22.x, and 24.x | Supported |
 | macOS and Linux | Supported |

@@ -183,9 +183,10 @@ export function roleViolations(agent, text) {
   if (starters.length > 0) violations.push(`can open or schedule a session: ${starters.join(", ")} must be deny`);
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
-  // `opencode_worktree_remove` follows `edit` on the worktree's absolute path,
-  // and `--auto` approves an ask. No rule that can match an absolute path may
-  // follow the last deny of every path, in any role: the project's files are
+  // `opencode_worktree_remove` follows `edit`: on the absolute path of a worktree
+  // outside the project, and on the relative path of one inside it, which no rule
+  // here covers. `--auto` approves an ask. No rule that can match an absolute path
+  // may follow the last deny of every path, in any role: the project's files are
   // checked on their relative path, and the rest is external_directory's.
   {
     const own = Object.entries(toolRules(permissions, "edit"));
@@ -195,7 +196,7 @@ export function roleViolations(agent, text) {
     const absolute = rules.slice(from + 1)
       .find(([pattern, decision]) => decision !== "deny" && /^(?:[*?/~]|\$HOME)/.test(pattern));
     if (absolute) {
-      violations.push(`can remove an OpenCode worktree: edit resolves to ${absolute[1]} for an absolute path (${absolute[0]}); end edit with "/*": deny`);
+      violations.push(`can remove an OpenCode worktree outside the project: edit resolves to ${absolute[1]} for an absolute path (${absolute[0]}); end edit with "/*": deny`);
     }
   }
   if (agent === "developer" && open("external_directory")) {

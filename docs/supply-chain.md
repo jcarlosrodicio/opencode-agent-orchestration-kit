@@ -16,6 +16,7 @@ the immutable identifier consumed by the repository.
 | opencode-ai | 1.14.31 | exact version |
 | glob override | 14.0.8 | exact version |
 | minimatch override | 11.0.10 | exact version |
+| parse5 override | 8.1.1 | exact version |
 | tar override | 8.1.4 | exact version |
 <!-- supply-chain-pins:end -->
 
@@ -40,14 +41,16 @@ readiness also runs the low-threshold audit and `npm audit signatures` on that
 workspace. A lifecycle script exception requires a named dependency, a
 documented reason, and a focused test. There is currently no exception.
 
-The exact overrides fix advisories in the dependencies of `@opencode/plugin`
-2.6.0, which pulls npm's own libraries in through `@opencode/util`.
+The exact overrides fix advisories in two places: the dependencies of
+`@opencode/plugin` 2.6.0, which pulls npm's own libraries in through
+`@opencode/util`, and the JSX compiler of `@opentui/solid`.
 `tar` 8.1.4 fixes the high-severity advisories up to 8.0.1, among them
 GHSA-25mm-r35j-6hgm and GHSA-mhqm-9wj8-w7r4. `glob` 14.0.8 fixes
 GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g, and
-`minimatch` 11.0.10 fixes GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. Without
-them `npm audit` reports 16 findings; with them, none. Nothing in this
-workspace ships with the kit or runs inside OpenCode. Change an override and
+`minimatch` 11.0.10 fixes GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4.
+`parse5` 8.1.1 fixes GHSA-wp8c-jm64-5g84, a high-severity denial of service that
+arrives through `babel-preset-solid`. With them `npm audit` reports nothing. This
+workspace never ships with the kit or runs inside OpenCode. Change an override and
 regenerate the lockfile in the same reviewed diff. Review every changed
 version, `resolved` URL, integrity value, lifecycle script, and Git or
 non-registry dependency.
@@ -87,7 +90,7 @@ For each surface, also record:
   installation.
 - `opencode-ai`: exact-version release evidence and a successful container
   build/load smoke.
-- `glob`, `minimatch` and `tar` overrides: advisory rationale,
+- `glob`, `minimatch`, `parse5` and `tar` overrides: advisory rationale,
   manifest/lockfile diff, low audit, signature audit, and typecheck evidence.
 
 Run installation, core/default, and package smokes wherever a changed surface
@@ -119,7 +122,7 @@ npm publish "./dist/opencode-agent-orchestration-kit-${VERSION}.tgz"
 `first-session-smoke` installs the packed kit into an empty `HOME` and opens a
 real OpenCode session from another project, with a scripted provider instead of
 a model. It is the only check that sees what a new user sees, so run it on the
-tested version of both OpenCode lines before every release.
+minimum and the stable tested version before every release.
 
 Keep the leading `./`: npm reads `dist/<name>.tgz` as a GitHub `owner/repo`
 shorthand and fails with a git error. With two-factor authentication, npm asks

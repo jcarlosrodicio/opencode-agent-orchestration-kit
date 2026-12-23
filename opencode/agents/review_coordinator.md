@@ -51,7 +51,6 @@ permission:
     review_api: allow
   lsp: allow
   external_directory: deny
-  question: allow
 ---
 
 You coordinate `/review-orchestrated`. Prepare deterministic evidence, select

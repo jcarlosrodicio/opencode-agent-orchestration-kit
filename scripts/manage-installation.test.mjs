@@ -217,7 +217,7 @@ function doctorCompatibility(overrides = {}) {
     opencode: {
       supported_range: ">=2.6.0 <3.0.0",
       minimum_tested: "2.6.0",
-      stable_tested: "2.6.4",
+      stable_tested: "2.6.7",
       canary: "latest",
       plugin_sdk: "2.6.0",
     },
@@ -227,7 +227,7 @@ function doctorCompatibility(overrides = {}) {
 
 function successfulDoctorCommand(command, args) {
   if (command === "opencode" && args.length === 1 && args[0] === "--version") {
-    return { status: 0, stdout: "opencode v2.6.4\n", stderr: "" };
+    return { status: 0, stdout: "opencode v2.6.7\n", stderr: "" };
   }
   return { status: 0, stdout: "", stderr: "" };
 }
@@ -349,7 +349,7 @@ test("[D003] doctor diagnostic opencode-version is bounded and sanitized", async
     ["2.0.18", "action-required"],
     ["2.5.1", "action-required"],
     ["2.6.0", "pass"],
-    ["opencode v2.6.4", "pass"],
+    ["opencode v2.6.7", "pass"],
     ["2.9.1", "pass"],
     ["3.0.0", "action-required"],
     ["invalid", "action-required"],
@@ -457,7 +457,7 @@ test("[D016] doctor diagnostic plugin-entries accepts OpenCode 2 entry shapes", 
   put(fixture.targetRoot, "plugins/support/notes.d.mts", "export type Note = string\n");
   put(fixture.targetRoot, "plugins/support/legacy.d.cts", "export type Legacy = string\n");
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   assert.equal(result.report.checks.find((entry) => entry.id === "plugin-entries").status, "pass");
@@ -471,7 +471,7 @@ test("[D017] doctor diagnostic plugin-entries reports an OpenCode 2 directory en
   const manager = managerFixture(fixture.sourceRoot, {
     commandRunner(command, args) {
       calls.push({ command, args });
-      return { status: 0, stdout: "opencode v2.6.4\n", stderr: "" };
+      return { status: 0, stdout: "opencode v2.6.7\n", stderr: "" };
     },
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
@@ -490,7 +490,7 @@ test("[D018] doctor diagnostic plugin-entries rejects a named-only export", asyn
   const fixture = await installedDoctorFixture(t);
   put(fixture.targetRoot, "plugins/named-only.ts", 'export const id = "oak.named"\nexport const setup = () => {}\n');
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -503,7 +503,7 @@ test("[D019] doctor diagnostic plugin-entries reads OpenCode 2 cli.json referenc
   put(fixture.targetRoot, "tools/cli-only.ts", 'export default { id: "oak.cli-only" }\n');
   put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugin: ["./tools/cli-only.ts"] })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -515,7 +515,7 @@ test("[D020] doctor diagnostic plugin-entries reports a referenced entry that is
   const fixture = await installedDoctorFixture(t);
   put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugin: ["./tools/absent.ts"] })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -544,7 +544,7 @@ test("[D021] doctor diagnostic plugin-entries degrades an unreadable cli.json in
   const fixture = await installedDoctorFixture(t);
   put(fixture.targetRoot, "cli.json", "{bad\n");
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -561,7 +561,7 @@ test("[D022] doctor diagnostic plugin-entries reads the native plugins key", asy
   const fixture = await installedDoctorFixture(t);
   put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugins: ["./tools/absent.ts"] })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -577,7 +577,7 @@ test("[D023] doctor diagnostic plugin-entries accepts plugin tuples", async (t) 
     plugins: [["./tools/tuple.ts", { enabled: true }], [42, {}]],
   })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   assert.equal(result.report.checks.find((entry) => entry.id === "plugin-entries").status, "pass");
@@ -588,7 +588,7 @@ test("[D024] doctor diagnostic plugin-entries inspects a tuple entry without set
   put(fixture.targetRoot, "tools/tuple-invalid.ts", 'export default { id: "oak.tuple-invalid" }\n');
   put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugins: [["./tools/tuple-invalid.ts", {}]] })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -601,7 +601,7 @@ test("[D025] doctor diagnostic plugin-entries accepts a covered plugin directory
   put(fixture.targetRoot, "plugins/oak-tui/server.ts", 'export default { id: "oak.tui", setup() {} }\n');
   put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugins: ["./plugins/oak-tui"] })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -613,7 +613,7 @@ test("[D026] doctor diagnostic plugin-entries asks an uncovered directory to poi
   fs.mkdirSync(path.join(fixture.targetRoot, "tools", "empty-dir"), { recursive: true });
   put(fixture.targetRoot, "cli.json", `${JSON.stringify({ plugins: ["./tools/empty-dir"] })}\n`);
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   const entries = result.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -626,7 +626,7 @@ test("[D027] doctor diagnostic plugin-entries keeps an unsafe cli.json at exit 2
   const fixture = await installedDoctorFixture(t);
   fs.symlinkSync("tui.json", path.join(fixture.targetRoot, "cli.json"));
   const manager = managerFixture(fixture.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const result = await manager.run("doctor", { targetRoot: fixture.targetRoot });
   assert.equal(result.exitCode, 2);
@@ -682,7 +682,7 @@ test("[D030] doctor diagnostic plugin-entries sanitizes filesystem errors", asyn
     sourceRoot: fixture.sourceRoot,
     versionProvider: () => "1.0.27",
     compatibilityProvider: () => doctorCompatibility(),
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
     nodeVersionProvider: () => "v24.14.1",
     stdout: stdout.stream,
     stderr: stderr.stream,
@@ -720,7 +720,7 @@ test("[D032] doctor diagnostic plugin-entries ignores support modules outside pl
   put(clean.targetRoot, "runtime/v1/token-tree-usage-core.mjs", "export function createUsageCache() { return {} }\n");
   put(clean.targetRoot, "runtime/v1/token-tree-usage-core.d.mts", "export function createUsageCache(): unknown;\n");
   const cleanManager = managerFixture(clean.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const cleanResult = await cleanManager.run("doctor", { targetRoot: clean.targetRoot });
   assert.equal(cleanResult.report.checks.find((entry) => entry.id === "plugin-entries").status, "pass");
@@ -728,7 +728,7 @@ test("[D032] doctor diagnostic plugin-entries ignores support modules outside pl
   const broken = await installedDoctorFixture(t);
   put(broken.targetRoot, "plugins/token-tree-usage-core.mjs", "export function createUsageCache() { return {} }\n");
   const brokenManager = managerFixture(broken.sourceRoot, {
-    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.4\n", stderr: "" }),
+    commandRunner: () => ({ status: 0, stdout: "opencode v2.6.7\n", stderr: "" }),
   });
   const brokenResult = await brokenManager.run("doctor", { targetRoot: broken.targetRoot });
   const entries = brokenResult.report.checks.find((entry) => entry.id === "plugin-entries");
@@ -1752,8 +1752,8 @@ test("install and upgrade refuse an unsupported OpenCode before changing anythin
     "no binary": [() => ({ status: null, error: Object.assign(new Error("spawn opencode ENOENT"), { code: "ENOENT" }) }), /could not read the OpenCode version/],
     "failing binary": [() => ({ status: 1, stdout: "", stderr: "crash" }), /could not read the OpenCode version/],
     "unreadable banner": [() => ({ status: 0, stdout: "opencode dev\n", stderr: "" }), /could not read the OpenCode version/],
-    "two versions": [() => ({ status: 0, stdout: "opencode v2.6.4\n1.18.4\n", stderr: "" }), /could not read the OpenCode version/],
-    "a version and more text": [() => ({ status: 0, stdout: "opencode v2.6.4\nupdate available\n", stderr: "" }), /could not read the OpenCode version/],
+    "two versions": [() => ({ status: 0, stdout: "opencode v2.6.7\n1.18.4\n", stderr: "" }), /could not read the OpenCode version/],
+    "a version and more text": [() => ({ status: 0, stdout: "opencode v2.6.7\nupdate available\n", stderr: "" }), /could not read the OpenCode version/],
     "runner throws": [() => { throw new Error("timeout"); }, /could not read the OpenCode version/],
   };
   for (const [label, [commandRunner, message]] of Object.entries(runners)) {

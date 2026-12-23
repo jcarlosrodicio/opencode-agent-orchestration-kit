@@ -51,19 +51,15 @@ only approves what would ask:
   a few read-only `oak` queries, the kit's own preparation scripts, and test,
   lint and typecheck commands for the reviewers that need them.
 - `researcher` and `specifier` run only Git reads. Their edits ask, and `--auto`
-  approves those, but they cannot remove a worktree: OpenCode checks
-  `opencode_worktree_remove` against `edit` on the worktree's absolute path,
-  and their `edit` refuses absolute paths (`"/*": deny`). Files of the project
-  are checked on their relative path, so writing them still asks.
-- No agent of the kit can remove an OpenCode worktree with OpenCode's tool for
-  it, `opencode_worktree_remove`: `developer` and `designer` also refuse
-  absolute paths under `edit`, and edit the project as before. That tool
-  removes any worktree OpenCode manages for the project, whoever created it,
-  uncommitted changes included, and none of another project. Measured with
-  OpenCode 2.6.0 and 2.6.4 on macOS; the rule relies on the worktree's path
-  starting with `/`, as it does on macOS and Linux. It does not cover the
-  shell: `git worktree remove` asks in `developer` and `designer`, and `--auto`
-  approves it.
+  approves those.
+- No agent of the kit can remove a worktree **outside the project's directory**
+  with OpenCode's tool for it, `opencode_worktree_remove`. OpenCode creates its
+  own worktrees there. It checks the tool against `edit`, on the absolute path
+  of such a worktree, and every agent that can edit refuses absolute paths
+  (`"/*": deny`). Files of the project are checked on their relative path, so
+  editing them works as before, with a relative or an absolute path. The rule
+  relies on the path starting with `/`, as it does on macOS and Linux. It does
+  not cover a worktree inside the project; see below.
 - In `lead`, the reviewers, `researcher` and `specifier`, redirection and
   Git's `--output` are refused. The kit commands they may run change no project
   file: they write the review workspace, under `.opencode/runs/`, and Git
@@ -74,28 +70,37 @@ only approves what would ask:
   agent without a question, or schedule work that outlives the session. Every
   agent is refused them (`opencode_*` and `automation_*`), and all but `designer`,
   which needs it for Open Design, are refused Code Mode (`execute`).
-- Only the three agents that talk to you (`lead`, `scoper`,
-  `review_coordinator`) may use OpenCode's `question` tool. The others return
-  their open questions in their result.
+- The roles that start from deny do not receive OpenCode's `question` tool: they
+  return their open questions in their result, as their prompts say.
 
-The tools each one receives, measured on OpenCode 2.6.0, 2.6.1 and 2.6.4 with
-the kit's plugins loaded; the lists were identical on the three versions, and
-adding an MCP server on 2.6.4 did not change those of `lead` and `reviewer`:
+The tools each one receives, measured on OpenCode 2.6.0 and 2.6.7 with the kit's
+plugins and an MCP server loaded; the lists were identical on both versions:
 
 | Agent | Tools it receives |
 |---|---|
-| `lead` | `glob`, `grep`, `question`, `read`, `shell`, `skill`, `subagent`, `webfetch`, `websearch` |
+| `lead` | `glob`, `grep`, `read`, `shell`, `skill`, `subagent`, `webfetch`, `websearch` |
 | `reviewer` | `glob`, `grep`, `read`, `shell`, `skill`, `webfetch`, `websearch` |
-| `review_coordinator` | `glob`, `grep`, `question`, `read`, `shell`, `skill`, `subagent` |
+| `review_coordinator` | `glob`, `grep`, `read`, `shell`, `skill`, `subagent` |
 | focused reviewers | `glob`, `grep`, `read`, `shell`, `skill` |
-| `researcher`, `specifier` | `edit`, `glob`, `grep`, `opencode_worktree_remove` (refused on use), `read`, `shell`, `skill`, `webfetch`, `websearch`, `write` |
-| `scoper` | `edit`, `glob`, `grep`, `opencode_worktree_remove` (refused on use), `question`, `read`, `shell`, `skill`, `subagent`, `webfetch`, `websearch`, `write` |
+| `researcher`, `specifier` | `edit`, `glob`, `grep`, `opencode_worktree_remove`, `read`, `shell`, `skill`, `webfetch`, `websearch`, `write` |
+| `scoper` | `edit`, `glob`, `grep`, `opencode_worktree_remove`, `read`, `shell`, `skill`, `subagent`, `webfetch`, `websearch`, `write` |
 
-`opencode_worktree_remove` stays in the list because OpenCode files it under
-`edit`; a call is refused.
+`opencode_worktree_remove` is in the list because OpenCode files it under
+`edit`; a call follows that permission.
 
 What they do not guarantee:
 
+- **Worktrees inside the project.** OpenCode checks a worktree such as
+  `.worktrees/x` on its relative path, as any other file of the project, so
+  `"/*": deny` does not reach it. `developer` can remove one with
+  `opencode_worktree_remove` without a question, and `researcher`, `specifier`
+  and `designer` after one, which `--auto` approves; uncommitted changes are lost.
+  `scoper` refuses it. OpenCode removes only the worktrees it has registered for
+  the project, whoever created them. A rule for that folder would also stop the
+  agents from editing its files, so the kit has none: keep worktrees with work
+  you cannot lose outside the project. The shell is not covered either:
+  `git worktree remove` asks in `developer` and `designer`, and `--auto`
+  approves it.
 - **That every new tool is refused.** `"*": deny` refuses a tool whose
   permission has no rule. A tool that OpenCode files under a permission the
   agent already has, as it files `opencode_worktree_remove` under `edit`,
@@ -143,13 +148,12 @@ place OpenCode reads after the agent's `"*": deny`:
   ```
 
 The global `opencode.json`, in the folder that holds the kit's agents, does not
-work: OpenCode 2.6.4 applies the agent's file after it, and `"*": deny` refuses
+work: OpenCode applies the agent's file after it, and `"*": deny` refuses
 the tool. `"github_*": allow` would give every tool of that server, including
 those that write.
 
-Measured on OpenCode 2.6.4: with the rule in either place, `lead` received the
-allowed tool; with the rule in its file, it ran it and was not offered the
-server's other tool.
+Measured on OpenCode 2.6.0 and 2.6.7: with the rule in either place, `lead`
+received and ran the allowed tool, and was not offered the server's other tool.
 
 If your project uses a test command that is not in the list, `reviewer` reports
 it as a limitation. Allow the exact command, without a wildcard, so it cannot be

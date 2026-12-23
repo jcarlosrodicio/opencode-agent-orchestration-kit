@@ -13,6 +13,7 @@
   "overrides": {
     "glob": "14.0.8",
     "minimatch": "11.0.10",
+    "parse5": "8.1.1",
     "tar": "8.1.4"
   }
 }

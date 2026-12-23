@@ -93,8 +93,10 @@ publication of OAK 2.0.0, and nothing else.
   what this covers and what it does not, and how to give one MCP tool to one
   agent.
 - Removing a worktree with `opencode_worktree_remove` follows the `edit`
-  permission, checked on the worktree's absolute path. A shell command such as
-  `git worktree remove` follows the shell rules instead.
+  permission: on the absolute path of a worktree outside the project, which the
+  kit refuses, and on the relative path of one inside it, which it does not
+  ([security](security.md#what-the-agent-permissions-guarantee)). A shell command
+  such as `git worktree remove` follows the shell rules instead.
 - The `instructions` array is accepted but not applied.
 - Commands with `subtask: true` run as background child sessions.
 - The shell export guard checks calls to the `shell` tool. It does not hook the
@@ -168,24 +170,23 @@ Rules:
 
 ## Evidence
 
-Recorded on 2026-12-19 on macOS (arm64) with Node.js 24.14.1, OpenCode
+Recorded on 2026-12-23 on macOS (arm64) with Node.js 24.14.1, OpenCode
 binaries installed from npm, a scripted provider on loopback, an isolated
 `HOME` and XDG directories, and external network blocked:
 
-| Check | 2.6.0 | 2.6.4 |
+| Check | 2.6.0 | 2.6.7 |
 |---|---|---|
 | Sidebar shows `Tokens`, `Lead 49k \| Total 62k` and `Subagents +12k \| 1` after a delegation, without `node_modules` | pass | pass |
 | A mission toast appears when the session goes `idle` | pass | pass |
-| The same after an upgrade from OAK 1.7.0 that left its `node_modules` and a `cli.json` naming the removed plugin | pass | pass |
+| The same after an upgrade from OAK 1.7.1 that left its `node_modules` and a `cli.json` naming the removed plugin | pass | pass |
 | `scripts/first-session-smoke.mjs` (default and custom config directory) | pass | pass |
-| `researcher`, `specifier`, `developer` and `designer` cannot remove an OpenCode worktree under `--auto`, and still write files | pass | pass |
+| `researcher`, `specifier`, `developer` and `designer` cannot remove a worktree outside the project under `--auto`, and still write files | pass | pass |
 
-The tools each agent receives were also listed on 2.6.1; they were identical
-on the three versions.
+The tools each agent receives were identical on both versions.
 
 OpenCode 2 behavior that shaped the smoke:
 
-- `opencode --version` prints `opencode v2.6.4`.
+- `opencode --version` prints `opencode v2.6.7`.
 - `opencode api --standalone plugin.list` answers before plugins activate, so
   it returns an empty list. The smoke therefore starts a private
   `opencode serve` with `OPENCODE_PASSWORD` and queries it until the plugins

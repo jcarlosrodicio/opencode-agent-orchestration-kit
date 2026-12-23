@@ -44,6 +44,7 @@ const VALID = {
   npm_overrides: {
     glob: "14.0.8",
     minimatch: "11.0.10",
+    parse5: "8.1.1",
     tar: "8.1.4",
   },
 };
@@ -88,6 +89,7 @@ function canonicalPolicy() {
 | opencode-ai | ${VALID.external_refs.opencode_ai.version} | exact version |
 | glob override | ${VALID.npm_overrides.glob} | exact version |
 | minimatch override | ${VALID.npm_overrides.minimatch} | exact version |
+| parse5 override | ${VALID.npm_overrides.parse5} | exact version |
 | tar override | ${VALID.npm_overrides.tar} | exact version |
 <!-- supply-chain-pins:end -->
 
@@ -304,6 +306,10 @@ test("requires exact canonical versions without ranges", () => {
   expectInvalid(
     (data) => { data.npm_overrides.minimatch = ">=11.0.10"; },
     "npm_overrides.minimatch",
+  );
+  expectInvalid(
+    (data) => { data.npm_overrides.parse5 = "~8.1.1"; },
+    "npm_overrides.parse5",
   );
   expectInvalid(
     (data) => { data.npm_overrides.tar = "8.1"; },
@@ -564,6 +570,7 @@ for (const [label, current, replacement] of [
   ["opencode-ai", `| opencode-ai | ${VALID.external_refs.opencode_ai.version} |`, "| opencode-ai | DRIFTED |"],
   ["glob override", `| glob override | ${VALID.npm_overrides.glob} |`, "| glob override | DRIFTED |"],
   ["minimatch override", `| minimatch override | ${VALID.npm_overrides.minimatch} |`, "| minimatch override | DRIFTED |"],
+  ["parse5 override", `| parse5 override | ${VALID.npm_overrides.parse5} |`, "| parse5 override | DRIFTED |"],
   ["tar override", `| tar override | ${VALID.npm_overrides.tar} |`, "| tar override | DRIFTED |"],
 ]) {
   test(`documentation validation rejects a drifted ${label} pin`, () => {
@@ -652,6 +659,9 @@ for (const [dependency, mutation] of [
   ["minimatch", (packageData) => { delete packageData.overrides.minimatch; }],
   ["minimatch range", (packageData) => { packageData.overrides.minimatch = "^11.0.10"; }],
   ["minimatch wrong version", (packageData) => { packageData.overrides.minimatch = "11.0.7"; }],
+  ["parse5", (packageData) => { delete packageData.overrides.parse5; }],
+  ["parse5 range", (packageData) => { packageData.overrides.parse5 = "^8.1.1"; }],
+  ["parse5 wrong version", (packageData) => { packageData.overrides.parse5 = "8.1.0"; }],
   ["tar", (packageData) => { delete packageData.overrides.tar; }],
   ["tar range", (packageData) => { packageData.overrides.tar = "^8.1.4"; }],
   ["tar wrong version", (packageData) => { packageData.overrides.tar = "8.0.1"; }],
