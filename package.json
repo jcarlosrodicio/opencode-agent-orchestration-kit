@@ -1,6 +1,6 @@
 {
   "name": "opencode-agent-orchestration-kit",
-  "version": "1.7.1",
+  "version": "2.0.0",
   "private": false,
   "description": "Open-source multi-agent orchestration harness for OpenCode with specialized agents, durable workflows, review gates, and reproducible software-engineering processes.",
   "keywords": [
@@ -64,17 +64,16 @@
     "check:supply-chain": "node scripts/check-supply-chain.mjs",
     "contract-check": "bash scripts/check.sh",
     "unit-and-script-tests": "node --test scripts/*.test.mjs opencode/scripts/*.test.mjs opencode/plugins/mission-runtime.test.mjs opencode/runtime/v2/*.test.mjs",
-    "typecheck": "npm --prefix opencode exec -- tsc --noEmit --jsx preserve --jsxImportSource @opentui/solid --module NodeNext --moduleResolution NodeNext --target ES2022 --strict --skipLibCheck opencode/plugins/token-tree-usage.tsx opencode/runtime/v1/shell-export-guard.ts opencode/runtime/v1/mission-runtime.ts opencode/tools/open_design.ts opencode/scripts/session-evidence-storage.d.mts",
-    "typecheck:v2": "npm --prefix typecheck/v2 exec -- tsc -p typecheck/v2/tsconfig.json",
-    "dependency-audit": "npm --prefix opencode audit --omit=dev --audit-level=low",
-    "dependency-signature-audit": "npm --prefix opencode audit signatures",
+    "typecheck": "npm --prefix typecheck/v2 exec -- tsc -p typecheck/v2/tsconfig.json && node --test typecheck/v2/payload-imports.test.mjs",
+    "dependency-audit": "npm --prefix typecheck/v2 audit --audit-level=low",
+    "dependency-signature-audit": "npm --prefix typecheck/v2 audit signatures",
     "installation-smoke": "bash scripts/install-smoke.sh",
     "package-smoke": "bash scripts/package-smoke.sh",
     "first-session-smoke": "node scripts/first-session-smoke.mjs",
     "oc-switch": "node scripts/oc-switch.mjs",
     "check:quick": "npm run contract-check",
     "check": "npm run contract-check && npm run unit-and-script-tests",
-    "check:release": "npm --prefix opencode ci --ignore-scripts && npm --prefix typecheck/v2 ci --ignore-scripts && npm run check && npm run typecheck && npm run typecheck:v2 && npm run dependency-audit && npm run dependency-signature-audit && npm run installation-smoke && npm run package-smoke",
+    "check:release": "npm --prefix typecheck/v2 ci --ignore-scripts && npm run check && npm run typecheck && npm run dependency-audit && npm run dependency-signature-audit && npm run installation-smoke && npm run package-smoke",
     "lint": "npm run contract-check",
     "format": "echo 'No formatter configured. Markdown and shell are intentionally plain.'"
   }

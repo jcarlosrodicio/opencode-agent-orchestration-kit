@@ -12,14 +12,15 @@
  * binary.
  */
 const DECISION = /^(["']?)(allow|ask|deny)\1\s*(?:#.*)?$/;
-// Names of one permission: OpenCode 1 reads the first, and OpenCode 2 turns it into
-// another of them before it applies the rules.
+// Names of one permission: the configuration uses the first, and OpenCode 2 turns
+// it into another of them before it applies the rules.
 const SAME_PERMISSION = [["bash", "shell"], ["task", "subagent"], ["edit", "write", "patch", "apply_patch"]];
 const KEY = `(?:"([^"]+)"|'([^']+)'|([^"'\\s:]+))`;
 
 /** `{ name: "deny" }` or `{ name: { pattern: "allow" } }`. Throws on a form it cannot read. */
 export function agentPermissions(text) {
-  const lines = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "").split(/\r?\n/);
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  const lines = frontmatter.split(/\r?\n/);
   const unreadable = (line) => {
     throw new Error(`cannot check its permissions: write one rule per line, as the kit's agents do (found ${line.trim()})`);
   };
@@ -102,7 +103,7 @@ const SPECIALISTS = ["review_api", "review_coordinator", "review_quality", "revi
 const READ_ONLY = ["lead", "reviewer", ...SPECIALISTS];
 export const CLOSED_SHELL = [...READ_ONLY, "researcher", "specifier"];
 // Roles that judge, research or coordinate start from deny. OpenCode allows a
-// tool that has no rule, which is how MCP and plugin tools reach an agent.
+// tool that has no rule, which is how plugin and MCP tools reach an agent.
 export const DEFAULT_DENY = [...CLOSED_SHELL, "scoper"];
 
 const ENVIRONMENT_FILES = [".env", "app/.env", ".env.local", "app/.env.production"];
@@ -182,6 +183,22 @@ export function roleViolations(agent, text) {
   if (starters.length > 0) violations.push(`can open or schedule a session: ${starters.join(", ")} must be deny`);
   if (decide("external_directory", "/outside/file") === "allow") violations.push("leaves the project without asking");
   if (READ_ONLY.includes(agent) && open("edit")) violations.push(`can edit files: edit must be deny, not ${open("edit")}`);
+  // `opencode_worktree_remove` follows `edit`: on the absolute path of a worktree
+  // outside the project, and on the relative path of one inside it, which no rule
+  // here covers. `--auto` approves an ask. No rule that can match an absolute path
+  // may follow the last deny of every path, in any role: the project's files are
+  // checked on their relative path, and the rest is external_directory's.
+  {
+    const own = Object.entries(toolRules(permissions, "edit"));
+    // Without a rule for every path, OpenCode allows the rest.
+    const rules = own[0]?.[0] === "*" ? own : [["*", "allow"], ...own];
+    const from = rules.findLastIndex(([pattern, decision]) => ["*", "/*"].includes(pattern) && decision === "deny");
+    const absolute = rules.slice(from + 1)
+      .find(([pattern, decision]) => decision !== "deny" && /^(?:[*?/~]|\$HOME)/.test(pattern));
+    if (absolute) {
+      violations.push(`can remove an OpenCode worktree outside the project: edit resolves to ${absolute[1]} for an absolute path (${absolute[0]}); end edit with "/*": deny`);
+    }
+  }
   if (agent === "developer" && open("external_directory")) {
     violations.push(`external_directory must be deny, not ${open("external_directory")}: evidence stays in the project`);
   }

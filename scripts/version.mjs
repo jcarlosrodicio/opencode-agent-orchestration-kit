@@ -93,12 +93,6 @@ function pathExists(fullPath, fsOps) {
   }
 }
 
-function isDeclaredNonKitVersion(relative, line) {
-  return relative === "scripts/check.sh"
-    && (/opencodePackage\.(?:dependencies|overrides)/.test(line)
-      || /opencode\/package\.json must (?:pin|override)/.test(line));
-}
-
 function excludeOpenCodeBoundarySection(relative, contents) {
   if (relative !== ".github/workflows/check.yml") return contents;
   const start = "# opencode-boundaries:start";
@@ -122,25 +116,10 @@ export function checkVersionContract(options = {}) {
     throw invalid("competing root VERSION declaration is forbidden");
   }
 
-  const opencodePackageText = readRegularFile(path.join(repositoryRoot, "opencode", "package.json"), "opencode/package.json", fsOps);
-  let opencodePackage;
-  try {
-    opencodePackage = JSON.parse(opencodePackageText);
-  } catch (error) {
-    throw invalid(`opencode/package.json is invalid: ${error.message}`);
-  }
-  if (Object.hasOwn(opencodePackage, "version")) {
-    throw invalid("opencode/package.json must not declare a version");
-  }
-
   for (const relative of OPERATIONAL_VERSION_SURFACES) {
     const contents = readRegularFile(path.join(repositoryRoot, relative), relative, fsOps);
     const competing = excludeOpenCodeBoundarySection(relative, contents)
-      .split(/\r?\n/).flatMap((line) => (
-        isDeclaredNonKitVersion(relative, line)
-          ? []
-          : [...line.matchAll(CONCRETE_STABLE_VERSION)].map((match) => match[0])
-      ));
+      .split(/\r?\n/).flatMap((line) => [...line.matchAll(CONCRETE_STABLE_VERSION)].map((match) => match[0]));
     if (competing.length > 0) {
       throw invalid(`${relative} contains a competing stable version declaration`);
     }

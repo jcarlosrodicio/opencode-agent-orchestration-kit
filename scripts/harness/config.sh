@@ -40,11 +40,11 @@ HARNESS_CODE_PATHS="scripts opencode docker typecheck docs/use-cases docs/ai doc
 # unmapped`; the base map is the floor and this branch's rules can only add.
 HARNESS_IMPACT_MAP="impact.map"
 
-# Changes no selection can see past: manifests, lockfiles, the v2 typecheck
+# Changes no selection can see past: manifests, lockfiles, the typecheck
 # project, and the attributes that normalize the checkout. The map is a selector
 # path instead: a change to it is never documentation, and it runs the full
 # suite too, because a selector cannot be trusted to judge its own edit.
-HARNESS_FULL_PATHS="package.json package-lock.json opencode/package.json opencode/package-lock.json typecheck/v2/package.json typecheck/v2/package-lock.json typecheck/v2/tsconfig.json .gitattributes"
+HARNESS_FULL_PATHS="package.json package-lock.json typecheck/v2/package.json typecheck/v2/package-lock.json typecheck/v2/tsconfig.json .gitattributes"
 HARNESS_SELECT_PATHS="impact.map"
 
 # Landing policy (step 9, including its Landing section, in
@@ -75,15 +75,16 @@ harness_gates() {
 
 # The targets are use-case groups, not files: the map names a group and this is
 # where the group becomes test files. Keeping the two together means a suite can
-# move without editing impact.map. `typecheck` and `typecheck-v2` are commands,
-# run only when a matching TypeScript source changed.
+# move without editing impact.map. `typecheck` is a command, run only when a
+# matching TypeScript source changed. `typecheck-v2` is the same command under
+# the name the 1.7 map uses, while that map is the base the selector reads.
 harness_group_files() {
   case $1 in
     docs) printf '%s\n' scripts/check-use-cases.test.mjs ;;
     harness) printf '%s\n' opencode/scripts/check-harness.test.mjs opencode/scripts/skill-resolver.test.mjs ;;
     open-design) printf '%s\n' scripts/open-design-*.test.mjs scripts/check-open-design-compose.test.mjs ;;
     cli) printf '%s\n' scripts/oak.test.mjs scripts/oc-switch.test.mjs scripts/version.test.mjs scripts/benchmark-tool-paths.test.mjs ;;
-    runtime) printf '%s\n' opencode/plugins/mission-runtime.test.mjs opencode/scripts/mission-runtime.test.mjs opencode/scripts/project-capability-snapshot.test.mjs opencode/scripts/token-tree-usage-core.test.mjs opencode/scripts/token-tree-usage.test.mjs opencode/runtime/v2/mission-events.test.mjs opencode/runtime/v2/token-usage.test.mjs ;;
+    runtime) printf '%s\n' opencode/plugins/mission-runtime.test.mjs opencode/scripts/mission-runtime.test.mjs opencode/scripts/project-capability-snapshot.test.mjs opencode/runtime/v2/mission-events.test.mjs opencode/runtime/v2/token-usage.test.mjs ;;
     delivery) printf '%s\n' opencode/scripts/adaptive-verification.test.mjs opencode/scripts/adversarial-harness.test.mjs opencode/scripts/collect-session-evidence.test.mjs opencode/scripts/deliver.test.mjs opencode/scripts/loop-state.test.mjs opencode/scripts/mission-status.test.mjs opencode/scripts/preflight-audit.test.mjs opencode/scripts/replay-routing.test.mjs opencode/scripts/review-orchestrated-prepare.test.mjs opencode/scripts/run-routing-live-replay.test.mjs opencode/scripts/session-evidence-storage.test.mjs opencode/scripts/session-sources.test.mjs opencode/scripts/summarize-routing-metrics.test.mjs opencode/scripts/task-run.test.mjs ;;
     install) printf '%s\n' scripts/manage-installation.test.mjs scripts/package-smoke.test.mjs ;;
     security) printf '%s\n' scripts/check-public-boundary.test.mjs scripts/check-supply-chain.test.mjs scripts/check-threat-model.test.mjs opencode/scripts/runtime-permission-policy.test.mjs opencode/scripts/shell-export-guard-core.test.mjs opencode/scripts/shell-export-policy.test.mjs ;;
@@ -97,7 +98,7 @@ harness_test_selected() {
   ht_cmds=""
   for ht_target in "$@"; do
     case $ht_target in
-      typecheck|typecheck-v2) ht_cmds="$ht_cmds $ht_target" ;;
+      typecheck|typecheck-v2) ht_cmds="typecheck" ;;
       *)
         if ht_group=$(harness_group_files "$ht_target"); then
           ht_files="$ht_files
@@ -108,7 +109,7 @@ $ht_target"
         else
           echo "harness: '$ht_target' is not a use-case group or a test file" >&2
           echo "  groups:  docs harness open-design cli runtime delivery install security cross" >&2
-          echo "  targets: typecheck typecheck-v2" >&2
+          echo "  targets: typecheck" >&2
           return 2
         fi ;;
     esac
@@ -117,18 +118,14 @@ $ht_target"
   if [ -n "$ht_files" ]; then
     run node --test $ht_files || return $?
   fi
-  for ht_cmd in $ht_cmds; do
-    case $ht_cmd in
-      typecheck) run npm run typecheck || return $? ;;
-      typecheck-v2) run npm run typecheck:v2 || return $? ;;
-    esac
-  done
+  if [ -n "$ht_cmds" ]; then
+    run npm run typecheck || return $?
+  fi
 }
 
 # contract-check already executes all before/expected use-case fixtures.
 harness_test_all() {
   run npm run typecheck || return $?
-  run npm run typecheck:v2 || return $?
   run npm run unit-and-script-tests || return $?
   run node --test scripts/harness/impact-map.test.mjs || return $?
 }

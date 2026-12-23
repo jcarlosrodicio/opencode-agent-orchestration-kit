@@ -62,7 +62,6 @@ function makeContractRepository(t, overrides = {}) {
     "## Public safety boundary",
     "",
   ].join("\n"));
-  write(root, "opencode/package.json", "{\"private\":true}\n");
   for (const relative of OPERATIONAL_VERSION_SURFACES) write(root, relative, "canonical consumer\n");
   for (const [relative, contents] of Object.entries(overrides)) {
     const fullPath = path.join(root, relative);
@@ -109,7 +108,7 @@ test("[V004] direct version entrypoints are exact and mutation-free", (t) => {
   for (const args of [["scripts/version.mjs"], ["scripts/manage-installation.mjs", "--version"]]) {
     const result = run(process.execPath, args, { HOME: home });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, "opencode-agent-orchestration-kit 1.7.1\n");
+    assert.equal(result.stdout, "opencode-agent-orchestration-kit 2.0.0\n");
     assert.equal(fs.existsSync(target), false);
   }
 });
@@ -118,7 +117,7 @@ test("[V005] all lifecycle wrappers expose the canonical version", () => {
   for (const wrapper of ["install.sh", "upgrade.sh", "doctor.sh", "uninstall.sh", "rollback.sh"]) {
     const result = run(path.join(REPOSITORY_ROOT, wrapper), ["--version"]);
     assert.equal(result.status, 0, `${wrapper}: ${result.stderr}`);
-    assert.equal(result.stdout, "opencode-agent-orchestration-kit 1.7.1\n", wrapper);
+    assert.equal(result.stdout, "opencode-agent-orchestration-kit 2.0.0\n", wrapper);
   }
 });
 
@@ -192,7 +191,6 @@ test("[V007b] the release note heading accepts any non-empty title and still req
 test("[V008] competing declarations fail on every allowlisted operational surface", async (t) => {
   const declarations = [
     ["VERSION", "1.0.27\n"],
-    ["opencode/package.json", "{\"private\":true,\"version\":\"1.0.27\"}\n"],
     ...OPERATIONAL_VERSION_SURFACES.map((relative) => [relative, "const duplicate = '1.0.27'\n"]),
   ];
   for (const [relative, contents] of declarations) {
@@ -222,7 +220,7 @@ test("[V010] CI keeps branch and PR checks and adds tag-only validation", () => 
 
 test("[V011] workflow remains non-publishing and scenario IDs are unique", () => {
   const workflow = fs.readFileSync(path.join(REPOSITORY_ROOT, ".github", "workflows", "check.yml"), "utf8");
-  for (const expected of ["Contract check", "Unit and script tests", "Install OpenCode tool dependencies", "Audit OpenCode tool dependencies", "Typecheck TUI token plugin", "Installation smoke"]) {
+  for (const expected of ["Contract check", "Unit and script tests", "Install type dependencies", "Audit type dependencies", "Typecheck plugins", "Installation smoke"]) {
     assert.match(workflow, new RegExp(`name: ${expected}`));
   }
   assert.doesNotMatch(workflow, /contents:\s*write|create-release|softprops|gh release|git push/i);

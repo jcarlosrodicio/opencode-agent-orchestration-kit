@@ -1586,6 +1586,25 @@ test("harness rejects plan command without clarifications and acceptance checkli
   }
 });
 
+test("harness accepts the files OAK 2 retired only in the record that named them", () => {
+  const cwd = makeFixture();
+  try {
+    const runs = "docs/ai/evolution/runs";
+    write(
+      `${runs}/iteration-020-loop-engineering-command/change_manifest.json`,
+      fs.readFileSync(path.join(cwd, `${runs}/iteration-010-token-plugin-sidebar-content/change_manifest.json`), "utf8"),
+      cwd,
+    );
+
+    const result = runHarness(cwd);
+    assert.notEqual(result.status, 0, "checker accepted a retired path in a new record");
+    assert.match(result.stderr, /iteration-020-loop-engineering-command\/change_manifest\.json: referenced local path does not exist: (?:plugins\/token-tree-usage\.tsx|tui\.json|package(?:-lock)?\.json)/);
+    assert.doesNotMatch(result.stderr, /iteration-010-token-plugin-sidebar-content/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("harness rejects invalid mechanism ids", () => {
   const cwd = makeFixture();
   try {

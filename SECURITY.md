@@ -11,6 +11,16 @@ This kit configures coding agents and an optional Open Design workbench. Treat b
 - Agents ask before their `read` tool opens a `.env` file. See [what that rule covers and what it does not](docs/security.md#env-files).
 - Keep OpenCode auth files, provider credentials, sessions, logs, and `.env` files out of git.
 
+## Supported versions
+
+| OAK | OpenCode | Security fixes |
+| --- | --- | --- |
+| 2.x | `>=2.6.0 <3.0.0` | Yes |
+| 1.7.x | OpenCode 1 | Confirmed high and critical vulnerabilities only, for six months from the publication of OAK 2.0.0 |
+| 1.6.x and earlier | | No: upgrade |
+
+See [compatibility](docs/compatibility.md#opencode-1-retires-in-oak-200).
+
 ## Threat model
 
 The canonical [threat model](docs/threat-model.md) inventories protected

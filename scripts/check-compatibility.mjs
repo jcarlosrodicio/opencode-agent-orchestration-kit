@@ -9,11 +9,9 @@ import { compareStableVersions, parseStableVersion } from "./version.mjs";
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPOSITORY_ROOT = path.dirname(path.dirname(SCRIPT_PATH));
 const EXACT_KEYS = {
-  root: ["schema_version", "node", "opencode", "opencode_v2", "sdk"],
+  root: ["schema_version", "node", "opencode"],
   node: ["engines", "blocking_majors", "canary_major"],
-  opencode: ["supported_range", "minimum_tested", "stable_tested", "canary"],
-  opencode_v2: ["status", "supported_range", "minimum_tested", "stable_tested", "canary", "plugin_sdk"],
-  sdk: ["opencode_plugin", "opentui_core", "opentui_solid"],
+  opencode: ["supported_range", "minimum_tested", "stable_tested", "canary", "plugin_sdk"],
 };
 const STATUS_TERMS = new Set(["tested", "supported", "experimental", "unsupported"]);
 const STATIC_MATRIX_STATUSES = [
@@ -61,22 +59,14 @@ function parseNodeEngineMajors(value) {
 }
 
 function expectedMatrixStatuses(data) {
-  const openTuiSurface = data.sdk.opentui_core === data.sdk.opentui_solid
-    ? `OpenTUI core/solid ${data.sdk.opentui_core}`
-    : `OpenTUI core ${data.sdk.opentui_core} / solid ${data.sdk.opentui_solid}`;
   return new Map([
     ...data.node.blocking_majors.map((major) => [`Node.js ${major}`, "supported"]),
     [`Node.js ${data.node.canary_major}`, "experimental"],
     [`OpenCode ${data.opencode.minimum_tested}`, "tested"],
     [`OpenCode ${data.opencode.stable_tested}`, "tested"],
     [`OpenCode ${data.opencode.supported_range}`, "supported"],
-    [`OpenCode ${data.opencode_v2.minimum_tested}`, "tested"],
-    [`OpenCode ${data.opencode_v2.stable_tested}`, "tested"],
-    [`OpenCode ${data.opencode_v2.supported_range}`, data.opencode_v2.status],
-    [`OpenCode <${data.opencode.minimum_tested}, >=2.0.0 <${data.opencode_v2.minimum_tested}, or >=3.0.0`, "unsupported"],
-    [`@opencode-ai/plugin ${data.sdk.opencode_plugin}`, "tested"],
-    [`@opencode/plugin ${data.opencode_v2.plugin_sdk}`, "tested"],
-    [openTuiSurface, "tested"],
+    [`OpenCode <${data.opencode.minimum_tested} (OpenCode 1 included) or >=3.0.0`, "unsupported"],
+    [`@opencode/plugin ${data.opencode.plugin_sdk}`, "tested"],
     ...STATIC_MATRIX_STATUSES,
   ]);
 }
@@ -113,8 +103,7 @@ function validateCanonicalData(data) {
   assertExactKeys(data, EXACT_KEYS.root, "compatibility");
   assertExactKeys(data.node, EXACT_KEYS.node, "node");
   assertExactKeys(data.opencode, EXACT_KEYS.opencode, "opencode");
-  assertExactKeys(data.sdk, EXACT_KEYS.sdk, "sdk");
-  if (data.schema_version !== 1) throw invalid("schema_version must be 1");
+  if (data.schema_version !== 2) throw invalid("schema_version must be 2");
   const engineMajors = parseNodeEngineMajors(data.node.engines);
   if (
     !Array.isArray(data.node.blocking_majors)
@@ -133,51 +122,26 @@ function validateCanonicalData(data) {
   ) {
     throw invalid("node.canary_major must be an integer greater than every blocking major");
   }
-  for (const field of ["minimum_tested", "stable_tested"]) {
+  for (const field of ["minimum_tested", "stable_tested", "plugin_sdk"]) {
     try {
       parseStableVersion(data.opencode[field]);
     } catch {
-      throw invalid(`${field} must use MAJOR.MINOR.PATCH`);
+      throw invalid(`opencode.${field} must use MAJOR.MINOR.PATCH`);
     }
+  }
+  if (parseStableVersion(data.opencode.minimum_tested).major !== 2) {
+    throw invalid("opencode.minimum_tested must be a 2.x release");
   }
   if (compareStableVersions(data.opencode.minimum_tested, data.opencode.stable_tested) >= 0) {
-    throw invalid("minimum_tested must be older than stable_tested");
+    throw invalid("opencode.minimum_tested must be older than stable_tested");
   }
-  if (data.opencode.supported_range !== `>=${data.opencode.minimum_tested} <2.0.0`) {
-    throw invalid("supported_range must begin at minimum_tested and end before 2.0.0");
+  if (compareStableVersions(data.opencode.stable_tested, "3.0.0") >= 0) {
+    throw invalid("opencode.stable_tested must fall inside supported_range");
+  }
+  if (data.opencode.supported_range !== `>=${data.opencode.minimum_tested} <3.0.0`) {
+    throw invalid("opencode.supported_range must begin at minimum_tested and end before 3.0.0");
   }
   if (data.opencode.canary !== "latest") throw invalid("opencode.canary must be latest");
-  assertExactKeys(data.opencode_v2, EXACT_KEYS.opencode_v2, "opencode_v2");
-  if (!["experimental", "supported"].includes(data.opencode_v2.status)) {
-    throw invalid("opencode_v2.status must be experimental or supported");
-  }
-  for (const field of ["minimum_tested", "stable_tested", "plugin_sdk"]) {
-    try {
-      parseStableVersion(data.opencode_v2[field]);
-    } catch {
-      throw invalid(`opencode_v2.${field} must use MAJOR.MINOR.PATCH`);
-    }
-  }
-  if (parseStableVersion(data.opencode_v2.minimum_tested).major !== 2) {
-    throw invalid("opencode_v2.minimum_tested must be a 2.x release");
-  }
-  if (compareStableVersions(data.opencode_v2.minimum_tested, data.opencode_v2.stable_tested) >= 0) {
-    throw invalid("opencode_v2.minimum_tested must be older than stable_tested");
-  }
-  if (compareStableVersions(data.opencode_v2.stable_tested, "3.0.0") >= 0) {
-    throw invalid("opencode_v2.stable_tested must fall inside supported_range");
-  }
-  if (data.opencode_v2.supported_range !== `>=${data.opencode_v2.minimum_tested} <3.0.0`) {
-    throw invalid("opencode_v2.supported_range must begin at minimum_tested and end before 3.0.0");
-  }
-  if (data.opencode_v2.canary !== "latest") throw invalid("opencode_v2.canary must be latest");
-  for (const [field, value] of Object.entries(data.sdk)) {
-    try {
-      parseStableVersion(value);
-    } catch {
-      throw invalid(`sdk.${field} must use MAJOR.MINOR.PATCH`);
-    }
-  }
   return data;
 }
 
@@ -196,11 +160,9 @@ function validatePackages(root, data, fsOps) {
     throw invalid("package.json engines.node must match compatibility.json node.engines");
   }
   const expectedReleaseGate = [
-    "npm --prefix opencode ci --ignore-scripts",
     "npm --prefix typecheck/v2 ci --ignore-scripts",
     "npm run check",
     "npm run typecheck",
-    "npm run typecheck:v2",
     "npm run dependency-audit",
     "npm run dependency-signature-audit",
     "npm run installation-smoke",
@@ -213,45 +175,9 @@ function validatePackages(root, data, fsOps) {
     throw invalid("package.json check:supply-chain must be exactly node scripts/check-supply-chain.mjs");
   }
 
-  const packagedPackage = readJson(root, "opencode/package.json", fsOps);
-  if (packagedPackage.engines?.node !== data.node.engines) {
-    throw invalid("opencode/package.json engines.node must match compatibility.json node.engines");
-  }
-
-  for (const [dependency, sdkField] of [
-    ["@opencode-ai/plugin", "opencode_plugin"],
-    ["@opentui/core", "opentui_core"],
-    ["@opentui/solid", "opentui_solid"],
-  ]) {
-    if (packagedPackage.dependencies?.[dependency] !== data.sdk[sdkField]) {
-      throw invalid(
-        `opencode/package.json dependency ${dependency} must match compatibility.json sdk.${sdkField}`,
-      );
-    }
-  }
-
-  const packagedLock = readJson(root, "opencode/package-lock.json", fsOps);
-  const lockRoot = packagedLock.packages?.[""];
-  if (!lockRoot || typeof lockRoot !== "object" || Array.isArray(lockRoot)) {
-    throw invalid("opencode/package-lock.json packages[''] must be an object");
-  }
-  if (lockRoot.engines?.node !== data.node.engines) {
-    throw invalid("opencode/package-lock.json engines.node must match compatibility.json node.engines");
-  }
-  for (const [dependency, sdkField] of [
-    ["@opencode-ai/plugin", "opencode_plugin"],
-    ["@opentui/core", "opentui_core"],
-    ["@opentui/solid", "opentui_solid"],
-  ]) {
-    if (lockRoot.dependencies?.[dependency] !== data.sdk[sdkField]) {
-      throw invalid(
-        `opencode/package-lock.json dependency ${dependency} must match compatibility.json sdk.${sdkField}`,
-      );
-    }
-  }
-  const typecheckV2 = readJson(root, "typecheck/v2/package.json", fsOps);
-  if (typecheckV2.devDependencies?.["@opencode/plugin"] !== data.opencode_v2.plugin_sdk) {
-    throw invalid("typecheck/v2/package.json @opencode/plugin must match compatibility.json opencode_v2.plugin_sdk");
+  const typecheck = readJson(root, "typecheck/v2/package.json", fsOps);
+  if (typecheck.devDependencies?.["@opencode/plugin"] !== data.opencode.plugin_sdk) {
+    throw invalid("typecheck/v2/package.json @opencode/plugin must match compatibility.json opencode.plugin_sdk");
   }
 }
 
@@ -270,9 +196,6 @@ export function extractMarkedSection(text, start, end) {
     if (start.includes("compatibility-canary")) {
       throw invalid("compatibility canary must contain exactly one marker pair");
     }
-    if (start.includes("opencode-v2")) {
-      throw invalid("OpenCode 2 workflow must contain exactly one opencode-v2 marker pair");
-    }
     throw invalid("workflow must contain exactly one compatibility blocking marker pair");
   }
   if (last <= first) {
@@ -284,9 +207,6 @@ export function extractMarkedSection(text, start, end) {
     }
     if (start.includes("compatibility-canary")) {
       throw invalid("compatibility canary markers must be in order");
-    }
-    if (start.includes("opencode-v2")) {
-      throw invalid("OpenCode 2 workflow markers must be in order");
     }
     throw invalid("workflow compatibility blocking markers must be in order");
   }
@@ -330,9 +250,6 @@ function validateDocumentation(root, data, fsOps) {
     data.opencode.supported_range,
     data.opencode.minimum_tested,
     data.opencode.stable_tested,
-    data.opencode_v2.supported_range,
-    data.opencode_v2.minimum_tested,
-    data.opencode_v2.stable_tested,
     ...data.node.blocking_majors.map((major) => `Node.js ${major}`),
     `Node.js ${data.node.canary_major}`,
     "WSL2",
@@ -351,16 +268,6 @@ function validateDocumentation(root, data, fsOps) {
   }
   if (!installation.includes(data.node.engines)) {
     throw invalid("docs/installation.md must declare the canonical Node engine");
-  }
-  const opencodeV2 = readRegularText(root, "docs/opencode-v2.md", fsOps);
-  for (const token of [
-    data.opencode_v2.supported_range,
-    data.opencode_v2.minimum_tested,
-    data.opencode_v2.stable_tested,
-  ]) {
-    if (!opencodeV2.includes(token)) {
-      throw invalid(`docs/opencode-v2.md must declare ${token}`);
-    }
   }
 }
 
@@ -412,19 +319,19 @@ function rejectJobLevelPermissions(job) {
   }
 }
 
-function rejectOpenCodeBoundaryHazards(job) {
+function rejectOpenCodeBoundaryHazards(job, label = "OpenCode boundary job") {
   rejectJobLevelPermissions(job);
   if (/^    continue-on-error\s*:/m.test(job)) {
-    throw invalid("OpenCode boundary job must remain blocking");
+    throw invalid(`${label} must remain blocking`);
   }
   if (/\$\{\{\s*secrets\./.test(job)) {
-    throw invalid("OpenCode boundary job must not use secrets");
+    throw invalid(`${label} must not use secrets`);
   }
   if (
     /^\s*(?:run:\s*)?.*\b(?:npm|pnpm|yarn)\s+publish\b/m.test(job)
     || /\bgh\s+release\s+create\b/.test(job)
   ) {
-    throw invalid("OpenCode boundary job must not publish");
+    throw invalid(`${label} must not publish`);
   }
 }
 
@@ -462,7 +369,7 @@ function validateOpenCodeBoundaryJob(workflow, data) {
     "          node-version: 24",
     "",
     "      - name: Smoke OpenCode boundary",
-    '        run: bash scripts/opencode-compat-smoke.sh "${{ matrix.mode }}" "${{ matrix.opencode }}"',
+    '        run: node scripts/opencode-v2-smoke.mjs "${{ matrix.mode }}" "${{ matrix.opencode }}"',
   ].join("\n");
   const actualJob = marked.replace(/^\n/, "").replace(/\n  $/, "");
   const jobsBody = extractJobsBody(workflow);
@@ -481,7 +388,7 @@ function validateOpenCodeBoundaryJob(workflow, data) {
     || completeJob.body.trimEnd() !== expectedCompleteJob
   ) {
     throw invalid(
-      `OpenCode boundary job must exactly test core/${versions[0]}, core/${versions[1]}, default/${versions[1]} on Node 24 through the isolated matrix wrapper`,
+      `OpenCode boundary job must exactly test core/${versions[0]}, core/${versions[1]}, default/${versions[1]} on Node 24 through the isolated smoke`,
     );
   }
 }
@@ -550,18 +457,6 @@ function validateWorkflow(root, data, fsOps) {
   ])) {
     throw invalid("workflow tag validation guard must be exact");
   }
-  const auditStep = extractWorkflowStep(blockingJob, "Audit OpenCode tool dependencies");
-  if (JSON.stringify(auditStep.match(/^        if:.*$/gm)) !== JSON.stringify([
-    "        if: matrix.canonical",
-  ])) {
-    throw invalid("workflow dependency audit guard must be exact");
-  }
-  const signatureStep = extractWorkflowStep(blockingJob, "Verify dependency signatures");
-  if (JSON.stringify(signatureStep.match(/^        if:.*$/gm)) !== JSON.stringify([
-    "        if: matrix.canonical",
-  ]) || !signatureStep.includes("run: npm run dependency-signature-audit")) {
-    throw invalid("workflow dependency signature audit guard must be exact");
-  }
   const packageSmokeStep = extractWorkflowStep(blockingJob, "Smoke npm package");
   if (JSON.stringify(packageSmokeStep.match(/^        if:.*$/gm)) !== JSON.stringify([
     "        if: matrix.canonical",
@@ -570,14 +465,31 @@ function validateWorkflow(root, data, fsOps) {
   }
 
   for (const [snippet, label] of [
-    ["working-directory: opencode\n        run: npm ci --ignore-scripts", "install OpenCode tool dependencies"],
     ["run: npm run contract-check", "contract check"],
     ["run: npm run unit-and-script-tests", "unit and script tests"],
-    ["run: npm run typecheck", "token plugin typecheck"],
     ["run: npm run installation-smoke", "installation smoke"],
   ]) {
     if (!blockingJob.includes(snippet)) {
       throw invalid(`workflow blocking job must retain ${label}`);
+    }
+  }
+
+  // `typecheck` is a required status check of the default branch: keep its name.
+  const typecheckJob = extractUniqueJob(
+    extractJobsBody(workflow),
+    "typecheck",
+    "workflow must contain exactly one typecheck job",
+  ).body;
+  rejectOpenCodeBoundaryHazards(typecheckJob, "workflow typecheck job");
+  if (/^\s+if:/m.test(typecheckJob)) throw invalid("workflow typecheck job must run unconditionally");
+  for (const [snippet, label] of [
+    ["run: npm --prefix typecheck/v2 ci --ignore-scripts", "frozen type dependency install"],
+    ["run: npm run dependency-audit", "dependency audit"],
+    ["run: npm run dependency-signature-audit", "dependency signature audit"],
+    ["run: npm run typecheck", "typecheck"],
+  ]) {
+    if (!typecheckJob.includes(snippet)) {
+      throw invalid(`workflow typecheck job must retain ${label}`);
     }
   }
 
@@ -588,9 +500,6 @@ function validateWorkflow(root, data, fsOps) {
     "npm --version",
     "arch:process.arch",
     "platform:process.platform",
-    'p.dependencies["@opencode-ai/plugin"]',
-    'p.dependencies["@opentui/core"]',
-    'p.dependencies["@opentui/solid"]',
   ]) {
     if (!evidenceStep.includes(token)) {
       throw invalid(`workflow runner evidence must include ${token}`);
@@ -650,7 +559,7 @@ function validateCompatibilityCanary(root, data, fsOps) {
     `          node-version: ${data.node.canary_major}`,
     "",
     "      - name: Smoke latest OpenCode",
-    `        run: bash scripts/opencode-compat-smoke.sh core ${data.opencode.canary}`,
+    `        run: node scripts/opencode-v2-smoke.mjs core ${data.opencode.canary}`,
   ].join("\n");
   const expectedWorkflow = [
     "name: Compatibility Canary",
@@ -704,41 +613,11 @@ function validateCompatibilityCanary(root, data, fsOps) {
   }
 }
 
-function validateOpenCodeV2Workflow(root, data, fsOps) {
-  const workflow = readRegularText(root, ".github/workflows/opencode-v2.yml", fsOps);
-  const section = extractMarkedSection(workflow, "# opencode-v2:start", "# opencode-v2:end");
-  if (/- mode: default\n\s+opencode: latest/.test(section)) {
-    throw invalid("OpenCode 2 default smoke must pin an explicit version");
-  }
-  for (const token of [
-    "run: npm run typecheck:v2",
-    "run: npm --prefix typecheck/v2 ci --ignore-scripts",
-    `opencode: "${data.opencode_v2.minimum_tested}"`,
-    `- mode: default\n            opencode: "${data.opencode_v2.stable_tested}"`,
-    `opencode: ${data.opencode_v2.canary}`,
-    'run: node scripts/opencode-v2-smoke.mjs "${{ matrix.mode }}" "${{ matrix.opencode }}"',
-  ]) {
-    if (!section.includes(token)) throw invalid(`OpenCode 2 workflow must contain: ${token}`);
-  }
-  if (/\$\{\{\s*secrets\./.test(workflow)) throw invalid("OpenCode 2 workflow must not use secrets");
-  if (!/^permissions:\n  contents: read$/m.test(workflow) || /^\s*[^#\n]+:\s*(?:write|write-all)\s*$/m.test(workflow)) {
-    throw invalid("OpenCode 2 workflow must use read-only permissions");
-  }
-  if (/^    permissions\s*:/m.test(workflow)) {
-    throw invalid("OpenCode 2 workflow job-level permissions are forbidden");
-  }
-}
-
 function validateSurfaces(root, data, fsOps) {
   validatePackages(root, data, fsOps);
   validateDocumentation(root, data, fsOps);
   validateWorkflow(root, data, fsOps);
   validateCompatibilityCanary(root, data, fsOps);
-  validateOpenCodeV2Workflow(root, data, fsOps);
-  const installSmoke = readRegularText(root, "scripts/install-smoke.sh", fsOps);
-  if (!/^\s*npm ci --ignore-scripts\s*$/m.test(installSmoke)) {
-    throw invalid("installation smoke must use npm ci --ignore-scripts");
-  }
 }
 
 if (path.resolve(process.argv[1] ?? "") === SCRIPT_PATH) {

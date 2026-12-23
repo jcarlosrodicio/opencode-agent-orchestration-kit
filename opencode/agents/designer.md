@@ -10,7 +10,11 @@ permission:
   glob: allow
   grep: allow
   list: allow
-  edit: ask
+  edit:
+    "*": ask
+    # Refuses removing an OpenCode worktree outside the project. Files and
+    # worktrees inside it are checked on their relative path.
+    "/*": deny
   bash:
     "*": ask
     "git status *": allow

@@ -19,8 +19,6 @@ const REQUIRED_FILES = [
   "package/scripts/package-smoke.sh",
   "package/scripts/package-smoke.mjs",
   "package/opencode/opencode.json",
-  "package/opencode/package.json",
-  "package/opencode/package-lock.json",
   "package/opencode/agents/lead.md",
   "package/opencode/docs/ai/harness/orchestration-contracts.json",
   "package/docs/installation.md",
@@ -406,16 +404,6 @@ export async function smokeTarball(options = {}) {
     const { inventorySource } = await import(pathToFileURL(path.join(packedRoot, "scripts", "manage-installation.mjs")).href);
     const packedPayload = inventorySource(opencodeRoot).payloadSha256;
     environment.OAK_RELEASE_PAYLOAD_SHA256 = packedPayload;
-    run("npm", ["ci", "--ignore-scripts"], {
-      cwd: opencodeRoot,
-      env: environment,
-      label: "packed npm ci failed",
-    });
-    run(process.execPath, ["--input-type=module", "-e", "import('@opencode-ai/plugin')"], {
-      cwd: opencodeRoot,
-      env: environment,
-      label: "packed SDK import failed",
-    });
     run("bash", ["scripts/install-smoke.sh"], {
       cwd: packedRoot,
       env: environment,

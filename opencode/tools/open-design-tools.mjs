@@ -1,5 +1,4 @@
-// Runtime-neutral Open Design tool definitions. OpenCode 1 wraps them in
-// tools/open_design.ts; OpenCode 2 registers them from runtime/v2/open-design.ts.
+// Open Design tool definitions, registered by runtime/v2/open-design.ts.
 import { requestJson, streamOpenDesignChat } from "./open-design-http.mjs";
 import { resolveAllowedBaseUrl } from "./open-design-url-policy.mjs";
 

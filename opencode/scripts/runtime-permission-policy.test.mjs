@@ -65,7 +65,9 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["debugger", "no permission block", /\npermission:\n(?: .*\n)+/, "\n", /runs any command without asking[\s\S]*edits the code[\s\S]*delegate to an agent that writes/],
     ["designer", "every RTK command", '    "ls *": allow\n', '    "ls *": allow\n    "rtk *": allow\n', /through RTK without asking: `rtk proxy/],
     ["developer", "every RTK command, before its refusals", '    "*": ask\n', '    "*": ask\n    "rtk *": allow\n', /through RTK without asking: `rtk proxy/],
-    ["researcher", "edits without asking", "  edit: ask", "  edit: allow", /edits the code without asking/],
+    ["researcher", "edits without asking", '    "*": ask\n    # Refuses', '    "*": allow\n    # Refuses', /edits the code without asking/],
+    ["researcher", "removes a worktree after asking", '    "/*": deny\n', "", /can remove an OpenCode worktree outside the project: edit resolves to ask for an absolute path \(\*\)/],
+    ["specifier", "edits anything after asking", /\n  edit:\n(?:    .*\n)+/, "\n  edit: ask\n", /can remove an OpenCode worktree outside the project/],
     ["reviewer", "no rule about delegation", "  task: deny\n", "", /delegate to an agent that writes/, true],
     ["reviewer", "refuses only one delegate", "  task: deny\n", "  task:\n    developer: deny\n", /delegate to an agent that writes/, true],
     ["reviewer", "delegates to one agent", "  task: deny\n", '  task:\n    "*": deny\n    explore: allow\n', /delegate to an agent that writes/],
@@ -97,10 +99,30 @@ test("an edited agent that breaks a limit is reported", async (t) => {
     ["developer", "a refusal placed before its allow", /^([\s\S]*)    "git add \*": allow\n([\s\S]*)    "git add -A\*": deny\n/, '$1    "git add -A*": deny\n    "git add *": allow\n$2', /must refuse `git add -A`/],
     ["developer", "a whole permission on one line", read, '\n  read: {"*": allow}\n', /write one rule per line/],
     ["reviewer", "a last wildcard that allows every tool", "  external_directory: deny\n", '  external_directory: deny\n  "*": allow\n', /delegate to an agent that writes/, true],
-    ["developer", "the same permission twice", "  edit: allow", "  edit: allow\n  edit: deny", /write one rule per line/],
+    ["developer", "the same permission twice", "  external_directory: deny", "  external_directory: deny\n  external_directory: allow", /write one rule per line/],
+    ["developer", "removes a worktree", '    "/*": deny\n', "", /can remove an OpenCode worktree outside the project: edit resolves to allow for an absolute path \(\*\)/],
+    ["designer", "removes a worktree after asking", '    "/*": deny\n', "", /can remove an OpenCode worktree outside the project: edit resolves to ask/],
     ["review_tests", "a shell rule under another tool", "  websearch: deny", '  websearch: deny\n    "shell canary*": allow', /write one rule per line/],
     ["reviewer", "a field of OpenCode 2's own format", "mode: subagent", "mode: subagent\nrequest:\n  body:\n    temperature: 0.1", /OpenCode 2 ignores it in an agent that has `request`/],
     ["developer", "the older tools block", "mode: all", "mode: all\ntools:\n  bash: true", /write one rule per line/],
+    ["reviewer", "no default deny", DEFAULT_DENY_RULE, "\n", /lacks the fix of OAK 1\.7\.1: start its permission block with "\*": deny/],
+    ["scoper", "a default that asks", /\n  "\*": deny\n/, '\n  "*": ask\n', /receives the MCP and plugin tools/],
+    ["researcher", "a deny of one tool in place of the default", /\n  "\*": deny\n/, "\n  oak_unlisted_tool: deny\n", /receives the MCP and plugin tools/],
+    ["review_tests", "a default deny that is not the first rule", "  external_directory: deny\n", '  external_directory: deny\n  "*": deny\n', /receives the MCP and plugin tools/, true],
+    ["researcher", "a deny of Linux paths only", '    "/*": deny\n', '    "/home/*": deny\n', /can remove an OpenCode worktree outside the project: edit resolves to ask for an absolute path \(\*\)/],
+    ["specifier", "a later rule for another absolute path", '    "/*": deny\n', '    "/*": deny\n    "/opt/*": ask\n', /can remove an OpenCode worktree outside the project: edit resolves to ask for an absolute path \(\/opt\/\*\)/],
+    ["researcher", "a later rule for the home folder", '    "/*": deny\n', '    "/*": deny\n    "~/*": ask\n', /can remove an OpenCode worktree outside the project/],
+    ["researcher", "a later wildcard of any length with two named refusals", /\n  "\*": deny\n/, '\n  "*": deny\n  "**": allow\n  oak_unlisted_tool: deny\n  unlisted: deny\n', /`\*\*` reopens them/],
+    ["reviewer", "a wildcard for every long name", "  external_directory: deny\n", '  external_directory: deny\n  "??????????????????*": allow\n', /`\?+\*` reopens them/],
+    ["researcher", "an escaped slash in a quoted key", '    "/*": deny\n', '    "/*": deny\n    "\\u002fopt/*": ask\n', /write one rule per line/],
+    ["specifier", "an escaped slash YAML also decodes", '    "/*": deny\n', '    "/*": deny\n    "\\/opt/*": ask\n', /write one rule per line/],
+    ["reviewer", "an escaped field OpenCode 2 reads as request", "\npermission:\n", '\n"\\u0072equest": {}\npermission:\n', /write one rule per line/],
+    ["reviewer", "an explicit key OpenCode 2 reads as request", "\npermission:\n", "\n? request\n: {}\npermission:\n", /write one rule per line/],
+    ["reviewer", "a field after a lone carriage return", "\npermission:\n", "\n# note\rrequest: {}\npermission:\n", /write one rule per line/],
+    ["reviewer", "a tagged key", "\npermission:\n", "\n!!str request: {}\npermission:\n", /write one rule per line/],
+    ["reviewer", "an anchored key", "\npermission:\n", "\n&field request: {}\npermission:\n", /write one rule per line/],
+    ["reviewer", "a second permission block", "\npermission:\n", '\npermission:\n  "*": allow\npermission:\n', /write one rule per line/],
+    ["lead", "a default deny that a later wildcard undoes", "  external_directory: deny\n", '  external_directory: deny\n  "*tool": allow\n', /`\*tool` reopens them/],
   ]) {
     // The last column starts from the agent without its default deny, to reach
     // the rule behind it.
@@ -193,6 +215,10 @@ test("a default deny that is not first, or that a later wildcard reopens, is rep
   }
   const last = edited("review_tests", DEFAULT_DENY_RULE, "\n").replace("  external_directory: deny\n", '  external_directory: deny\n  "*": deny\n');
   assert.match(roleViolations("review_tests", last).join("\n"), /start its permission block/, "a default deny placed last");
+});
+
+test("the roles that start from deny do not list OpenCode's question tool", () => {
+  for (const id of DEFAULT_DENY) assert.equal(agentPermissions(agent(id)).question, undefined, id);
 });
 
 test("a tool the user allows by name or by a prefix of three characters is theirs to allow", () => {

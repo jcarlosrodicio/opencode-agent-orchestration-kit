@@ -123,7 +123,7 @@ test("independent paths take the union of their groups", () => {
     const got = selected(explain(dir));
     assert.ok(got.has("harness"), "agent change lost");
     assert.ok(got.has("runtime"), "runtime change lost");
-    assert.ok(got.has("typecheck-v2"), "v2 typecheck lost");
+    assert.ok(got.has("typecheck"), "typecheck lost");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -138,7 +138,7 @@ test("the mapped domains stay mapped", () => {
     ["compatibility.json", ["cross"]],
     ["docs/use-cases/direct-label-change/expected/test/settings-label.test.mjs", ["docs"]],
     ["docs/ai/harness/agents.md", ["harness"]],
-    ["opencode/runtime/v1/shell-export-guard.ts", ["runtime", "typecheck", "security"]],
+    ["opencode/runtime/v2/shell-export-guard.ts", ["runtime", "typecheck", "security"]],
   ];
   const dir = fixture();
   try {

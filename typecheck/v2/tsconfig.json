@@ -12,17 +12,30 @@
     "erasableSyntaxOnly": true,
     "types": [],
     "paths": {
-      "@opencode/plugin": ["./node_modules/@opencode/plugin/dist/promise/index.d.ts"],
-      "@opencode/plugin/tui": ["./node_modules/@opencode/plugin/dist/tui/index.d.ts"],
-      "@opentui/core": ["./node_modules/@opentui/core"],
-      "@opentui/solid": ["./node_modules/@opentui/solid"],
-      "@opentui/solid/*": ["./node_modules/@opentui/solid/*"],
-      "solid-js": ["./node_modules/solid-js"]
+      "@opencode/plugin": [
+        "./node_modules/@opencode/plugin/dist/promise/index.d.ts"
+      ],
+      "@opencode/plugin/tui": [
+        "./node_modules/@opencode/plugin/dist/tui/index.d.ts"
+      ],
+      "@opentui/core": [
+        "./node_modules/@opentui/core/index.d.ts"
+      ],
+      "@opentui/solid": [
+        "./node_modules/@opentui/solid/index.d.ts"
+      ],
+      "@opentui/solid/*": [
+        "./node_modules/@opentui/solid/*.d.ts"
+      ],
+      "solid-js": [
+        "./node_modules/solid-js/types/index.d.ts"
+      ]
     }
   },
   "include": [
     "../../opencode/plugins/*.ts",
     "../../opencode/plugins/oak-tui/**/*",
-    "../../opencode/runtime/v2/**/*"
+    "../../opencode/runtime/v2/**/*",
+    "../../opencode/scripts/session-evidence-storage.d.mts"
   ]
 }

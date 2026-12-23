@@ -11,10 +11,10 @@
  * `runtime-permission-policy.mjs` says about a shell command with what OpenCode
  * does with it.
  *
- * usage: first-session-smoke.mjs MAJOR.MINOR.PATCH [OPENCODE_BINARY]
+ * usage: first-session-smoke.mjs 2.MINOR.PATCH [OPENCODE_BINARY]
  *
- * Without a binary it installs that version from npm first. Only that, and what
- * OpenCode 1 downloads for itself (its plugin package and ripgrep), need network.
+ * Without a binary it installs that version from npm first. Only that needs
+ * network.
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -26,13 +26,13 @@ import { fileURLToPath } from "node:url";
 import { agentPermissions, resolvePermission } from "../opencode/scripts/runtime-permission-policy.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-// OpenCode 1 may first install its own plugin package, which took up to 4 minutes.
+// A session that hangs is ended after six minutes.
 const SESSION_TIMEOUT_MS = 360_000;
 const SECRET = "OAK_SYNTHETIC_VALUE_5d1e";
 const PLAIN = "OAK_PLAIN_VALUE_7c2a";
 const SUBJECT = "OAK_COMMIT_SUBJECT_91b4";
-// How each major version tells the model that a rule refused the call.
-const REFUSED = /rule which prevents you from using|permission\.rejected/;
+// How OpenCode tells the model that a rule refused the call.
+const REFUSED = /permission\.rejected/;
 
 // The `.env` read goes last: OpenCode may end the turn when it is refused.
 const SESSIONS = [
@@ -117,9 +117,9 @@ function toolResults(state) {
 }
 
 /** Stop before the first request unless the scripted provider is the only one. */
-function requireScriptedProvider(opencode, v2, options) {
+function requireScriptedProvider(opencode, options) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const listing = must(spawnSync(...withoutNetwork(opencode, ["models", ...(v2 ? ["--standalone"] : [])]), { ...options, encoding: "utf8", timeout: 120_000 }), "opencode models");
+    const listing = must(spawnSync(...withoutNetwork(opencode, ["models", "--standalone"]), { ...options, encoding: "utf8", timeout: 120_000 }), "opencode models");
     const models = listing.split("\n").filter((line) => /^[\w.-]+\/\S+$/.test(line));
     const foreign = models.filter((model) => !model.startsWith("oakfake/"));
     if (foreign.length > 0) throw new Error(`a provider other than the scripted one is available: ${foreign[0]}`);
@@ -153,22 +153,21 @@ function runSession(command, args, options) {
 }
 
 async function main(version, binary) {
-  if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) throw new Error("usage: first-session-smoke.mjs MAJOR.MINOR.PATCH [OPENCODE_BINARY]");
-  const v2 = version.startsWith("2.");
+  if (!/^2\.\d+\.\d+$/.test(version ?? "")) throw new Error("usage: first-session-smoke.mjs 2.MINOR.PATCH [OPENCODE_BINARY]");
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "oak-first-session-")));
   const { server, state, port } = await startProvider();
   try {
     const tools = path.join(root, "tools");
     fs.mkdirSync(tools);
     // OpenCode's own postinstall picks the platform binary, so its scripts run.
-    if (!binary) must(spawnSync("npm", ["install", "--no-audit", "--no-fund", "--prefix", tools, `${v2 ? "@opencode/cli" : "opencode-ai"}@${version}`], { encoding: "utf8" }), "npm install opencode");
+    if (!binary) must(spawnSync("npm", ["install", "--no-audit", "--no-fund", "--prefix", tools, `@opencode/cli@${version}`], { encoding: "utf8" }), "npm install opencode");
     const opencode = binary ? path.resolve(binary) : path.join(tools, "node_modules", ".bin", "opencode");
     const reported = spawnSync(opencode, ["--version"], { env: { PATH: process.env.PATH, HOME: tools }, encoding: "utf8" });
     if (!reported.stdout?.includes(version)) throw new Error(`${opencode} does not run as OpenCode ${version}`);
-    // The first supported versions name --auto differently. yargs prints its help on stdout or stderr.
+    // yargs prints its help on stdout or stderr.
     const help = spawnSync(opencode, ["run", "--help"], { env: { PATH: process.env.PATH, HOME: tools }, encoding: "utf8" });
-    const auto = `${help.stdout}${help.stderr}`.match(/--(?:auto|dangerously-skip-permissions)\b/)?.[0];
-    if (!auto) throw new Error(`OpenCode ${version} has no option that approves permissions`);
+    const auto = "--auto";
+    if (!/--auto\b/.test(`${help.stdout}${help.stderr}`)) throw new Error(`OpenCode ${version} has no ${auto} option`);
     console.log(`external network during the sessions: ${isolated ? "blocked" : "not blocked on this system"}`);
 
     const [{ filename }] = JSON.parse(must(spawnSync("npm", ["pack", "--json", "--pack-destination", root], { cwd: ROOT, encoding: "utf8" }), "npm pack"));
@@ -187,7 +186,8 @@ async function main(version, binary) {
         models: { m: { name: "m", limit: { context: 200000, output: 8000 } } },
       };
       const env = {
-        PATH: process.env.PATH,
+        // `oak install` asks the OpenCode on PATH for its version.
+        PATH: `${path.dirname(opencode)}${path.delimiter}${process.env.PATH}`,
         HOME: home,
         OPENCODE_CONFIG_CONTENT: JSON.stringify({ enabled_providers: ["oakfake"], provider: { oakfake: provider } }),
         OPENCODE_DISABLE_AUTOUPDATE: "1",
@@ -203,21 +203,16 @@ async function main(version, binary) {
       must(spawnSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-q", "--allow-empty", "-m", SUBJECT], { cwd: project, env, encoding: "utf8" }), "git commit");
       must(spawnSync(process.execPath, [path.join(root, "package", "scripts", "oak.mjs"), "install"], { env, encoding: "utf8" }), "oak install");
       const target = env.OPENCODE_CONFIG_DIR ?? path.join(home, ".config", "opencode");
-      const session = (agent, ...flags) => ["run", ...(v2 ? ["--standalone"] : []), ...flags, "--agent", agent, "go"];
+      const session = (agent, ...flags) => ["run", "--standalone", ...flags, "--agent", agent, "go"];
 
-      requireScriptedProvider(opencode, v2, { cwd: project, env });
-      if (!v2) {
-        // Loading a skill needs ripgrep, which OpenCode 1 may have to download.
-        state.script = [{ tool: "skill", args: { name: SESSIONS[0].skill } }];
-        await runSession(opencode, session("lead"), { cwd: project, env });
-      }
+      requireScriptedProvider(opencode, { cwd: project, env });
 
       for (const { agent, skill, proof } of SESSIONS) {
         const label = `opencode ${version}, ${customTarget ? "custom config dir" : "default config dir"}, ${agent}`;
         state.requests.length = 0;
         state.script = [
           { tool: "skill", args: { name: skill, id: skill } },
-          { tool: v2 ? "shell" : "bash", args: { command: "git log -1 --format=%s", description: "go" } },
+          { tool: "shell", args: { command: "git log -1 --format=%s", description: "go" } },
           // The same call on an ordinary file proves that only `.env` is held back.
           ...["notes.txt", ".env"].map((name) => path.join(project, name))
             .map((file) => ({ tool: "read", args: { filePath: file, path: file } })),
@@ -235,7 +230,7 @@ async function main(version, binary) {
         // `opencode_worktree_remove` follows the `edit` permission.
         const starters = JSON.parse(state.requests[0]).tools.map((tool) => tool.function.name)
           .filter((name) => /^(?:task|subagent|execute)$|^automation_|^opencode_(?!worktree_remove$)/.test(name)).join();
-        if (starters !== (agent === "lead" ? (v2 ? "subagent" : "task") : "")) {
+        if (starters !== (agent === "lead" ? "subagent" : "")) {
           throw new Error(`${label}: it can start another agent with: ${starters || "nothing"}`);
         }
         console.log(`ok: ${label}`);
@@ -243,7 +238,7 @@ async function main(version, binary) {
         const commands = SHELL_CALLS[agent];
         const { bash } = agentPermissions(fs.readFileSync(path.join(target, "agents", `${agent}.md`), "utf8"));
         state.requests.length = 0;
-        state.script = commands.map((command) => ({ tool: v2 ? "shell" : "bash", args: { command, description: "go" } }));
+        state.script = commands.map((command) => ({ tool: "shell", args: { command, description: "go" } }));
         await runSession(...withoutNetwork(opencode, session(agent, auto)), { cwd: project, env });
         const results = state.requests.length > 0 ? toolResults(state) : [];
         if (results.length !== commands.length) throw new Error(`${label}: ${results.length} of ${commands.length} shell calls were answered`);

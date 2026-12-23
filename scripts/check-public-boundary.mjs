@@ -11,7 +11,6 @@ const REQUIRED_FILES = [
   "opencode/commands/loop-status.md",
   "opencode/docs/ai/specs/mission-runtime.md",
   "opencode/plugins/mission-runtime.ts",
-  "opencode/runtime/v1/mission-runtime.ts",
   "opencode/runtime/v2/mission-runtime.ts",
   "opencode/runtime/v2/mission-events.mjs",
   "opencode/scripts/mission-runtime-observer.mjs",

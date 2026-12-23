@@ -42,14 +42,10 @@ const VALID = {
     opencode_ai: { version: "1.14.31" },
   },
   npm_overrides: {
-    "@babel/core": "7.29.7",
-    "brace-expansion": "5.0.12",
-    "cross-spawn": "7.1.2",
-    effect: "4.0.7",
     glob: "14.0.8",
-    seroval: "1.6.12",
-    "seroval-plugins": "1.6.12",
-    zod: "4.6.7",
+    minimatch: "11.0.10",
+    parse5: "8.1.1",
+    tar: "8.1.4",
   },
 };
 
@@ -91,14 +87,10 @@ function canonicalPolicy() {
 | Node image | ${VALID.external_refs.node_image.tag} | \`${VALID.external_refs.node_image.digest}\` |
 | pnpm | ${VALID.external_refs.pnpm.version} | exact version |
 | opencode-ai | ${VALID.external_refs.opencode_ai.version} | exact version |
-| @babel/core override | ${VALID.npm_overrides["@babel/core"]} | exact version |
-| brace-expansion override | ${VALID.npm_overrides["brace-expansion"]} | exact version |
-| cross-spawn override | ${VALID.npm_overrides["cross-spawn"]} | exact version |
-| effect override | ${VALID.npm_overrides.effect} | exact version |
 | glob override | ${VALID.npm_overrides.glob} | exact version |
-| seroval override | ${VALID.npm_overrides.seroval} | exact version |
-| seroval-plugins override | ${VALID.npm_overrides["seroval-plugins"]} | exact version |
-| zod override | ${VALID.npm_overrides.zod} | exact version |
+| minimatch override | ${VALID.npm_overrides.minimatch} | exact version |
+| parse5 override | ${VALID.npm_overrides.parse5} | exact version |
+| tar override | ${VALID.npm_overrides.tar} | exact version |
 <!-- supply-chain-pins:end -->
 
 Automated installs with intact shipped manifests use \`npm ci --ignore-scripts\`.
@@ -120,7 +112,6 @@ function writeValidDocumentation(root) {
     path.join(root, "docs/docker-open-design.md"),
     `node:${VALID.external_refs.node_image.tag}@${VALID.external_refs.node_image.digest}\nOPEN_DESIGN_REF=${VALID.external_refs.open_design.commit}\nOPENCODE_AI_VERSION=${VALID.external_refs.opencode_ai.version}\npnpm@${VALID.external_refs.pnpm.version} with pnpm install --frozen-lockfile\n`,
   );
-  fs.writeFileSync(path.join(root, "docs/installation.md"), "npm ci --ignore-scripts\n");
   fs.writeFileSync(path.join(root, "docs/compatibility.md"), "core smoke\ndefault-config smoke\n");
   fs.writeFileSync(path.join(root, "docs/security.md"), "npm audit signatures\npackage-smoked tarball\nSHA-256 checksum\n");
   fs.writeFileSync(path.join(root, "docs/workflows.md"), "package artifact\nchecksum\npost-publication verification\n");
@@ -129,6 +120,10 @@ function writeValidDocumentation(root) {
 function writeValidSurfaceFiles(root) {
   fs.mkdirSync(path.join(root, "opencode"), { recursive: true });
   fs.mkdirSync(path.join(root, "typecheck/v2"), { recursive: true });
+  fs.writeFileSync(path.join(root, "typecheck/v2/package.json"), `${JSON.stringify({
+    devDependencies: { typescript: "5.9.3" },
+    overrides: { ...VALID.npm_overrides },
+  })}\n`);
   fs.writeFileSync(path.join(root, "typecheck/v2/package-lock.json"), `${JSON.stringify({
     lockfileVersion: 3,
     packages: {
@@ -138,8 +133,26 @@ function writeValidSurfaceFiles(root) {
         resolved: "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
         integrity: "sha512-typescript",
       },
+      ...Object.fromEntries(Object.entries(VALID.npm_overrides).map(([name, version]) => [
+        `node_modules/${name}`,
+        { version, resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, integrity: `sha512-${name}` },
+      ])),
+      "node_modules/example": {
+        version: "1.2.3",
+        resolved: "https://registry.npmjs.org/example/-/example-1.2.3.tgz",
+        integrity: "sha512-example",
+      },
     },
   })}\n`);
+  fs.mkdirSync(path.join(root, "opencode/plugins/oak-tui"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "opencode/plugins/oak-tui/tui.tsx"),
+    '/** @jsxImportSource @opentui/solid */\nimport type { Plugin } from "@opencode/plugin/tui"\nimport { createMemo } from "solid-js"\nimport { helper } from "./helper.ts"\n',
+  );
+  fs.writeFileSync(
+    path.join(root, "opencode/plugins/guard.ts"),
+    'import type { Plugin } from "@opencode/plugin"\nimport fs from "node:fs"\nexport default {}\n',
+  );
   fs.writeFileSync(path.join(root, "opencode/opencode.json"), `${JSON.stringify({})}\n`);
   fs.mkdirSync(path.join(root, ".github/workflows"), { recursive: true });
   fs.writeFileSync(
@@ -148,11 +161,7 @@ function writeValidSurfaceFiles(root) {
   );
   fs.writeFileSync(
     path.join(root, ".github/workflows/compatibility-canary.yml"),
-    `# compatibility-canary:start\nsteps:\n  - uses: ${CHECKOUT_USE}\n  - uses: ${SETUP_NODE_USE}\n  - run: bash scripts/opencode-compat-smoke.sh latest\n# compatibility-canary:end\n`,
-  );
-  fs.writeFileSync(
-    path.join(root, ".github/workflows/opencode-v2.yml"),
-    `steps:\n  - uses: ${CHECKOUT_USE}\n  - uses: ${SETUP_NODE_USE}\n  - run: npm --prefix typecheck/v2 ci --ignore-scripts\n`,
+    `# compatibility-canary:start\nsteps:\n  - uses: ${CHECKOUT_USE}\n  - uses: ${SETUP_NODE_USE}\n  - run: node scripts/opencode-v2-smoke.mjs core latest\n# compatibility-canary:end\n`,
   );
   fs.mkdirSync(path.join(root, "docker/open-design"), { recursive: true });
   fs.writeFileSync(
@@ -180,68 +189,14 @@ function withSurfaceFixture(callback) {
       files: PACKAGE_FILES,
       bin: { oak: "scripts/oak.mjs", "oc-switch": "scripts/oc-switch.mjs" },
       scripts: {
-        "dependency-audit": "npm --prefix opencode audit --omit=dev --audit-level=low",
-        "dependency-signature-audit": "npm --prefix opencode audit signatures",
-        "check:release": "npm --prefix opencode ci --ignore-scripts && npm run check",
+        "dependency-audit": "npm --prefix typecheck/v2 audit --audit-level=low",
+        "dependency-signature-audit": "npm --prefix typecheck/v2 audit signatures",
+        "check:release": "npm --prefix typecheck/v2 ci --ignore-scripts && npm run check",
         "package-smoke": "bash scripts/package-smoke.sh",
       },
     })}\n`);
     writeValidSurfaceFiles(root);
     writeValidDocumentation(root);
-    fs.writeFileSync(path.join(root, "opencode/package.json"), `${JSON.stringify({
-      overrides: { ...VALID.npm_overrides },
-    })}\n`);
-    fs.writeFileSync(path.join(root, "opencode/package-lock.json"), `${JSON.stringify({
-      lockfileVersion: 3,
-      packages: {
-        "": {},
-        "node_modules/@babel/core": {
-          version: VALID.npm_overrides["@babel/core"],
-          resolved: "https://registry.npmjs.org/@babel/core/-/core-7.29.7.tgz",
-          integrity: "sha512-babel",
-        },
-        "node_modules/brace-expansion": {
-          version: VALID.npm_overrides["brace-expansion"],
-          resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.0.12.tgz",
-          integrity: "sha512-braceexpansion",
-        },
-        "node_modules/cross-spawn": {
-          version: VALID.npm_overrides["cross-spawn"],
-          resolved: "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
-          integrity: "sha512-crossspawn",
-        },
-        "node_modules/effect": {
-          version: VALID.npm_overrides.effect,
-          resolved: "https://registry.npmjs.org/effect/-/effect-4.0.7.tgz",
-          integrity: "sha512-effect",
-        },
-        "node_modules/glob": {
-          version: VALID.npm_overrides.glob,
-          resolved: "https://registry.npmjs.org/glob/-/glob-14.0.8.tgz",
-          integrity: "sha512-glob",
-        },
-        "node_modules/seroval": {
-          version: VALID.npm_overrides.seroval,
-          resolved: "https://registry.npmjs.org/seroval/-/seroval-1.6.12.tgz",
-          integrity: "sha512-seroval",
-        },
-        "node_modules/seroval-plugins": {
-          version: VALID.npm_overrides["seroval-plugins"],
-          resolved: "https://registry.npmjs.org/seroval-plugins/-/seroval-plugins-1.6.12.tgz",
-          integrity: "sha512-serovalplugins",
-        },
-        "node_modules/zod": {
-          version: VALID.npm_overrides.zod,
-          resolved: "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
-          integrity: "sha512-zod",
-        },
-        "node_modules/example": {
-          version: "1.2.3",
-          resolved: "https://registry.npmjs.org/example/-/example-1.2.3.tgz",
-          integrity: "sha512-example",
-        },
-      },
-    })}\n`);
     fs.writeFileSync(path.join(root, "scripts/install-smoke.sh"), "#!/usr/bin/env bash\nnpm ci --ignore-scripts\n", { mode: 0o755 });
     return callback(root);
   } finally {
@@ -266,19 +221,10 @@ function withCliFixture(inventory, callback) {
           files: PACKAGE_FILES,
           bin: { oak: "scripts/oak.mjs", "oc-switch": "scripts/oc-switch.mjs" },
           scripts: {
-            "dependency-audit": "npm --prefix opencode audit --omit=dev --audit-level=low",
-            "dependency-signature-audit": "npm --prefix opencode audit signatures",
+            "dependency-audit": "npm --prefix typecheck/v2 audit --audit-level=low",
+            "dependency-signature-audit": "npm --prefix typecheck/v2 audit signatures",
             "package-smoke": "bash scripts/package-smoke.sh",
           },
-        })}\n`);
-        fs.writeFileSync(path.join(root, "opencode/package.json"), `${JSON.stringify({
-          overrides: { ...VALID.npm_overrides },
-        })}\n`);
-        fs.writeFileSync(path.join(root, "opencode/package-lock.json"), `${JSON.stringify({
-          packages: Object.fromEntries(Object.entries(VALID.npm_overrides).map(([name, version]) => [
-            `node_modules/${name}`,
-            { version, resolved: `https://registry.npmjs.org/${name}/fixture.tgz`, integrity: "sha512-fixture" },
-          ])),
         })}\n`);
       }
     }
@@ -303,7 +249,7 @@ test("rejects missing and unknown keys at every schema level", () => {
   expectInvalid((data) => { data.external_refs.unknown = {}; }, "external_refs keys");
   expectInvalid((data) => delete data.external_refs.actions_checkout.commit, "external_refs.actions_checkout keys");
   expectInvalid((data) => { data.external_refs.node_image.unknown = true; }, "external_refs.node_image keys");
-  expectInvalid((data) => delete data.npm_overrides.effect, "npm_overrides keys");
+  expectInvalid((data) => delete data.npm_overrides.tar, "npm_overrides keys");
   expectInvalid((data) => { data.npm_overrides.extra = "1.0.0"; }, "npm_overrides keys");
 });
 
@@ -354,20 +300,20 @@ test("requires exact canonical versions without ranges", () => {
     "external_refs.opencode_ai.version",
   );
   expectInvalid(
-    (data) => { data.npm_overrides["@babel/core"] = ">=7.29.7"; },
-    "npm_overrides.@babel/core",
-  );
-  expectInvalid(
-    (data) => { data.npm_overrides["brace-expansion"] = "^5.0.9"; },
-    "npm_overrides.brace-expansion",
-  );
-  expectInvalid(
     (data) => { data.npm_overrides.glob = "^14.0.2"; },
     "npm_overrides.glob",
   );
   expectInvalid(
-    (data) => { data.npm_overrides.effect = "4.0"; },
-    "npm_overrides.effect",
+    (data) => { data.npm_overrides.minimatch = ">=11.0.10"; },
+    "npm_overrides.minimatch",
+  );
+  expectInvalid(
+    (data) => { data.npm_overrides.parse5 = "~8.1.1"; },
+    "npm_overrides.parse5",
+  );
+  expectInvalid(
+    (data) => { data.npm_overrides.tar = "8.1"; },
+    "npm_overrides.tar",
   );
 });
 
@@ -622,11 +568,10 @@ for (const [label, current, replacement] of [
   ["Node image digest", `| \`${VALID.external_refs.node_image.digest}\` |`, "| `DRIFTED` |"],
   ["pnpm", `| pnpm | ${VALID.external_refs.pnpm.version} |`, "| pnpm | DRIFTED |"],
   ["opencode-ai", `| opencode-ai | ${VALID.external_refs.opencode_ai.version} |`, "| opencode-ai | DRIFTED |"],
-  ["Babel override", `| @babel/core override | ${VALID.npm_overrides["@babel/core"]} |`, "| @babel/core override | DRIFTED |"],
-  ["brace-expansion override", `| brace-expansion override | ${VALID.npm_overrides["brace-expansion"]} |`, "| brace-expansion override | DRIFTED |"],
   ["glob override", `| glob override | ${VALID.npm_overrides.glob} |`, "| glob override | DRIFTED |"],
-  ["cross-spawn override", `| cross-spawn override | ${VALID.npm_overrides["cross-spawn"]} |`, "| cross-spawn override | DRIFTED |"],
-  ["effect override", `| effect override | ${VALID.npm_overrides.effect} |`, "| effect override | DRIFTED |"],
+  ["minimatch override", `| minimatch override | ${VALID.npm_overrides.minimatch} |`, "| minimatch override | DRIFTED |"],
+  ["parse5 override", `| parse5 override | ${VALID.npm_overrides.parse5} |`, "| parse5 override | DRIFTED |"],
+  ["tar override", `| tar override | ${VALID.npm_overrides.tar} |`, "| tar override | DRIFTED |"],
 ]) {
   test(`documentation validation rejects a drifted ${label} pin`, () => {
     withSurfaceFixture((root) => {
@@ -708,29 +653,26 @@ for (const [label, current, replacement, message] of [
 }
 
 for (const [dependency, mutation] of [
-  ["@babel/core", (packageData) => { delete packageData.overrides["@babel/core"]; }],
-  ["@babel/core range", (packageData) => { packageData.overrides["@babel/core"] = "^7.29.7"; }],
-  ["@babel/core wrong version", (packageData) => { packageData.overrides["@babel/core"] = "7.29.6"; }],
-  ["brace-expansion", (packageData) => { delete packageData.overrides["brace-expansion"]; }],
-  ["brace-expansion range", (packageData) => { packageData.overrides["brace-expansion"] = "^5.0.9"; }],
-  ["brace-expansion wrong version", (packageData) => { packageData.overrides["brace-expansion"] = "5.0.7"; }],
   ["glob", (packageData) => { delete packageData.overrides.glob; }],
   ["glob range", (packageData) => { packageData.overrides.glob = "^14.0.2"; }],
   ["glob wrong version", (packageData) => { packageData.overrides.glob = "14.0.1"; }],
-  ["cross-spawn", (packageData) => { delete packageData.overrides["cross-spawn"]; }],
-  ["cross-spawn range", (packageData) => { packageData.overrides["cross-spawn"] = "^7.1.2"; }],
-  ["cross-spawn wrong version", (packageData) => { packageData.overrides["cross-spawn"] = "7.0.6"; }],
-  ["effect", (packageData) => { delete packageData.overrides.effect; }],
-  ["effect range", (packageData) => { packageData.overrides.effect = "^4.0.7"; }],
-  ["effect wrong version", (packageData) => { packageData.overrides.effect = "4.0.6"; }],
+  ["minimatch", (packageData) => { delete packageData.overrides.minimatch; }],
+  ["minimatch range", (packageData) => { packageData.overrides.minimatch = "^11.0.10"; }],
+  ["minimatch wrong version", (packageData) => { packageData.overrides.minimatch = "11.0.7"; }],
+  ["parse5", (packageData) => { delete packageData.overrides.parse5; }],
+  ["parse5 range", (packageData) => { packageData.overrides.parse5 = "^8.1.1"; }],
+  ["parse5 wrong version", (packageData) => { packageData.overrides.parse5 = "8.1.0"; }],
+  ["tar", (packageData) => { delete packageData.overrides.tar; }],
+  ["tar range", (packageData) => { packageData.overrides.tar = "^8.1.4"; }],
+  ["tar wrong version", (packageData) => { packageData.overrides.tar = "8.0.1"; }],
 ]) {
   test(`surface validation rejects absent, ranged, or wrong ${dependency} override`, () => {
     withSurfaceFixture((root) => {
-      const relative = "opencode/package.json";
+      const relative = "typecheck/v2/package.json";
       const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
       mutation(packageData);
       fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
-      assert.throws(() => checkSupplyChain(root), /opencode\/package\.json override/);
+      assert.throws(() => checkSupplyChain(root), /typecheck\/v2\/package\.json override/);
     });
   });
 }
@@ -748,28 +690,58 @@ test("surface validation rejects a non-registry entry in the OpenCode 2 type wor
   });
 });
 
-test("surface validation rejects a lockfile not regenerated to the Babel override", () => {
+test("surface validation rejects a lockfile not regenerated to the tar override", () => {
   withSurfaceFixture((root) => {
-    const relative = "opencode/package-lock.json";
+    const relative = "typecheck/v2/package-lock.json";
     const lock = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    lock.packages["node_modules/@babel/core"].version = "7.28.0";
+    lock.packages["node_modules/tar"].version = "7.5.24";
     fs.writeFileSync(path.join(root, relative), `${JSON.stringify(lock)}\n`);
-    assert.throws(() => checkSupplyChain(root), /package-lock\.json @babel\/core must resolve to 7\.29\.7/);
+    assert.throws(() => checkSupplyChain(root), /typecheck\/v2\/package-lock\.json tar must resolve to 8\.1\.4/);
   });
 });
 
-test("surface validation rejects a lockfile not regenerated to the brace-expansion override", () => {
-  withSurfaceFixture((root) => {
-    const relative = "opencode/package-lock.json";
-    const lock = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    lock.packages["node_modules/brace-expansion"].version = "5.0.7";
-    fs.writeFileSync(path.join(root, relative), `${JSON.stringify(lock)}\n`);
-    assert.throws(
-      () => checkSupplyChain(root),
-      /package-lock\.json brace-expansion must resolve to 5\.0\.12/,
-    );
+for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+  test(`surface validation rejects ${field} in the type workspace`, () => {
+    withSurfaceFixture((root) => {
+      const relative = "typecheck/v2/package.json";
+      const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
+      packageData[field] = { "solid-js": "1.9.17" };
+      fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
+      assert.throws(() => checkSupplyChain(root), new RegExp(`typecheck/v2/package\\.json must declare devDependencies only: remove ${field}`));
+    });
   });
-});
+}
+
+for (const field of ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies"]) {
+  test(`surface validation rejects root ${field}`, () => {
+    withSurfaceFixture((root) => {
+      const packageData = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+      packageData[field] = field === "bundleDependencies" ? ["left-pad"] : { "left-pad": "1.3.0" };
+      fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify(packageData)}\n`);
+      assert.throws(() => checkSupplyChain(root), new RegExp(`package\\.json must not declare runtime dependencies: remove ${field}`));
+    });
+  });
+}
+
+for (const relative of ["opencode/package.json", "opencode/package-lock.json"]) {
+  test(`surface validation rejects a shipped ${relative}`, () => {
+    withSurfaceFixture((root) => {
+      fs.writeFileSync(path.join(root, relative), "{}\n");
+      assert.throws(() => checkSupplyChain(root), /must not exist: OAK installs no npm dependencies/);
+    });
+  });
+}
+
+for (const field of ["bundleDependencies", "bundledDependencies"]) {
+  test(`surface validation rejects ${field}: true`, () => {
+    withSurfaceFixture((root) => {
+      const packageData = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+      packageData[field] = true;
+      fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify(packageData)}\n`);
+      assert.throws(() => checkSupplyChain(root), new RegExp(`remove ${field}`));
+    });
+  });
+}
 
 for (const [label, mutate, message] of [
   ["missing resolved", (entry) => { delete entry.resolved; }, /node_modules\/example.*canonical npm registry resolved URL/i],
@@ -779,7 +751,7 @@ for (const [label, mutate, message] of [
 ]) {
   test(`surface validation rejects non-override lock entry ${label}`, () => {
     withSurfaceFixture((root) => {
-      const relative = "opencode/package-lock.json";
+      const relative = "typecheck/v2/package-lock.json";
       const lock = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
       mutate(lock.packages["node_modules/example"]);
       fs.writeFileSync(path.join(root, relative), `${JSON.stringify(lock)}\n`);
@@ -789,7 +761,7 @@ for (const [label, mutate, message] of [
 }
 
 test("the committed lockfile gives every non-root package canonical registry metadata", () => {
-  const lock = JSON.parse(fs.readFileSync(path.join(SCRIPTS_ROOT, "../opencode/package-lock.json"), "utf8"));
+  const lock = JSON.parse(fs.readFileSync(path.join(SCRIPTS_ROOT, "../typecheck/v2/package-lock.json"), "utf8"));
   for (const [name, entry] of Object.entries(lock.packages)) {
     if (name === "") continue;
     assert.match(entry.resolved, /^https:\/\/registry\.npmjs\.org\//, `${name} resolved`);
@@ -831,7 +803,7 @@ test("surface validation rejects an npm script using npm ci without ignore-scrip
   withSurfaceFixture((root) => {
     const relative = "package.json";
     const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    packageData.scripts["check:release"] = "npm --prefix opencode ci && npm run check";
+    packageData.scripts["check:release"] = "npm --prefix typecheck/v2 ci && npm run check";
     fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
     assert.throws(() => checkSupplyChain(root), /npm ci must include --ignore-scripts/);
   });
@@ -892,7 +864,7 @@ test("surface validation rejects an assigned package npm ci without ignore-scrip
   withSurfaceFixture((root) => {
     const relative = "package.json";
     const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    packageData.scripts.assigned = "FOO=1 npm --prefix opencode ci";
+    packageData.scripts.assigned = "FOO=1 npm --prefix typecheck/v2 ci";
     fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
     assert.throws(() => checkSupplyChain(root), /npm ci must include --ignore-scripts/);
   });
@@ -902,7 +874,7 @@ test("surface validation accepts an assigned frozen package npm ci", () => {
   withSurfaceFixture((root) => {
     const relative = "package.json";
     const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    packageData.scripts.assigned = "FOO=1 npm --prefix opencode ci --ignore-scripts";
+    packageData.scripts.assigned = "FOO=1 npm --prefix typecheck/v2 ci --ignore-scripts";
     fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
     assert.deepEqual(checkSupplyChain(root), VALID);
   });
@@ -946,7 +918,7 @@ test("surface validation requires the frozen root audit commands", () => {
   withSurfaceFixture((root) => {
     const relative = "package.json";
     const packageData = JSON.parse(fs.readFileSync(path.join(root, relative), "utf8"));
-    packageData.scripts["dependency-audit"] = "npm --prefix opencode audit --omit=dev --audit-level=moderate";
+    packageData.scripts["dependency-audit"] = "npm --prefix typecheck/v2 audit --audit-level=moderate";
     fs.writeFileSync(path.join(root, relative), `${JSON.stringify(packageData)}\n`);
     assert.throws(() => checkSupplyChain(root), /package\.json dependency-audit/);
   });

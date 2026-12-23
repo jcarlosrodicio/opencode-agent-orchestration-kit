@@ -11,12 +11,10 @@ import { isEntrypoint } from "../opencode/scripts/entrypoint.mjs";
 import { roleViolations } from "../opencode/scripts/runtime-permission-policy.mjs";
 
 export const SCHEMA_VERSION = 1;
+const NPM_UNIT = { "package.json": "package-lock.json", "package-lock.json": "package.json" };
 export const PROTECTED_ROOT_FILES = [
   "AGENTS.md",
   "opencode.json",
-  "package.json",
-  "package-lock.json",
-  "tui.json",
 ];
 
 const DOCTOR_CHECK_IDS = [
@@ -233,13 +231,63 @@ function versionInRange(canonical, range, minimum, label) {
     && compareStableVersions(canonical, upper.canonical) < 0;
 }
 
-function opencodeCompatibilityLine(versionValue, compatibility) {
+function opencodeSupported(versionValue, compatibility) {
   const version = parseRuntimeVersion(versionValue, "OpenCode");
-  const v1 = compatibility.opencode; // oak:v1-only
-  if (versionInRange(version.canonical, v1.supported_range, v1.minimum_tested, "OpenCode compatibility")) return "v1"; // oak:v1-only
-  const v2 = compatibility.opencode_v2;
-  if (v2 && versionInRange(version.canonical, v2.supported_range, v2.minimum_tested, "OpenCode 2 compatibility")) return "v2";
-  return null;
+  const { supported_range: range, minimum_tested: minimum } = compatibility.opencode;
+  return versionInRange(version.canonical, range, minimum, "OpenCode compatibility");
+}
+
+/** The first `opencode` on PATH, which is the one a shell runs. A shell alias or function is not seen. */
+export function detectOpenCode(commandRunner, compatibility) {
+  let observed;
+  try {
+    observed = commandRunner("opencode", ["--version"], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024,
+      shell: false,
+      timeout: 10_000,
+    });
+  } catch {
+    return { version: null, supported: false };
+  }
+  if (observed?.status !== 0 || observed?.error) return { version: null, supported: false };
+  // OpenCode 2 prints `opencode v<version>`; OpenCode 1 prints the bare version.
+  // Anything more is not a version OAK can trust.
+  const lines = String(observed.stdout ?? "").trim().split(/\r?\n/);
+  if (lines.length !== 1) return { version: null, supported: false };
+  const banner = lines[0].trim().replace(/^opencode\s+/, "");
+  let version;
+  try {
+    version = parseRuntimeVersion(banner, "OpenCode").canonical;
+  } catch {
+    return { version: null, supported: false };
+  }
+  return { version, supported: opencodeSupported(version, compatibility) };
+}
+
+/** Why install or upgrade stopped before changing anything, and how to go on. */
+export function renderOpenCodeRefusal(command, runtime, compatibility, guide = "docs/opencode-v2.md") {
+  const range = compatibility.opencode.supported_range;
+  const found = runtime.version === null
+    ? "OAK could not read the OpenCode version: `opencode --version` failed, is not on PATH, or printed something else."
+    : parseStableVersion(runtime.version).major === 1
+      ? `OpenCode ${runtime.version} is OpenCode 1, which OAK 2 does not support.`
+      : `OpenCode ${runtime.version} is outside the range OAK 2 supports.`;
+  const lines = [
+    found,
+    `oak ${command} needs OpenCode ${range}. Nothing was changed.`,
+  ];
+  if (runtime.version !== null && parseStableVersion(runtime.version).major === 1) {
+    lines.push(
+      "To stay on OpenCode 1, use OAK 1.7, which only receives security fixes:",
+      "  npm install --global opencode-agent-orchestration-kit@1",
+      `To move to OpenCode 2, upgrade OpenCode to ${compatibility.opencode.minimum_tested} or later, then run oak ${command} again.`,
+    );
+  } else {
+    lines.push(`Install OpenCode ${range}, check that \`opencode --version\` works in this shell, and run oak ${command} again.`);
+  }
+  lines.push(`Migration guide: ${guide}`);
+  return lines.join("\n");
 }
 
 const COMMAND_FLAGS = {
@@ -881,12 +929,15 @@ export function buildPlan({ command, inspection, options = {} }) {
   const nextPreserved = [];
   const allPaths = new Set([...sourceByPath.keys(), ...ownedByPath.keys(), ...preservedByPath.keys()]);
   const keep = new Set((options.keep ?? []).map(normalizeManagedPath));
+  // A manifest and its lock are one unit: keeping one, now or on an earlier
+  // upgrade, keeps the other as it is, and a change to either lets either be kept.
+  const unit = (managedPath) => [managedPath, NPM_UNIT[managedPath]].filter((member) => allPaths.has(member));
+  const kept = (managedPath) => unit(managedPath).some((member) => keep.has(member) || preservedByPath.has(member));
   for (const managedPath of keep) {
     if (!allPaths.has(managedPath)) throw invalid(`--keep ${managedPath}: OAK does not manage this file`);
-    const target = inspection.target[managedPath];
-    if (target?.kind !== "file") throw invalid(`--keep ${managedPath}: there is no file to keep`);
-    const unchanged = ownedByPath.has(managedPath) ? manifestEntryState(ownedByPath.get(managedPath)) : null;
-    if (unchanged && sameState(target, unchanged)) throw invalid(`--keep ${managedPath}: the file has no local changes`);
+    if (!unit(managedPath).some((member) => inspection.target[member]?.kind === "file")) throw invalid(`--keep ${managedPath}: there is no file to keep`);
+    const unchanged = (member) => ownedByPath.has(member) && sameState(inspection.target[member], manifestEntryState(ownedByPath.get(member)));
+    if (unit(managedPath).every(unchanged)) throw invalid(`--keep ${managedPath}: the file has no local changes`);
   }
   const versionState = command === "upgrade"
     ? classifyVersionState(options.kitVersion, inspection.manifest, inspection.source.payloadSha256)
@@ -944,11 +995,13 @@ export function buildPlan({ command, inspection, options = {} }) {
     if (owned) {
       const installed = manifestEntryState(owned);
       if (!source) {
-        if (sameState(target, installed)) {
-          entries.push({ kind: "remove", path: managedPath, before: target, after: null, reason: "obsolete-unchanged" });
-        } else if (keep.has(managedPath)) {
+        if (kept(managedPath) && target.kind === "absent") {
+          warnings.push({ path: managedPath, classification: "obsolete-preserved-missing" });
+        } else if (kept(managedPath) && target.kind === "file") {
           entries.push({ kind: "preserve", path: managedPath, before: target, after: target, reason: "source-removed" });
           warnings.push({ path: managedPath, classification: "obsolete-preserved-present" });
+        } else if (sameState(target, installed)) {
+          entries.push({ kind: "remove", path: managedPath, before: target, after: null, reason: "obsolete-unchanged" });
         } else {
           blockers.push({ path: managedPath, classification: target.kind === "absent" ? "owned-missing" : "obsolete-modified" });
           nextOwned.push(owned);
@@ -1547,49 +1600,16 @@ export function createInstallationManager(options) {
     }
   }
 
+  // OAK 2 ships no npm dependencies; OAK 1 shipped a package.json for the OpenCode 1 plugins.
   function dependencyDoctorCheck(targetRoot) {
-    const packageJson = readTargetJson(targetRoot, "package.json");
-    const packageLock = readTargetJson(targetRoot, "package-lock.json");
-    if (!packageJson && !packageLock) {
-      return doctorCheck("dependencies", "not-applicable", "no dependency contract is installed");
-    }
-    if (!packageJson || !packageLock) {
-      return doctorCheck(
-        "dependencies",
-        "action-required",
-        "the installed package and lockfile are incomplete",
-        "review package.json and package-lock.json before installing dependencies",
-      );
-    }
-    const dependencies = packageJson.dependencies;
-    const lockRoot = packageLock.packages?.[""];
-    if (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies)
-      || !lockRoot || typeof lockRoot !== "object" || Array.isArray(lockRoot)
-      || !lockRoot.dependencies || typeof lockRoot.dependencies !== "object") {
-      throw invalid("installed dependency contract is invalid");
-    }
-    const problems = [];
-    const uninstalled = inspectTargetPath(targetRoot, "node_modules", fsOps).kind === "absent";
-    for (const name of Object.keys(dependencies).sort()) {
-      const expected = dependencies[name];
-      const locked = lockRoot.dependencies[name];
-      const lockEntry = packageLock.packages?.[`node_modules/${name}`];
-      const installed = readTargetJson(targetRoot, `node_modules/${name}/package.json`);
-      if (typeof expected !== "string" || locked !== expected
-        || lockEntry?.version !== expected || (!uninstalled && installed?.version !== expected)) {
-        problems.push(name);
-      }
-    }
-    if (uninstalled && problems.length === 0) {
-      return doctorCheck("dependencies", "info", "not installed; OAK needs them only for the optional Open Design tools");
-    }
-    return problems.length === 0
-      ? doctorCheck("dependencies", "pass", `${Object.keys(dependencies).length} direct dependencies are installed`)
+    const leftovers = ["package.json", "package-lock.json", "node_modules"]
+      .filter((relative) => inspectTargetPath(targetRoot, relative, fsOps).kind !== "absent");
+    return leftovers.length === 0
+      ? doctorCheck("dependencies", "not-applicable", "OAK installs no npm dependencies")
       : doctorCheck(
         "dependencies",
-        "action-required",
-        `${problems.length} direct dependencies require attention`,
-        "review package manifests, then run npm ci --ignore-scripts",
+        "info",
+        `OAK installs no npm dependencies; ${leftovers.join(", ")} can be removed unless you added them`,
       );
   }
 
@@ -1611,7 +1631,6 @@ export function createInstallationManager(options) {
       };
     }
     const config = readTargetJson(targetRoot, "opencode.json");
-    const tui = readTargetJson(targetRoot, "tui.json");
     if (!config) {
       return {
         configuration: doctorCheck(
@@ -1642,8 +1661,6 @@ export function createInstallationManager(options) {
     for (const [key, value, allowsTuples] of [
       ["plugin", config.plugin, false],
       ["plugins", config.plugins, true],
-      ["plugin", tui?.plugin, false],
-      ["plugins", tui?.plugins, true],
     ]) {
       if (value === undefined) continue;
       if (!Array.isArray(value)) throw invalid(`${key} configuration must be an array`);
@@ -1700,19 +1717,13 @@ export function createInstallationManager(options) {
     return { configuration, plugins };
   }
 
-  function pluginEntryDoctorCheck(targetRoot, opencodeLine) {
-    if (opencodeLine !== "v2") {
-      return doctorCheck(
-        "plugin-entries",
-        "not-applicable",
-        opencodeLine === "v1"
-          ? "OpenCode 1 evaluates plugin entries at runtime"
-          : "the OpenCode runtime is not established",
-      );
+  function pluginEntryDoctorCheck(targetRoot, opencodeSupported) {
+    if (!opencodeSupported) {
+      return doctorCheck("plugin-entries", "not-applicable", "the OpenCode runtime is not supported");
     }
     const referenced = new Set();
     const configProblems = [];
-    for (const configFile of ["opencode.json", "tui.json", "cli.json"]) {
+    for (const configFile of ["opencode.json", "cli.json"]) {
       let config;
       try {
         config = readTargetJson(targetRoot, configFile);
@@ -1822,7 +1833,7 @@ export function createInstallationManager(options) {
       );
     }
     const faults = [
-      ...absent.map((relative) => `restore ${relative}`),
+      ...absent.map((relative) => `restore ${relative}, or remove it from the plugin configuration`),
       ...directories.map((relative) => `point ${relative} at a plugin entry file`),
       ...incomplete.map((relative) => `add setup or server to ${relative}`),
     ];
@@ -1851,7 +1862,6 @@ export function createInstallationManager(options) {
       "doctor.sh",
       "rollback.sh",
       "scripts/check.sh",
-      "scripts/opencode-compat-smoke.sh",
       "scripts/package-smoke.sh",
     ];
     const rootPackage = lstatIfExists(path.join(repositoryRoot, "package.json"), fsOps);
@@ -2091,51 +2101,28 @@ export function createInstallationManager(options) {
         `Node ${parseRuntimeVersion(nodeVersion, "Node").canonical} is outside the supported range`,
         `use Node ${compatibility.node.engines}`,
       );
-    let opencodeCheck;
-    let opencodeLine = null;
-    try {
-      const observed = commandRunner("opencode", ["--version"], {
-        encoding: "utf8",
-        maxBuffer: 64 * 1024,
-        shell: false,
-        timeout: 5_000,
-      });
-      if (observed?.status !== 0 || observed?.error) {
-        opencodeCheck = doctorCheck(
-          "opencode-version",
-          "action-required",
-          "OpenCode version could not be determined",
-          "install OpenCode or correct PATH",
-        );
-      } else {
-        // OpenCode 2 prefixes its version with `opencode v`; OpenCode 1 prints it bare.
-        const banner = String(observed.stdout ?? "").split(/\r?\n/, 1)[0].trim().replace(/^opencode\s+/, "");
-        const parsed = parseRuntimeVersion(banner, "OpenCode");
-        const line = opencodeCompatibilityLine(parsed.canonical, compatibility);
-        opencodeLine = line;
-        opencodeCheck = line === "v1" || (line === "v2" && compatibility.opencode_v2.status === "supported")
-          ? doctorCheck("opencode-version", "pass", `OpenCode ${parsed.canonical} is supported`)
-          : line === "v2"
-            ? doctorCheck("opencode-version", "info", `OpenCode ${parsed.canonical} is supported experimentally`)
-            : doctorCheck(
-              "opencode-version",
-              "action-required",
-              `OpenCode ${parsed.canonical} is outside the supported range`,
-              `use OpenCode ${compatibility.opencode.supported_range} or ${compatibility.opencode_v2?.supported_range ?? "a supported release"}`,
-            );
-      }
-    } catch {
-      opencodeCheck = doctorCheck(
+    const runtime = detectOpenCode(commandRunner, compatibility);
+    const opencodeCheck = runtime.version === null
+      ? doctorCheck(
         "opencode-version",
         "action-required",
         "OpenCode version could not be determined",
         "install OpenCode or correct PATH",
-      );
-    }
+      )
+      : runtime.supported
+        ? doctorCheck("opencode-version", "pass", `OpenCode ${runtime.version} is supported`)
+        : doctorCheck(
+          "opencode-version",
+          "action-required",
+          `OpenCode ${runtime.version} is outside the supported range`,
+          parseStableVersion(runtime.version).major === 1
+            ? `upgrade OpenCode to ${compatibility.opencode.supported_range}, or keep OpenCode 1 with OAK 1.7 (npm install --global opencode-agent-orchestration-kit@1)`
+            : `use OpenCode ${compatibility.opencode.supported_range}`,
+        );
     const attachDoctorChecks = (report, { inspection = null, plan = null } = {}) => {
       const dependencies = dependencyDoctorCheck(targetRoot);
       const configuration = configurationAndPluginDoctorChecks(targetRoot, inspection?.sourceRoot ?? sourceRoot);
-      const pluginEntries = pluginEntryDoctorCheck(targetRoot, opencodeLine);
+      const pluginEntries = pluginEntryDoctorCheck(targetRoot, runtime.supported);
       const ownership = ownershipDoctorChecks(targetRoot, inspection, plan);
       const agentPermissions = agentPermissionsDoctorCheck(targetRoot);
       const registry = skillRegistryDoctorCheck(targetRoot, inspection);
@@ -2155,11 +2142,8 @@ export function createInstallationManager(options) {
         oakCommandDoctorCheck(),
         registry,
         nodeCheck.status === "pass"
-          && ["pass", "info"].includes(opencodeCheck.status)
-          && dependencies.status !== "action-required"
-          ? opencodeCheck.status === "pass"
-            ? doctorCheck("compatibility", "pass", "runtime compatibility is satisfied")
-            : doctorCheck("compatibility", "info", "runtime compatibility is experimental")
+          && opencodeCheck.status === "pass"
+          ? doctorCheck("compatibility", "pass", "runtime compatibility is satisfied")
           : doctorCheck(
             "compatibility",
             "action-required",
@@ -2350,6 +2334,12 @@ export function createInstallationManager(options) {
       if (state.lock || state.transaction) {
         return { exitCode: 1, state: state.lock ? classifyExistingLock(state.lock) : "interrupted-transaction" };
       }
+      // OAK 2 files break an OpenCode 1 installation, so refuse before reading or writing anything.
+      if (command === "install" || command === "upgrade") {
+        const compatibility = compatibilityProvider();
+        const runtime = detectOpenCode(commandRunner, compatibility);
+        if (!runtime.supported) return { exitCode: 1, opencode: runtime, compatibility };
+      }
       const transactionId = newTransactionId();
       const inspection = inspectInstallation({ sourceRoot, targetRoot, deps: { fsOps } });
       const kitVersion = currentKitVersion();
@@ -2410,7 +2400,7 @@ function renderConflicts(command, plan, parsed, targetRoot) {
       "To keep it as it is, install the kit in another directory, compare the two and copy what you want:",
       "  oak install --target ./oak-compare",
       `  diff -ru ${shellWord(targetRoot)} ./oak-compare`,
-      "oak install --force replaces the files above, and your AGENTS.md, opencode.json, package.json, package-lock.json and tui.json, with the kit's.",
+      "oak install --force replaces the files above, and your AGENTS.md and opencode.json, with the kit's.",
       "Only the next oak rollback brings them back, so make your own copy first.",
     );
     return lines.join("\n");
@@ -2447,16 +2437,7 @@ function renderUpgrade(plan, parsed, targetRoot) {
   return lines.map((line) => `${line}\n`).join("");
 }
 
-// What to do after an installation. The kit starts without dependencies; only the optional Open Design tools need
-// them on OpenCode 1. A user-owned package.json gets no command that could not match it.
-function nextStep(sourceRoot, targetRoot) {
-  const manifests = [sourceRoot, targetRoot].map((root) => path.join(root, "package.json"));
-  const next = "next: start OpenCode, or restart it if it is open. oak doctor checks the installation.";
-  if (fs.existsSync(path.join(targetRoot, "node_modules")) || !manifests.every((file) => fs.existsSync(file))) return `${next}\n`;
-  const [source, target] = manifests.map((file) => fs.readFileSync(file));
-  if (!source.equals(target)) return `${next}\n`;
-  return `${next} Optional, for the Open Design tools: run npm ci --ignore-scripts in ${JSON.stringify(targetRoot)}\n`;
-}
+const NEXT_STEP = "next: start OpenCode, or restart it if it is open. oak doctor checks the installation.\n";
 
 export async function main(argv, options = {}) {
   const stdout = options.stdout ?? process.stdout;
@@ -2518,7 +2499,10 @@ export async function main(argv, options = {}) {
     }
     const result = await manager.run(command, { ...parsed, targetRoot });
     if (result.error) stderr.write(`${result.error.message}\n`);
-    else if (result.exitCode === 1 && result.plan?.blockers?.length) {
+    else if (result.opencode) {
+      const guide = path.join(options.repositoryRoot ?? repositoryRoot, "docs", "opencode-v2.md");
+      stderr.write(`${renderOpenCodeRefusal(command, result.opencode, result.compatibility, guide)}\n`);
+    } else if (result.exitCode === 1 && result.plan?.blockers?.length) {
       stderr.write(`${renderConflicts(command, result.plan, parsed, targetRoot)}\n`);
     } else if (command === "doctor" && !parsed.acceptPreserved && result.report) {
       stdout.write(renderDoctorReport(result.report));
@@ -2531,7 +2515,7 @@ export async function main(argv, options = {}) {
       }
       if (result.exitCode === 0 && command === "upgrade") stdout.write(renderUpgrade(result.plan, parsed, targetRoot));
       if (result.exitCode === 0 && !parsed.dryRun && ["install", "upgrade"].includes(command)) {
-        stdout.write(nextStep(sourceRoot, targetRoot));
+        stdout.write(NEXT_STEP);
       }
     }
     return result.exitCode;

@@ -24,13 +24,9 @@
     }
   },
   "npm_overrides": {
-    "@babel/core": "7.29.7",
-    "brace-expansion": "5.0.12",
-    "cross-spawn": "7.1.2",
-    "effect": "4.0.7",
     "glob": "14.0.8",
-    "seroval": "1.6.12",
-    "seroval-plugins": "1.6.12",
-    "zod": "4.6.7"
+    "minimatch": "11.0.10",
+    "parse5": "8.1.1",
+    "tar": "8.1.4"
   }
 }

@@ -86,7 +86,7 @@ sudo apt-get install -y sqlite3   # Ubuntu or Debian; macOS has it
 | --- | --- |
 | `npm run check:quick` | The contract checks: configuration, frontmatter, agent permissions, commands and documents |
 | `npm run check` | The same, and every bundled `node:test` suite |
-| `npm run check:release` | Adds a frozen `npm ci --ignore-scripts` in `opencode/` and `typecheck/v2`, both typechecks, audits and signatures, the installation smoke, and the exact package smoke |
+| `npm run check:release` | Adds a frozen `npm ci --ignore-scripts` in `typecheck/v2`, the typecheck, audits and signatures, the installation smoke, and the exact package smoke |
 | `npm run check:version` | The version and its release note |
 | `npm run first-session-smoke -- VERSION` | Installs the packed kit in an empty `HOME` and opens real OpenCode sessions against a scripted local provider. No account, no model |
 | `node scripts/version.mjs --check-tag vX.Y.Z` | Compares a tag with the package version. It creates nothing |

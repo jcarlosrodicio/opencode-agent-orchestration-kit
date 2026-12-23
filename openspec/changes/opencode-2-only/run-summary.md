@@ -1,0 +1,40 @@
+{
+  "schema": "norma.run.summary/1",
+  "run": {
+    "schema": "norma.run/1",
+    "run_id": "nr_20261219T121711Z_65d34a30",
+    "kind": "production",
+    "change": "opencode-2-only",
+    "branch": "feat/opencode-2-only",
+    "repo": "oak-2.0.0",
+    "started_at": "2026-12-19T12:17:11Z",
+    "norma_version": "0.30.0"
+  },
+  "closed_at": "2026-12-19T14:33:54Z",
+  "events": [
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T12:34:16Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:11:21Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:17:16Z", "type": "floor", "outcome": "weakened", "findings": 7, "skip": 0, "suppression": 0, "stub": 0, "deleted_test": 2, "assertions": 4, "gate_config": 1},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:17:16Z", "type": "verify", "mode": "full", "selection": "FULL impact.map", "outcome": "pass", "exit_code": 0, "duration_clock": "realtime_ns", "tree": "74f0063c00cda768f5e209ef257fd0fc5571ae3e", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "source": "changed", "computed": "FULL", "full_reason": "impact.map", "policy": "changed", "trust": "authority", "duration_ms": 172324, "duration_s": 172},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:33:03Z", "type": "review", "review": "adversarial", "round": 1, "tier": "deep", "blocking": 3, "should_fix": 4, "nit": 1, "pre_existing": 0, "verdict": "not_safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:35:36Z", "type": "floor", "outcome": "weakened", "findings": 7, "skip": 0, "suppression": 0, "stub": 0, "deleted_test": 2, "assertions": 4, "gate_config": 1},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:35:36Z", "type": "verify", "mode": "full", "selection": "FULL impact.map", "outcome": "pass", "exit_code": 0, "duration_clock": "realtime_ns", "tree": "7387b4848403261f046e05c5036ed0a1965e6f27", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "source": "changed", "computed": "FULL", "full_reason": "impact.map", "policy": "changed", "trust": "authority", "duration_ms": 165341, "duration_s": 165},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:40:01Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:51:47Z", "type": "review", "review": "adversarial", "round": 2, "tier": "deep", "blocking": 3, "should_fix": 2, "nit": 1, "pre_existing": 0, "verdict": "not_safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T13:53:52Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:02:27Z", "type": "review", "review": "adversarial", "round": 3, "tier": "deep", "blocking": 2, "should_fix": 2, "nit": 1, "pre_existing": 0, "verdict": "not_safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:04:03Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:06:06Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:10:05Z", "type": "review", "review": "adversarial", "round": 4, "tier": "deep", "blocking": 2, "should_fix": 4, "nit": 0, "pre_existing": 0, "verdict": "not_safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:10:31Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:12:33Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:16:11Z", "type": "review", "review": "adversarial", "round": 5, "tier": "deep", "blocking": 2, "should_fix": 2, "nit": 0, "pre_existing": 0, "verdict": "not_safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:17:33Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:19:34Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:21:23Z", "type": "review", "review": "adversarial", "round": 6, "tier": "deep", "blocking": 0, "should_fix": 1, "nit": 0, "pre_existing": 0, "verdict": "safe_after_fixes"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:21:34Z", "type": "review", "review": "adversarial", "round": 6, "tier": "deep", "files_in_change": 20, "files_reviewed": 20, "files_skipped": 0, "blocking": 0, "should_fix": 1, "nit": 0, "pre_existing": 0, "unresolved": 0, "verdict": "safe_to_commit"},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:24:24Z", "type": "floor", "outcome": "weakened", "findings": 7, "skip": 0, "suppression": 0, "stub": 0, "deleted_test": 2, "assertions": 4, "gate_config": 1},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:24:24Z", "type": "verify", "mode": "full", "selection": "FULL impact.map", "outcome": "pass", "exit_code": 0, "duration_clock": "realtime_ns", "tree": "990f07b6465d8b9f3b44c42c7cf855b0cafa9b9b", "base": "1438db4b681ff4de9ac0657900ef5f5975583224", "source": "changed", "computed": "FULL", "full_reason": "impact.map", "policy": "changed", "trust": "authority", "duration_ms": 162951, "duration_s": 162},
+    {"schema": "norma.event/1", "run_id": "nr_20261219T121711Z_65d34a30", "at": "2026-12-19T14:24:44Z", "type": "agent_session", "runtime": "claude-code", "session_id": "e8df204a-7d39-487c-8524-38e863e768f4"}
+  ]
+}

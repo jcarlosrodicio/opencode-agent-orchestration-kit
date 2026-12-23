@@ -11,7 +11,11 @@ permission:
   grep: allow
   list: allow
   lsp: allow
-  edit: allow
+  edit:
+    "*": allow
+    # Refuses removing an OpenCode worktree outside the project. Files and
+    # worktrees inside it are checked on their relative path.
+    "/*": deny
   bash:
     "*": ask
     "git status *": allow
