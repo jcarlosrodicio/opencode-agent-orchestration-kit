@@ -52,14 +52,15 @@ only approves what would ask:
   lint and typecheck commands for the reviewers that need them.
 - `researcher` and `specifier` run only Git reads. Their edits ask, and `--auto`
   approves those.
-- No agent of the kit can remove a worktree **outside the project's directory**
-  with OpenCode's tool for it, `opencode_worktree_remove`. OpenCode creates its
-  own worktrees there. It checks the tool against `edit`, on the absolute path
-  of such a worktree, and every agent that can edit refuses absolute paths
-  (`"/*": deny`). Files of the project are checked on their relative path, so
-  editing them works as before, with a relative or an absolute path. The rule
-  relies on the path starting with `/`, as it does on macOS and Linux. It does
-  not cover a worktree inside the project; see below.
+- No agent of the kit can remove a worktree **outside the checkout its session
+  works in, named by its real path**, with OpenCode's tool for it,
+  `opencode_worktree_remove`. That checkout is the root of the Git working tree,
+  even when the session starts in a subfolder. OpenCode checks that tool against
+  `edit`, on the absolute path of such a worktree, and every agent that can edit
+  refuses absolute paths (`"/*": deny`). Files of the project are checked on
+  their relative path, so editing them works as before, with a relative or an
+  absolute path. The rule relies on the path starting with `/`, as it does on
+  macOS and Linux. Other worktrees are not covered; see below.
 - In `lead`, the reviewers, `researcher` and `specifier`, redirection and
   Git's `--output` are refused. The kit commands they may run change no project
   file: they write the review workspace, under `.opencode/runs/`, and Git
@@ -70,8 +71,8 @@ only approves what would ask:
   agent without a question, or schedule work that outlives the session. Every
   agent is refused them (`opencode_*` and `automation_*`), and all but `designer`,
   which needs it for Open Design, are refused Code Mode (`execute`).
-- The roles that start from deny do not receive OpenCode's `question` tool: they
-  return their open questions in their result, as their prompts say.
+- The roles that start from deny do not receive OpenCode's `question` tool: an
+  open question goes in their result.
 
 The tools each one receives, measured on OpenCode 2.6.0 and 2.6.7 with the kit's
 plugins and an MCP server loaded; the lists were identical on both versions:
@@ -90,17 +91,18 @@ plugins and an MCP server loaded; the lists were identical on both versions:
 
 What they do not guarantee:
 
-- **Worktrees inside the project.** OpenCode checks a worktree such as
-  `.worktrees/x` on its relative path, as any other file of the project, so
-  `"/*": deny` does not reach it. `developer` can remove one with
-  `opencode_worktree_remove` without a question, and `researcher`, `specifier`
-  and `designer` after one, which `--auto` approves; uncommitted changes are lost.
-  `scoper` refuses it. OpenCode removes only the worktrees it has registered for
-  the project, whoever created them. A rule for that folder would also stop the
-  agents from editing its files, so the kit has none: keep worktrees with work
-  you cannot lose outside the project. The shell is not covered either:
-  `git worktree remove` asks in `developer` and `designer`, and `--auto`
-  approves it.
+- **The worktree a session works in, and those reached from inside it.**
+  OpenCode checks these on a relative path, as any other file, so `"/*": deny`
+  does not reach them: the session's own worktree, one inside the project such
+  as `.worktrees/x`, and any worktree named through a symbolic link in it.
+  `developer` can remove one with `opencode_worktree_remove` without a question,
+  and `researcher`, `specifier` and `designer` after one, which `--auto`
+  approves; uncommitted changes are lost. `scoper` refuses it, except under
+  `docs/ai/`, where it asks. OpenCode removes only the worktrees it has
+  registered for the project, whoever created them. A rule for those paths would
+  also stop the agents from editing the files there, so the kit has none: push
+  or copy work you cannot lose. The shell is not covered either: `git worktree
+  remove` asks in `developer` and `designer`, and `--auto` approves it.
 - **That every new tool is refused.** `"*": deny` refuses a tool whose
   permission has no rule. A tool that OpenCode files under a permission the
   agent already has, as it files `opencode_worktree_remove` under `edit`,

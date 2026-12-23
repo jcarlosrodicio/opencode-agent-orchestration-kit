@@ -86,12 +86,12 @@ every glob. Network combines `webfetch` and `websearch`.
 | Agent | Edit | Shell | Network | External directory | Delegation | Role | Source |
 |---|---|---|---|---|---|---|---|
 | debugger | Deny except `docs/ai/evolution/**` | Ask by default; Git status, diff, and log allowed | Allow | Deny | None | Optional trace and root-cause sidecar | opencode/agents/debugger.md |
-| designer | Ask; absolute paths deny, so `opencode_worktree_remove` is refused outside the project | Ask by default; Git status and diff and `ls` allowed | Allow | Deny | None | UX, visual design, and Open Design handoff | opencode/agents/designer.md |
-| developer | Allow; absolute paths deny, so `opencode_worktree_remove` is refused outside the project | Ask by default; declared test, lint, typecheck, Git inspection, staging, commit, and `oak` commands allowed; push, `gh`, bulk staging, and hook bypass denied | Ask | Deny | None | Approved implementation and validation | opencode/agents/developer.md |
+| designer | Ask; absolute paths deny, so `opencode_worktree_remove` is refused outside the session's checkout | Ask by default; Git status and diff and `ls` allowed | Allow | Deny | None | UX, visual design, and Open Design handoff | opencode/agents/designer.md |
+| developer | Allow; absolute paths deny, so `opencode_worktree_remove` is refused outside the session's checkout | Ask by default; declared test, lint, typecheck, Git inspection, staging, commit, and `oak` commands allowed; push, `gh`, bulk staging, and hook bypass denied | Ask | Deny | None | Approved implementation and validation | opencode/agents/developer.md |
 | evaluator | Deny except `docs/ai/evolution/**` | Ask by default; declared evaluation and validation commands allowed | Ask | Deny | None | Optional benchmark and smoke sidecar | opencode/agents/evaluator.md |
 | evolver | Deny except `docs/ai/evolution/**` | Ask by default; Git inspection allowed | Ask | Deny | None | Evidence-based harness evolution sidecar | opencode/agents/evolver.md |
 | lead | Deny | Deny except Git reads, `ls`, `wc`, `which`, read-only `oak` queries, and the review preparation and mission status scripts | Allow | Deny | designer, researcher, specifier, developer, reviewer, evaluator, debugger, evolver | Primary product-development orchestrator | opencode/agents/lead.md |
-| researcher | Ask; absolute paths deny, so `opencode_worktree_remove` is refused outside the project | Deny except Git reads | Allow | Deny | None | Technical and product research | opencode/agents/researcher.md |
+| researcher | Ask; absolute paths deny, so `opencode_worktree_remove` is refused outside the session's checkout | Deny except Git reads | Allow | Deny | None | Technical and product research | opencode/agents/researcher.md |
 | review_api | Deny | Deny except Git reads | Deny | Deny | None | Focused API and compatibility review | opencode/agents/review_api.md |
 | review_coordinator | Deny | Deny except Git reads, `ls`, and the review preparation script | Deny | Deny | review_quality, review_security, review_tests, review_api | Primary review coordinator | opencode/agents/review_coordinator.md |
 | review_quality | Deny | Deny except Git reads | Deny | Deny | None | Focused correctness and maintainability review | opencode/agents/review_quality.md |
@@ -99,7 +99,7 @@ every glob. Network combines `webfetch` and `websearch`.
 | review_tests | Deny | Deny except Git reads and declared test commands | Deny | Deny | None | Focused test and regression review | opencode/agents/review_tests.md |
 | reviewer | Deny | Deny except Git reads, `oak verify plan` and `inspect`, and declared test, lint, and typecheck commands | Ask | Deny | None | Senior diff and specification review | opencode/agents/reviewer.md |
 | scoper | Deny except ask under `docs/ai/**` | Ask by default; Git inspection allowed | Allow | Deny | researcher, specifier | Primary research-to-spec orchestrator | opencode/agents/scoper.md |
-| specifier | Ask; absolute paths deny, so `opencode_worktree_remove` is refused outside the project | Deny except Git reads | Allow | Deny | None | Specifications, tasks, acceptance criteria, and validation plans | opencode/agents/specifier.md |
+| specifier | Ask; absolute paths deny, so `opencode_worktree_remove` is refused outside the session's checkout | Deny except Git reads | Allow | Deny | None | Specifications, tasks, acceptance criteria, and validation plans | opencode/agents/specifier.md |
 
 `lead`, `reviewer`, the focused reviewers, `review_coordinator`, `researcher`,
 `specifier` and `scoper` start their permissions from `"*": deny`, so a tool
@@ -228,10 +228,11 @@ risk and to the existing executable defense suite.
 - A default deny refuses tools without a rule, not tools that OpenCode files
   under a permission the agent already has: `opencode_worktree_remove` follows
   `edit`. A later OpenCode can add such a tool.
-- `"/*": deny` under `edit` refuses that tool for a worktree outside the project,
-  not for one inside it, which OpenCode checks on its relative path. An agent
-  that can edit the project can remove a registered worktree there, uncommitted
-  changes included.
+- `"/*": deny` under `edit` refuses that tool only for a worktree outside the
+  checkout the session works in, named by its real path. OpenCode checks the
+  session's own worktree, one inside the project and one reached through a
+  symbolic link on a relative path. An agent that can edit the project can
+  remove those, uncommitted changes included.
 - Delegation can create confused-deputy behavior because authority is conveyed
   through policy and natural-language context rather than capability tokens.
 - Shell safety depends on the real OpenCode matcher, wrapper, and shell

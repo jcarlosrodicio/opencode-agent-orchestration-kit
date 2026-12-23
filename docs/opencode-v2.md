@@ -93,10 +93,11 @@ publication of OAK 2.0.0, and nothing else.
   what this covers and what it does not, and how to give one MCP tool to one
   agent.
 - Removing a worktree with `opencode_worktree_remove` follows the `edit`
-  permission: on the absolute path of a worktree outside the project, which the
-  kit refuses, and on the relative path of one inside it, which it does not
-  ([security](security.md#what-the-agent-permissions-guarantee)). A shell command
-  such as `git worktree remove` follows the shell rules instead.
+  permission: on the absolute path of a worktree outside the checkout the
+  session works in, which the kit refuses, and on a relative path for the
+  others, which it does not
+  ([security](security.md#what-the-agent-permissions-guarantee)). A shell
+  command such as `git worktree remove` follows the shell rules instead.
 - The `instructions` array is accepted but not applied.
 - Commands with `subtask: true` run as background child sessions.
 - The shell export guard checks calls to the `shell` tool. It does not hook the
@@ -180,7 +181,7 @@ binaries installed from npm, a scripted provider on loopback, an isolated
 | A mission toast appears when the session goes `idle` | pass | pass |
 | The same after an upgrade from OAK 1.7.1 that left its `node_modules` and a `cli.json` naming the removed plugin | pass | pass |
 | `scripts/first-session-smoke.mjs` (default and custom config directory) | pass | pass |
-| `researcher`, `specifier`, `developer` and `designer` cannot remove a worktree outside the project under `--auto`, and still write files | pass | pass |
+| `researcher`, `specifier`, `developer` and `designer` cannot remove a worktree outside the session's checkout, named by its real path, under `--auto`, and still write files | pass | pass |
 
 The tools each agent receives were identical on both versions.
 
