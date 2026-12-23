@@ -1,5 +1,11 @@
 # Change report - opencode-2-only (OAK 2.0.0)
 
+> This report describes `20a2fa6` of 2026-12-19, before 1.7.1 was merged. The
+> candidate that replaced it is in
+> [the closing report](../opencode-2-only-closing/report.md), which also
+> corrects D7: the kit refuses removing a worktree outside the session's
+> checkout, not every worktree.
+
 ## Identity
 
 - Base: `master` at `1438db4` (OAK 1.7.0, tree `9916b33`).
